@@ -20,3 +20,4 @@ lettre = { version = "0.11.25", default-features = false, features = ["builder",
 argon2 = "0.5"
 async-trait = "0.1"
 sha2 = "0.10"
+base64 = "0.22"

@@ -7,13 +7,26 @@ mod resources;
 // 생성기(`cargo spark make:*`)가 만드는 코드는 `crate::framework::..` 경로를 쓴다
 pub use aileno as framework;
 
-use framework::{config::AppConfig, core::App, observability, rate_limit::RateLimitFilter};
+use framework::{
+    config::AppConfig,
+    core::{App, Filter},
+    csrf::CsrfFilter,
+    observability,
+    rate_limit::RateLimitFilter,
+};
 
 /// 라우트·전역 필터 등록. 서버와 `cargo spark routes`가 함께 사용하므로 부수효과를 두지 않는다.
 fn routes(app: App, _config: &AppConfig) -> App {
     let rate_limit = RateLimitFilter::from_config(app.cache_handle(), "global");
     app.register_job::<app::jobs::send_mail::SendMailJob>()
         .global_filter(rate_limit)
+        .global_filter(CsrfFilter::boxed())
+        // 회원가입 + 이메일 인증 (이슈 #70)
+        .get("/register", app::controllers::auth::register_form)
+        .post("/register", app::controllers::auth::register)
+        .get("/verify-email", app::controllers::auth::verify_email)
+        .get("/verify-email/resend", app::controllers::auth::resend_form)
+        .post("/verify-email/resend", app::controllers::auth::resend)
         // ci4-board 핵심 읽기 API (이슈 #62)
         .group("/api/v1", &[], |g| {
             use app::controllers::board_api as b;

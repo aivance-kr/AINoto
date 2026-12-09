@@ -1,0 +1,30 @@
+{% extends "layouts/base.html" %}
+{% block title %}회원가입 · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>회원가입</h1>
+<form class="form" action="/register" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="email">이메일</label>
+        <input id="email" type="email" name="email" value="{{ old('email') }}" autocomplete="email" required>
+        {% if errors.email %}<small class="error">{{ errors.email }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="nickname">닉네임 <small>(2~20자)</small></label>
+        <input id="nickname" type="text" name="nickname" value="{{ old('nickname') }}" autocomplete="nickname" required>
+        {% if errors.nickname %}<small class="error">{{ errors.nickname }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="password">비밀번호 <small>(8~72자)</small></label>
+        <input id="password" type="password" name="password" autocomplete="new-password" required>
+        {% if errors.password %}<small class="error">{{ errors.password }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="password_confirm">비밀번호 확인</label>
+        <input id="password_confirm" type="password" name="password_confirm" autocomplete="new-password" required>
+        {% if errors.password_confirm %}<small class="error">{{ errors.password_confirm }}</small>{% endif %}
+    </div>
+    <button type="submit" class="btn">가입하기</button>
+</form>
+<p><a href="/verify-email/resend">인증 메일을 받지 못하셨나요?</a></p>
+{% endblock %}

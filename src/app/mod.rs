@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod auth_tests;
 pub mod controllers;
 pub mod database;
 pub mod jobs;

@@ -12,10 +12,10 @@ use sqlx::{
 };
 use std::str::FromStr;
 
-static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+pub(crate) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
 /// 임시 스키마에서 `body` 를 실행하고 항상 스키마를 정리한다. 설정이 없으면 건너뛴다.
-async fn with_schema<F, Fut>(body: F)
+pub(crate) async fn with_schema<F, Fut>(body: F)
 where
     F: FnOnce(MySqlPool) -> Fut,
     Fut: std::future::Future<Output = ()> + Send + 'static,
@@ -63,7 +63,10 @@ fn uuid_like() -> String {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    format!("{:x}{:x}", n, std::process::id())
+    // 병렬 테스트에서 시각이 겹쳐도 스키마명이 충돌하지 않도록 카운터를 섞는다
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{:x}{:x}{:x}", n, std::process::id(), seq)
 }
 
 async fn tables(pool: &MySqlPool) -> Vec<String> {
