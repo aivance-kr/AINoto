@@ -20,6 +20,6 @@ pub fn register() {
         view: |name| EmbeddedViews::get(name).map(|f| f.data),
         public: |path| EmbeddedPublic::get(path).map(|f| f.data),
         migrator: &MIGRATOR,
-        seeder: None,
+        seeder: Some(|name, db| Box::pin(crate::app::database::seeds::run_seeder(name, db))),
     });
 }

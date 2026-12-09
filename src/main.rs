@@ -12,7 +12,8 @@ use framework::{config::AppConfig, core::App, observability, rate_limit::RateLim
 /// 라우트·전역 필터 등록. 서버와 `cargo spark routes`가 함께 사용하므로 부수효과를 두지 않는다.
 fn routes(app: App, _config: &AppConfig) -> App {
     let rate_limit = RateLimitFilter::from_config(app.cache_handle(), "global");
-    app.global_filter(rate_limit)
+    app.register_job::<app::jobs::send_mail::SendMailJob>()
+        .global_filter(rate_limit)
         // ci4-board 핵심 읽기 API (이슈 #62)
         .group("/api/v1", &[], |g| {
             use app::controllers::board_api as b;
@@ -30,6 +31,11 @@ async fn main() {
     aileno::cli::handle_cli(routes, || async {
         let config = AppConfig::init();
         observability::init_logging(config);
+        // 운영에서 SMTP 미설정이면 부팅 거부 (routes()에는 부수효과를 두지 않으므로 여기서 한다)
+        if let Err(e) = app::services::mailer::init(config) {
+            tracing::error!(error = %e, "메일러 초기화 실패");
+            std::process::exit(1);
+        }
         let app = match App::from_config(config).await {
             Ok(app) => app,
             Err(e) => {

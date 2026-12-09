@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{{ app_name }}{% endblock %}</title>
+    <link rel="stylesheet" href="/public/css/ainoto.css">
+    {% block head %}{% endblock %}
+</head>
+<body hx-headers='{"X-CSRF-TOKEN": "{{ csrf_token() }}"}'>
+    <header class="site-header">
+        <div class="container">
+            <a class="brand" href="/">{{ app_name }}</a>
+            <nav class="site-nav" aria-label="주 메뉴">
+                {% block nav %}<a href="/">홈</a>{% endblock %}
+            </nav>
+        </div>
+    </header>
+
+    <main class="container">
+        {% if flash.success %}<div class="alert alert-success" role="status">{{ flash.success }}</div>{% endif %}
+        {% if flash.error %}<div class="alert alert-error" role="alert">{{ flash.error }}</div>{% endif %}
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+        <div class="container">{{ app_name }}</div>
+    </footer>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
