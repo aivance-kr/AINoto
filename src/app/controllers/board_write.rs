@@ -211,8 +211,8 @@ pub async fn update(ctx: Ctx) -> AppResult {
     ctx.session
         .set_flashdata("success", "글을 수정했습니다.")
         .await?;
-    // 수정 후: 원래 페이지(검색어·페이지 유지)
-    ctx.redirect(&format!("/b/{}{}", board.slug, lq.to_query()))
+    // 수정 후: 수정한 글 상세로(목록 복귀용 검색어·페이지 유지)
+    ctx.redirect(&format!("/b/{}/{}{}", board.slug, post.id, lq.to_query()))
 }
 
 pub async fn delete(ctx: Ctx) -> AppResult {

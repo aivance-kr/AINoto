@@ -220,8 +220,8 @@ async fn edit_and_delete_only_author_or_admin() {
         let mut a = c.fresh();
         login(&mut a, "admin@test.dev").await;
         let r = a.post(&format!("/b/free/{id}/edit?page=2"), &[("title", "운영자수정"), ("content", "<p>새글</p>"), ("tags", "x")]).await;
-        // 수정 후: 원래 페이지 유지
-        assert_eq!(r.location(), Some("/b/free?page=2"));
+        // 수정 후: 수정한 글 상세로 이동(목록 쿼리 유지)
+        assert_eq!(r.location(), Some(format!("/b/free/{id}?page=2").as_str()));
         assert_eq!(post_row(&pool, id).await.unwrap().0, "운영자수정");
         let r = a.post(&format!("/b/free/{id}/delete?q=a&page=2"), &[]).await;
         assert_eq!(r.location(), Some("/b/free?q=a&page=2"));
