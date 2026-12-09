@@ -1,0 +1,20 @@
+{% extends "layouts/admin.html" %}
+{% block title %}운영자 로그인{% endblock %}
+{% block shell_class %}admin-solo{% endblock %}
+{% block side %}{% endblock %}
+{% block content %}
+<h1>운영자 로그인</h1>
+{% if login_error %}<div class="alert alert-error" role="alert">{{ login_error }}</div>{% endif %}
+<form class="form" action="/admin/login" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="email">이메일</label>
+        <input id="email" type="email" name="email" value="{{ email }}" autocomplete="username" required>
+    </div>
+    <div class="field">
+        <label for="password">비밀번호</label>
+        <input id="password" type="password" name="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn">로그인</button>
+</form>
+{% endblock %}

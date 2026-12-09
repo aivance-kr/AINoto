@@ -23,7 +23,7 @@ const REGISTER_MAX: i64 = 10;
 const REGISTER_WINDOW_SECS: u64 = 3600;
 
 /// 카운터를 올리고 한도 이내인지 돌려준다. 캐시 오류는 차단(fail-closed).
-async fn within_limit(ctx: &Ctx, key: &str, max: i64, window: u64) -> bool {
+pub(super) async fn within_limit(ctx: &Ctx, key: &str, max: i64, window: u64) -> bool {
     match ctx.cache.incr(key, 1, window).await {
         Ok(n) => n <= max,
         Err(e) => {
@@ -281,7 +281,12 @@ pub async fn login(ctx: Ctx) -> AppResult {
 
 /// POST /logout (CSRF 는 전역 필터가 검사)
 pub async fn logout(ctx: Ctx) -> AppResult {
-    ctx.session.destroy().await;
+    // 운영자 세션(`admin_id`)이 함께 있으면 사용자 로그인(`user_id`)만 지운다
+    if ctx.session.get::<i64>("admin_id").await.is_some() {
+        ctx.session.remove("user_id").await?;
+    } else {
+        ctx.session.destroy().await;
+    }
     ctx.redirect("/")
 }
 

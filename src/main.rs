@@ -7,7 +7,7 @@ mod resources;
 // 생성기(`cargo spark make:*`)가 만드는 코드는 `crate::framework::..` 경로를 쓴다
 pub use aileno as framework;
 
-use app::filters::auth_filter::AuthFilter;
+use app::filters::{admin_filter::AdminFilter, auth_filter::AuthFilter};
 use framework::{
     config::AppConfig,
     core::{App, Filter},
@@ -20,6 +20,7 @@ use framework::{
 /// 라우트·전역 필터 등록. 서버와 `cargo spark routes`가 함께 사용하므로 부수효과를 두지 않는다.
 fn routes(app: App, _config: &AppConfig) -> App {
     let auth = AuthFilter::with_db(app.db_handle());
+    let admin = AdminFilter::with_db(app.db_handle());
     let rate_limit = RateLimitFilter::from_config(app.cache_handle(), "global");
     app.register_job::<app::jobs::send_mail::SendMailJob>()
         .global_filter(rate_limit)
@@ -47,6 +48,14 @@ fn routes(app: App, _config: &AppConfig) -> App {
                 .post("/password", m::change_password)
                 .get("/withdraw", m::withdraw_form)
                 .post("/withdraw", m::withdraw)
+        })
+        // 운영자 로그인·대시보드 (이슈 #79). `/admin/login` 은 AdminFilter 가 통과시킨다
+        .group("/admin", &[admin], |g| {
+            use app::controllers::{admin as a, admin_auth as aa};
+            g.get("/", a::index)
+                .get("/login", aa::login_form)
+                .post("/login", aa::login)
+                .post("/logout", aa::logout)
         })
         // 게시판 목록·상세 (이슈 #75). 정적 경로(/b/:slug/write 등)가 `:id` 보다 우선한다
         .get("/b/:slug", app::controllers::board::index)

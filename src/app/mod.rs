@@ -1,4 +1,6 @@
 #[cfg(test)]
+mod admin_tests;
+#[cfg(test)]
 mod auth_tests;
 #[cfg(test)]
 mod board_tests;

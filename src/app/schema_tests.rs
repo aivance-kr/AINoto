@@ -192,6 +192,7 @@ async fn admin_seeder_creates_one_admin_and_is_idempotent() {
 fn layouts_render_with_child_blocks() {
     let mut env = minijinja::Environment::new();
     env.add_function("csrf_token", || "tok");
+    env.add_function("csrf_field", || "<input>");
     env.add_template(
         "layouts/base.html",
         include_str!("../../views/layouts/base.html"),

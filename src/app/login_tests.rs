@@ -26,6 +26,7 @@ pub(super) struct Res {
     location: Option<String>,
     pub(super) body: String,
     pub(super) content_disposition: Option<String>,
+    pub(super) x_robots: Option<String>,
 }
 
 impl Res {
@@ -120,6 +121,11 @@ impl Client {
             location: parts
                 .headers
                 .get(header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from),
+            x_robots: parts
+                .headers
+                .get("x-robots-tag")
                 .and_then(|v| v.to_str().ok())
                 .map(String::from),
             content_disposition: parts

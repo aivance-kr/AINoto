@@ -1,0 +1,9 @@
+{% extends "layouts/admin.html" %}
+{% block title %}대시보드{% endblock %}
+{% block content %}
+<h1>대시보드</h1>
+<div class="admin-cards">
+    <a class="admin-card" href="/admin/boards"><strong>게시판 관리</strong><span>게시판 생성·설정</span></a>
+    <a class="admin-card" href="/admin/members"><strong>회원 관리</strong><span>회원 조회·상태 변경</span></a>
+</div>
+{% endblock %}

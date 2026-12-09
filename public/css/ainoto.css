@@ -52,11 +52,20 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
 .admin-side a:hover { color: #fff; }
 .admin-side .brand { color: #fff; display: block; }
 .admin-main { padding: 20px 16px 48px; }
+.admin-logout { margin: 12px 0 0; }
+.btn-link { background: none; border: 0; padding: 6px 0; color: #d7dae0; cursor: pointer; font: inherit; }
+.btn-link:hover { color: #fff; }
+.admin-solo .admin-main { max-width: 420px; margin: 0 auto; width: 100%; }
+.admin-cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.admin-card { display: block; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); text-decoration: none; }
+.admin-card strong { display: block; margin-bottom: 4px; }
+.admin-card span { color: var(--muted); font-size: .92rem; }
 
 @media (min-width: 768px) {
   .admin-shell { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }
   .admin-side a { display: block; padding: 8px 0; }
   .admin-main { padding: 28px 32px 56px; }
+  .admin-solo { display: block; }
 }
 @media (max-width: 480px) {
   .site-nav { margin-left: 0; width: 100%; }

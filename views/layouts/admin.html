@@ -9,14 +9,24 @@
     {% block head %}{% endblock %}
 </head>
 <body hx-headers='{"X-CSRF-TOKEN": "{{ csrf_token() }}"}'>
-    <div class="admin-shell">
+    <div class="admin-shell {% block shell_class %}{% endblock %}">
+        {% block side %}
         <aside class="admin-side">
             <a class="brand" href="/admin">{{ app_name }} 운영</a>
             <nav aria-label="운영 메뉴">
-                {% block nav %}<a href="/admin">대시보드</a>{% endblock %}
+                {% block nav %}
+                <a href="/admin">대시보드</a>
+                <a href="/admin/boards">게시판</a>
+                <a href="/admin/members">회원</a>
+                {% endblock %}
                 <a href="/">사이트로 이동</a>
             </nav>
+            <form class="admin-logout" action="/admin/logout" method="POST">
+                {{ csrf_field() | safe }}
+                <button type="submit" class="btn-link">로그아웃</button>
+            </form>
         </aside>
+        {% endblock %}
         <main class="admin-main">
             {% if flash.success %}<div class="alert alert-success" role="status">{{ flash.success }}</div>{% endif %}
             {% if flash.error %}<div class="alert alert-error" role="alert">{{ flash.error }}</div>{% endif %}
