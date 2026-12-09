@@ -58,6 +58,12 @@ fn routes(app: App, _config: &AppConfig) -> App {
             app::controllers::board_write::edit_form,
         )
         .post("/b/:slug/:id/edit", app::controllers::board_write::update)
+        // 댓글 (이슈 #78). 권한은 컨트롤러가 policy 로 판정한다
+        .post("/b/:slug/:id/comments", app::controllers::comment::store)
+        .post(
+            "/b/:slug/:id/comments/:cid/delete",
+            app::controllers::comment::delete,
+        )
         .post("/b/:slug/:id/delete", app::controllers::board_write::delete)
         .get("/b/:slug/:id", app::controllers::board::show)
         // 이미지·첨부 업로드/다운로드 (이슈 #77). 권한은 컨트롤러가 판정한다(fetch 용 JSON 응답)

@@ -123,6 +123,25 @@ struct Attachment {
     size: i64,
 }
 
+/// 상세 화면의 댓글 한 줄
+#[derive(serde::Serialize)]
+struct CommentView {
+    id: i64,
+    nickname: String,
+    content: String,
+    created_at: String,
+    can_delete: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct CommentRow {
+    id: i64,
+    user_id: i64,
+    content: String,
+    created_at: chrono::DateTime<Utc>,
+    nickname: Option<String>,
+}
+
 pub async fn show(ctx: Ctx) -> AppResult {
     let board = load_board(&ctx).await?;
     let id: i64 = ctx
@@ -180,6 +199,24 @@ pub async fn show(ctx: Ctx) -> AppResult {
     .bind(post.id)
     .fetch_all(&ctx.db)
     .await?;
+    let comment_rows: Vec<CommentRow> = sqlx::query_as(
+        "SELECT c.id, c.user_id, c.content, c.created_at, u.nickname \
+         FROM comments c LEFT JOIN users u ON u.id = c.user_id \
+         WHERE c.post_id = ? ORDER BY c.id",
+    )
+    .bind(post.id)
+    .fetch_all(&ctx.db)
+    .await?;
+    let comments: Vec<CommentView> = comment_rows
+        .into_iter()
+        .map(|c| CommentView {
+            id: c.id,
+            nickname: c.nickname.unwrap_or_else(|| "알 수 없음".into()),
+            content: c.content,
+            created_at: seoul_datetime(c.created_at, "%Y-%m-%d %H:%M"),
+            can_delete: policy::can_delete_comment(c.user_id, viewer),
+        })
+        .collect();
     let list_query = lq.to_query();
     ctx.view(
         "board/show.html",
@@ -197,6 +234,8 @@ pub async fn show(ctx: Ctx) -> AppResult {
             nickname,
             tags,
             attachments,
+            comments,
+            can_comment => policy::can_comment(&board, viewer),
             board,
             list_url => format!("{base}{list_query}"),
             list_query,

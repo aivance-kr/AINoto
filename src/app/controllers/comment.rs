@@ -1,0 +1,75 @@
+//! 댓글 작성·삭제 (이슈 #78, TRD §6.6). 작성 `can_comment`, 삭제 작성자·운영자(`can_delete_comment`).
+
+use super::board::{load_board, NOT_FOUND_POST};
+use crate::app::models::{board::Board, comment::Comment, post::Post};
+use crate::app::services::{
+    board_url::ListQuery,
+    comment as svc,
+    policy::{self, Viewer},
+};
+use crate::framework::core::{AppError, AppResult, Ctx};
+use crate::framework::db::Model;
+use axum::http::StatusCode;
+
+const NOT_FOUND_COMMENT: (StatusCode, &str) = (StatusCode::NOT_FOUND, "댓글을 찾을 수 없습니다.");
+
+fn parse_id(ctx: &Ctx, key: &str) -> Option<i64> {
+    ctx.param(key)
+        .and_then(|v| v.parse().ok())
+        .filter(|id| *id > 0)
+}
+
+async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
+    let id = parse_id(ctx, "id").ok_or(NOT_FOUND_POST)?;
+    Ok(Post::find(&ctx.db, id)
+        .await?
+        .filter(|p| p.board_id == board.id)
+        .ok_or(NOT_FOUND_POST)?)
+}
+
+pub async fn store(ctx: Ctx) -> AppResult {
+    let board = load_board(&ctx).await?;
+    let post = load_post(&ctx, &board).await?;
+    let viewer = policy::viewer(&ctx).await;
+    let lq = ListQuery::from_ctx(&ctx);
+    let back = format!("/b/{}/{}{}#comments", board.slug, post.id, lq.to_query());
+    // 읽을 수 없는 글에는 댓글도 달 수 없다
+    if !policy::can_read(&board, viewer) || !policy::can_comment(&board, viewer) {
+        return Err(policy::denied(viewer, &back));
+    }
+    let (Viewer::Member(uid) | Viewer::Admin(uid)) = viewer else {
+        return Err(policy::denied(viewer, &back));
+    };
+    match svc::validate(ctx.post("content").map(String::as_str).unwrap_or("")) {
+        Ok(content) => {
+            svc::add_comment(&ctx.db, post.id, uid, &content).await?;
+            ctx.session
+                .set_flashdata("success", "댓글을 등록했습니다.")
+                .await?;
+        }
+        Err(msg) => ctx.session.set_flashdata("error", msg).await?,
+    }
+    ctx.redirect(&back)
+}
+
+pub async fn delete(ctx: Ctx) -> AppResult {
+    let board = load_board(&ctx).await?;
+    let post = load_post(&ctx, &board).await?;
+    let viewer = policy::viewer(&ctx).await;
+    let lq = ListQuery::from_ctx(&ctx);
+    let back = format!("/b/{}/{}{}#comments", board.slug, post.id, lq.to_query());
+    let cid = parse_id(&ctx, "cid").ok_or(NOT_FOUND_COMMENT)?;
+    let comment = Comment::find(&ctx.db, cid)
+        .await?
+        .filter(|c| c.post_id == post.id)
+        .ok_or(NOT_FOUND_COMMENT)?;
+    if !policy::can_delete_comment(comment.user_id, viewer) {
+        return Err(policy::denied(viewer, &back));
+    }
+    if svc::delete_comment(&ctx.db, post.id, comment.id).await? {
+        ctx.session
+            .set_flashdata("success", "댓글을 삭제했습니다.")
+            .await?;
+    }
+    ctx.redirect(&back)
+}

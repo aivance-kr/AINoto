@@ -69,6 +69,15 @@ pub fn can_edit(post: &Post, viewer: Viewer) -> bool {
     }
 }
 
+/// 댓글 삭제: 운영자 또는 댓글 작성자 본인.
+pub fn can_delete_comment(comment_user_id: i64, viewer: Viewer) -> bool {
+    match viewer {
+        Viewer::Guest => false,
+        Viewer::Admin(_) => true,
+        Viewer::Member(id) => comment_user_id == id,
+    }
+}
+
 /// `perm_list`/`perm_read` 로 저장 가능한 값(`all|member|admin`).
 #[allow(dead_code)]
 pub fn is_valid_read_perm(perm: &str) -> bool {

@@ -94,3 +94,9 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
 .post-form textarea { min-height: 240px; }
 .post-actions { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
 .inline-form { display: inline; margin: 0; }
+
+/* 댓글 (이슈 #78) */
+.comments { margin-top: 2rem; }
+.comment { border-top: 1px solid #e5e5e5; padding: .5rem 0; }
+.comment-body { white-space: pre-wrap; word-break: break-word; margin: .25rem 0; }
+.comments textarea { width: 100%; box-sizing: border-box; margin-bottom: .5rem; }
