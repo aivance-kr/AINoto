@@ -19,6 +19,8 @@
 
 신규 의존성(`ammonia`, `lettre`, `sha2`)은 `cargo audit` 확인 후 추가한다.
 
+- **UI/디자인은 `impeccable` 스킬로 작업한다**(PRD §5.1). 템플릿·CSS 를 새로 만들거나 크게 바꾸는 이슈는 구현 전 스킬로 방향을 정하고, 완료 전 리뷰를 거친다. 산출물은 `views/`, `public/css/` 안의 정적 파일로 두며 프런트 빌드 도구는 쓰지 않는다.
+
 ## 2. 디렉터리 구조 (`apps/ainoto/`)
 
 ```text
