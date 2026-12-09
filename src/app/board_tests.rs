@@ -317,3 +317,20 @@ async fn purge_removes_rows_older_than_two_days() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn detail_sanitizes_stored_html() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let b = add_board(&pool, "free", "list", "all", "all").await;
+        let evil = r#"<p>안전한 본문</p><script>alert(1)</script><img src="/x.png" onerror="alert(2)"><a href="javascript:alert(3)">클릭</a>"#;
+        let p = add_post(&pool, b, u, "글", evil).await;
+        let r = c.get(&format!("/b/free/{p}")).await;
+        assert_eq!(r.status, 200);
+        assert!(r.body.contains("<p>안전한 본문</p>"), "{}", r.body);
+        for bad in ["<script", "alert(", "onerror", "javascript:"] {
+            assert!(!r.body.contains(bad), "{bad} 가 남아 있다: {}", r.body);
+        }
+    })
+    .await;
+}

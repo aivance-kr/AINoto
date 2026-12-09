@@ -3,6 +3,7 @@ pub mod auth;
 pub mod board_search;
 pub mod board_url;
 pub mod email_verification;
+pub mod html_sanitizer;
 pub mod mailer;
 pub mod policy;
 pub mod view_count;

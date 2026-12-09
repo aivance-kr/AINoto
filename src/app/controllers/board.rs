@@ -5,6 +5,7 @@ use crate::app::services::{
     auth::percent_encode,
     board_search::{self, seoul_datetime},
     board_url::ListQuery,
+    html_sanitizer,
     policy::{self, Viewer},
     view_count,
 };
@@ -170,7 +171,8 @@ pub async fn show(ctx: Ctx) -> AppResult {
             can_edit => policy::can_edit(&post, viewer),
             created_at => seoul_datetime(post.created_at, "%Y-%m-%d %H:%M"),
             title => post.title,
-            content => post.content,
+            // 저장 시 정화돼 있어도 렌더 시점에 한 번 더 정화한다(이중 방어)
+            content => html_sanitizer::sanitize(&post.content),
             view_count => views,
             comment_count => post.comment_count,
             nickname,
