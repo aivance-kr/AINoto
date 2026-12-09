@@ -20,6 +20,9 @@
       return new Promise(function (resolve, reject) {
         var fd = new FormData();
         fd.append('file', blob.blob(), blob.filename());
+        // 서버가 게시판 쓰기 권한을 확인한다(#102)
+        var src = document.querySelector('textarea[data-editor="tinymce"]');
+        fd.append('board', (src && src.getAttribute('data-board')) || '');
         var token = '';
         try { token = JSON.parse(document.body.getAttribute('hx-headers'))['X-CSRF-TOKEN']; } catch (e) {}
         fetch('/upload/image', { method: 'POST', headers: { 'X-CSRF-TOKEN': token }, body: fd, credentials: 'same-origin' })

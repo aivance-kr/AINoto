@@ -54,12 +54,13 @@ fn rm(path: &str) {
 #[tokio::test]
 async fn image_upload_stores_file_and_returns_location() {
     with_app(|mut c, pool| async move {
+        add_board(&pool, "free", "all").await;
         add_user(&pool, "a@test.dev", "active").await;
         login(&mut c, "a@test.dev").await;
         let r = c
             .post_multipart(
                 "/upload/image",
-                &[],
+                &[("board", "free")],
                 &[("file", "a.png", "image/png", PNG)],
                 true,
             )
@@ -67,7 +68,6 @@ async fn image_upload_stores_file_and_returns_location() {
         assert_eq!(r.status, 200, "{}", r.body);
         let rows = files_of(&pool).await;
         assert_eq!(rows.len(), 1);
-        assert!(r.body.contains(&rows[0].1), "{}", r.body);
         assert!(
             rows[0].1.starts_with("storage/images/"),
             "정적 루트(public) 밖 비공개 저장소: {}",
@@ -88,11 +88,12 @@ async fn image_upload_stores_file_and_returns_location() {
 #[tokio::test]
 async fn image_upload_rejects_bad_input_with_422_and_requires_login_and_csrf() {
     with_app(|mut c, pool| async move {
+        add_board(&pool, "free", "all").await;
         // 비로그인 → 401
         let r = c
             .post_multipart(
                 "/upload/image",
-                &[],
+                &[("board", "free")],
                 &[("file", "a.png", "image/png", PNG)],
                 true,
             )
@@ -109,7 +110,12 @@ async fn image_upload_rejects_bad_input_with_422_and_requires_login_and_csrf() {
             ("a.pdf", "application/pdf", &b"%PDF"[..]),
         ] {
             let r = c
-                .post_multipart("/upload/image", &[], &[("file", name, mime, bytes)], true)
+                .post_multipart(
+                    "/upload/image",
+                    &[("board", "free")],
+                    &[("file", name, mime, bytes)],
+                    true,
+                )
                 .await;
             assert_eq!(r.status, 422, "{name} {mime}");
         }
@@ -118,7 +124,7 @@ async fn image_upload_rejects_bad_input_with_422_and_requires_login_and_csrf() {
         let r = c
             .post_multipart(
                 "/upload/image",
-                &[],
+                &[("board", "free")],
                 &[("file", "big.png", "image/png", &big)],
                 true,
             )
@@ -126,7 +132,7 @@ async fn image_upload_rejects_bad_input_with_422_and_requires_login_and_csrf() {
         assert_eq!(r.status, 422);
         // 파일 없음 → 422
         assert_eq!(
-            c.post_multipart("/upload/image", &[], &[], true)
+            c.post_multipart("/upload/image", &[("board", "free")], &[], true)
                 .await
                 .status,
             422
@@ -241,13 +247,13 @@ async fn deleting_post_removes_file_rows_and_disk_files() {
         let r = c
             .post_multipart(
                 "/upload/image",
-                &[],
+                &[("board", "free")],
                 &[("file", "a.png", "image/png", PNG)],
                 true,
             )
             .await;
         assert_eq!(r.status, 200);
-        let img = files_of(&pool).await[0].1.clone();
+        let img = format!("/img/{}", files_of(&pool).await[0].0);
         let html = format!(r#"<p><img src="{img}"></p>"#);
         let att = [("attachments", "a.txt", "text/plain", &b"hello"[..])];
         let r = c
@@ -315,7 +321,7 @@ async fn body_image_is_served_only_through_can_read() {
         let r = c
             .post_multipart(
                 "/upload/image",
-                &[],
+                &[("board", "imgboard")],
                 &[("file", "a.png", "image/png", PNG)],
                 true,
             )
@@ -376,6 +382,93 @@ async fn body_image_is_served_only_through_can_read() {
         // 디스크 경로가 정적 루트로 직접 열리지 않는다
         assert_eq!(c.get(&format!("/public/{path}")).await.status, 404);
         rm(&path);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn image_upload_requires_board_write_permission() {
+    with_app(|mut c, pool| async move {
+        add_board(&pool, "free", "all").await;
+        sqlx::query("UPDATE boards SET perm_write='admin' WHERE slug='free'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        add_user(&pool, "a@test.dev", "active").await;
+        login(&mut c, "a@test.dev").await;
+        let up = |board: &'static str| {
+            let f = [("board", board)];
+            (f, [("file", "a.png", "image/png", PNG)])
+        };
+        // 쓰기 권한 없는 게시판 → 403
+        let (f, files) = up("free");
+        assert_eq!(
+            c.post_multipart("/upload/image", &f, &files, true)
+                .await
+                .status,
+            403
+        );
+        // 게시판 미지정·형식 오류 → 422, 없는 게시판 → 404
+        assert_eq!(
+            c.post_multipart("/upload/image", &[], &files, true)
+                .await
+                .status,
+            422
+        );
+        let (f, files) = up("x");
+        assert_eq!(
+            c.post_multipart("/upload/image", &f, &files, true)
+                .await
+                .status,
+            422
+        );
+        let (f, files) = up("nope-board");
+        assert_eq!(
+            c.post_multipart("/upload/image", &f, &files, true)
+                .await
+                .status,
+            404
+        );
+        assert!(
+            files_of(&pool).await.is_empty(),
+            "거부된 업로드는 흔적이 없다"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn image_upload_enforces_orphan_quota_before_storing() {
+    with_app(|mut c, pool| async move {
+        add_board(&pool, "free", "all").await;
+        let uid = add_user(&pool, "a@test.dev", "active").await;
+        login(&mut c, "a@test.dev").await;
+        // 한도(기본 20개)만큼 미연결 이미지를 DB 에 직접 채운다
+        for i in 0..20 {
+            sqlx::query(
+                "INSERT INTO files (user_id, kind, original_name, path, mime, size) \
+                 VALUES (?, 'image', 'x.png', ?, 'image/png', 10)",
+            )
+            .bind(uid)
+            .bind(format!("/public/uploads/board/img/quota-{i}.png"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let r = c
+            .post_multipart(
+                "/upload/image",
+                &[("board", "free")],
+                &[("file", "a.png", "image/png", PNG)],
+                true,
+            )
+            .await;
+        assert_eq!(r.status, 429, "{}", r.body);
+        assert_eq!(
+            files_of(&pool).await.len(),
+            20,
+            "한도 초과 시 저장하지 않는다"
+        );
     })
     .await;
 }

@@ -64,6 +64,41 @@ pub fn image_max_bytes() -> usize {
     max_bytes("UPLOAD_IMAGE_MAX_MB", 5)
 }
 
+/// 글에 연결되지 않은 이미지 한도(사용자별 개수, 이슈 #102). `UPLOAD_ORPHAN_MAX` (기본 20)
+pub fn orphan_max_count() -> i64 {
+    std::env::var("UPLOAD_ORPHAN_MAX")
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(20)
+}
+
+/// 글에 연결되지 않은 이미지 총용량 한도(사용자별). `UPLOAD_ORPHAN_MAX_MB` (기본 50)
+pub fn orphan_max_total_bytes() -> i64 {
+    max_bytes("UPLOAD_ORPHAN_MAX_MB", 50) as i64
+}
+
+/// 분당 이미지 업로드 횟수 한도(사용자별). `UPLOAD_RATE_PER_MIN` (기본 30)
+pub fn upload_rate_per_min() -> i64 {
+    std::env::var("UPLOAD_RATE_PER_MIN")
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(30)
+}
+
+/// 사용자의 미연결 이미지 `(개수, 총 바이트)`
+pub async fn orphan_usage(pool: &MySqlPool, user_id: i64) -> Result<(i64, i64), sqlx::Error> {
+    let (n, total): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), CAST(COALESCE(SUM(size), 0) AS SIGNED) FROM files \
+         WHERE user_id = ? AND kind = 'image' AND post_id IS NULL",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+    Ok((n, total))
+}
+
 pub fn attachment_max_bytes() -> usize {
     max_bytes("UPLOAD_FILE_MAX_MB", 10)
 }
