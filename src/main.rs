@@ -60,6 +60,9 @@ fn routes(app: App, _config: &AppConfig) -> App {
         .post("/b/:slug/:id/edit", app::controllers::board_write::update)
         .post("/b/:slug/:id/delete", app::controllers::board_write::delete)
         .get("/b/:slug/:id", app::controllers::board::show)
+        // 이미지·첨부 업로드/다운로드 (이슈 #77). 권한은 컨트롤러가 판정한다(fetch 용 JSON 응답)
+        .post("/upload/image", app::controllers::upload::image)
+        .get("/files/:id", app::controllers::upload::download)
         // ci4-board 핵심 읽기 API (이슈 #62)
         .group("/api/v1", &[], |g| {
             use app::controllers::board_api as b;
@@ -98,12 +101,18 @@ async fn main() {
             }
         };
         // 크론은 routes() 가 아니라 여기서 등록한다(routes() 는 부수효과 금지)
-        let scheduler =
-            Scheduler::new().cron("purge_post_views", "0 30 4 * * *", |state| async move {
+        let scheduler = Scheduler::new()
+            .cron("purge_post_views", "0 30 4 * * *", |state| async move {
                 let today = app::services::view_count::seoul_today(chrono::Utc::now());
                 match app::services::view_count::purge_old(&state.db, today).await {
                     Ok(n) => tracing::info!(deleted = n, "post_views 정리 완료"),
                     Err(e) => tracing::warn!(error = %e, "post_views 정리 실패"),
+                }
+            })
+            .cron("purge_orphan_files", "0 45 4 * * *", |state| async move {
+                match app::services::upload::purge_orphan_files(&state.db).await {
+                    Ok(n) => tracing::info!(deleted = n, "미연결 파일 정리 완료"),
+                    Err(e) => tracing::warn!(error = %e, "미연결 파일 정리 실패"),
                 }
             });
         routes(app, config)

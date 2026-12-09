@@ -16,3 +16,5 @@ mod post_write_tests;
 #[cfg(test)]
 mod schema_tests;
 pub mod services;
+#[cfg(test)]
+mod upload_tests;

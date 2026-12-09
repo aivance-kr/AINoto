@@ -7,6 +7,7 @@ pub mod html_sanitizer;
 pub mod mailer;
 pub mod policy;
 pub mod post_write;
+pub mod upload;
 pub mod view_count;
 
 pub mod password_reset;

@@ -1,0 +1,298 @@
+//! 이미지·첨부 업로드/다운로드 통합 테스트 (이슈 #77). DB 필요: schema_tests.rs 와 같은 환경변수.
+//! 디스크에 쓴 파일은 테스트가 직접 지운다(상대 경로 `public/uploads`, `storage/attachments`).
+
+use crate::app::login_tests::{add_user, with_app, Client};
+use sqlx::MySqlPool;
+
+const PW: &str = "password123";
+const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1, 2, 3, 4];
+
+async fn login(c: &mut Client, email: &str) {
+    let r = c
+        .post("/login", &[("email", email), ("password", PW)])
+        .await;
+    assert_eq!(r.location(), Some("/"), "로그인 실패");
+}
+
+async fn add_board(pool: &MySqlPool, slug: &str, perm_read: &str) -> i64 {
+    sqlx::query(
+        "INSERT INTO boards (slug, name, per_page, perm_write, perm_read) VALUES (?, ?, 2, 'member', ?)",
+    )
+    .bind(slug)
+    .bind(format!("게시판-{slug}"))
+    .bind(perm_read)
+    .execute(pool)
+    .await
+    .unwrap()
+    .last_insert_id() as i64
+}
+
+async fn last_post_id(pool: &MySqlPool) -> i64 {
+    sqlx::query_scalar("SELECT MAX(id) FROM posts")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn files_of(pool: &MySqlPool) -> Vec<(i64, String, Option<i64>)> {
+    sqlx::query_as("SELECT id, path, post_id FROM files ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+fn on_disk(path: &str) -> bool {
+    crate::app::services::upload::disk_path(path).is_some_and(|p| p.exists())
+}
+
+fn rm(path: &str) {
+    if let Some(p) = crate::app::services::upload::disk_path(path) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+#[tokio::test]
+async fn image_upload_stores_file_and_returns_location() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "a@test.dev", "active").await;
+        login(&mut c, "a@test.dev").await;
+        let r = c
+            .post_multipart(
+                "/upload/image",
+                &[],
+                &[("file", "a.png", "image/png", PNG)],
+                true,
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let rows = files_of(&pool).await;
+        assert_eq!(rows.len(), 1);
+        assert!(r.body.contains(&rows[0].1), "{}", r.body);
+        assert!(rows[0].1.starts_with("/public/uploads/board/img/"));
+        assert_eq!(rows[0].2, None, "글 연결 전에는 post_id NULL");
+        assert!(on_disk(&rows[0].1));
+        rm(&rows[0].1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn image_upload_rejects_bad_input_with_422_and_requires_login_and_csrf() {
+    with_app(|mut c, pool| async move {
+        // 비로그인 → 401
+        let r = c
+            .post_multipart(
+                "/upload/image",
+                &[],
+                &[("file", "a.png", "image/png", PNG)],
+                true,
+            )
+            .await;
+        assert_eq!(r.status, 401);
+        add_user(&pool, "a@test.dev", "active").await;
+        login(&mut c, "a@test.dev").await;
+        // 확장자·MIME·내용(매직 바이트) 위반 → 422
+        for (name, mime, bytes) in [
+            ("a.svg", "image/svg+xml", &b"<svg/>"[..]),
+            ("a.html", "text/html", &b"<html>"[..]),
+            ("a.png", "text/html", PNG),
+            ("a.png", "image/png", &b"<html>"[..]),
+            ("a.pdf", "application/pdf", &b"%PDF"[..]),
+        ] {
+            let r = c
+                .post_multipart("/upload/image", &[], &[("file", name, mime, bytes)], true)
+                .await;
+            assert_eq!(r.status, 422, "{name} {mime}");
+        }
+        // 용량 초과(5MB) → 422
+        let big = [PNG, &vec![0u8; 5 * 1024 * 1024]].concat();
+        let r = c
+            .post_multipart(
+                "/upload/image",
+                &[],
+                &[("file", "big.png", "image/png", &big)],
+                true,
+            )
+            .await;
+        assert_eq!(r.status, 422);
+        // 파일 없음 → 422
+        assert_eq!(
+            c.post_multipart("/upload/image", &[], &[], true)
+                .await
+                .status,
+            422
+        );
+        // CSRF 없음 → 거부
+        let r = c.post_multipart_no_csrf("/upload/image").await;
+        assert_eq!(r.status, 403);
+        assert!(
+            files_of(&pool).await.is_empty(),
+            "거부된 업로드는 행을 남기지 않는다"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn attachments_validated_saved_and_downloaded_with_permission() {
+    with_app(|mut c, pool| async move {
+        add_board(&pool, "priv", "member").await;
+        add_user(&pool, "a@test.dev", "active").await;
+        login(&mut c, "a@test.dev").await;
+        let pdf = |n: &'static str| (n, "report.pdf", "application/pdf", &b"%PDF-1"[..]);
+        let fields = [("title", "t"), ("content", "<p>본문</p>"), ("tags", "")];
+        // 6개 → 422 (글 미저장)
+        let six: Vec<_> = (0..6)
+            .map(|_| ("attachments", "a.pdf", "application/pdf", &b"x"[..]))
+            .collect();
+        let r = c
+            .post_multipart("/b/priv/write", &fields, &six, false)
+            .await;
+        assert_eq!(r.status, 200, "폼 재표시");
+        assert!(r.body.contains("최대 5개"), "{}", r.body);
+        // 금지 확장자·10MB 초과 → 폼 오류, 글 미저장
+        let exe = [(
+            "attachments",
+            "a.exe",
+            "application/octet-stream",
+            &b"x"[..],
+        )];
+        assert!(c
+            .post_multipart("/b/priv/write", &fields, &exe, false)
+            .await
+            .body
+            .contains("허용되지 않는"));
+        let big = vec![0u8; 10 * 1024 * 1024 + 1];
+        let bigf = [("attachments", "a.pdf", "application/pdf", &big[..])];
+        assert!(c
+            .post_multipart("/b/priv/write", &fields, &bigf, false)
+            .await
+            .body
+            .contains("10MB"));
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+        // 정상 저장
+        let (f, n, m, b) = pdf("attachments");
+        let r = c
+            .post_multipart("/b/priv/write", &fields, &[(f, n, m, b)], false)
+            .await;
+        assert_eq!(r.location(), Some("/b/priv"), "{}", r.body);
+        let pid = last_post_id(&pool).await;
+        let rows = files_of(&pool).await;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].2, Some(pid));
+        assert!(
+            rows[0].1.starts_with("storage/attachments/"),
+            "비공개 저장소"
+        );
+        // 작성자(회원) 다운로드: attachment + 정제된 이름
+        let d = c.get(&format!("/files/{}", rows[0].0)).await;
+        assert_eq!(d.status, 200);
+        let cd = d.content_disposition.unwrap();
+        assert!(
+            cd.starts_with("attachment;") && cd.contains("report.pdf"),
+            "{cd}"
+        );
+        // 비회원 → 로그인으로, 존재하지 않는 id → 404
+        let mut guest = c.fresh();
+        let g = guest.get(&format!("/files/{}", rows[0].0)).await;
+        assert!(
+            g.location().is_some_and(|l| l.starts_with("/login")),
+            "{:?}",
+            g.location()
+        );
+        assert_eq!(c.get("/files/999999").await.status, 404);
+        assert_eq!(c.get("/files/abc").await.status, 404);
+        // admin 전용 게시판이면 일반 회원은 403
+        sqlx::query("UPDATE boards SET perm_read = 'admin'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(c.get(&format!("/files/{}", rows[0].0)).await.status, 403);
+        // 글 삭제 → 행·디스크 파일 삭제
+        let r = c.post(&format!("/b/priv/{pid}/delete"), &[]).await;
+        assert!(r.location().is_some());
+        // 관리자만 읽는 게시판이어도 작성자는 삭제 가능(can_edit)했다면 정리되어야 한다
+        assert!(files_of(&pool).await.is_empty());
+        assert!(!on_disk(&rows[0].1));
+        rm(&rows[0].1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn deleting_post_removes_file_rows_and_disk_files() {
+    with_app(|mut c, pool| async move {
+        add_board(&pool, "free", "all").await;
+        add_user(&pool, "a@test.dev", "active").await;
+        login(&mut c, "a@test.dev").await;
+        let r = c
+            .post_multipart(
+                "/upload/image",
+                &[],
+                &[("file", "a.png", "image/png", PNG)],
+                true,
+            )
+            .await;
+        assert_eq!(r.status, 200);
+        let img = files_of(&pool).await[0].1.clone();
+        let html = format!(r#"<p><img src="{img}"></p>"#);
+        let att = [("attachments", "a.txt", "text/plain", &b"hello"[..])];
+        let r = c
+            .post_multipart(
+                "/b/free/write",
+                &[("title", "t"), ("content", &html), ("tags", "")],
+                &att,
+                false,
+            )
+            .await;
+        assert_eq!(r.location(), Some("/b/free"), "{}", r.body);
+        let pid = last_post_id(&pool).await;
+        let rows = files_of(&pool).await;
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.2 == Some(pid) && on_disk(&r.1)));
+        let r = c.post(&format!("/b/free/{pid}/delete"), &[]).await;
+        assert!(r.location().is_some());
+        assert!(files_of(&pool).await.is_empty());
+        assert!(rows.iter().all(|r| !on_disk(&r.1)), "디스크 파일도 삭제");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn orphan_purge_removes_only_old_unlinked_files() {
+    with_app(|_c, pool| async move {
+        let uid = add_user(&pool, "a@test.dev", "active").await;
+        std::fs::create_dir_all("public/uploads/board/img").unwrap();
+        let mut ids = vec![];
+        // (이름, post 연결 여부, 경과 시간)
+        for (name, linked, old) in [("old", false, true), ("recent", false, false), ("linked", true, true)] {
+            let path = format!("/public/uploads/board/img/purge-{name}.png");
+            std::fs::write(&path[1..], PNG).unwrap();
+            let post_id: Option<i64> = if linked {
+                let board = add_board(&pool, "b1", "all").await;
+                Some(
+                    sqlx::query("INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, 't', 'c', 's')")
+                        .bind(board).bind(uid).execute(&pool).await.unwrap().last_insert_id() as i64,
+                )
+            } else {
+                None
+            };
+            let id = sqlx::query("INSERT INTO files (post_id, user_id, kind, original_name, path, size, created_at) VALUES (?, ?, 'image', 'a.png', ?, 1, NOW() - INTERVAL ? HOUR)")
+                .bind(post_id).bind(uid).bind(&path).bind(if old { 25 } else { 1 })
+                .execute(&pool).await.unwrap().last_insert_id() as i64;
+            ids.push((id, path));
+        }
+        let n = crate::app::services::upload::purge_orphan_files(&pool).await.unwrap();
+        assert_eq!(n, 1);
+        let left: Vec<i64> = files_of(&pool).await.iter().map(|r| r.0).collect();
+        assert_eq!(left, vec![ids[1].0, ids[2].0]);
+        assert!(!on_disk(&ids[0].1));
+        assert!(on_disk(&ids[1].1) && on_disk(&ids[2].1));
+        ids.iter().for_each(|(_, p)| rm(p));
+    })
+    .await;
+}

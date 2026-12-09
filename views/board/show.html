@@ -7,6 +7,12 @@
     <p class="muted">{{ nickname }} · {{ created_at }} · 조회 {{ view_count }}{% if comment_count > 0 %} · 댓글 {{ comment_count }}{% endif %}</p>
     {% if tags %}<p class="tags">{% for t in tags %}<a class="tag" href="{{ t.url }}">#{{ t.name }}</a> {% endfor %}</p>{% endif %}
     <div class="post-content">{{ content | safe }}</div>
+    {% if attachments %}
+    <section class="attachments">
+        <h2>첨부파일</h2>
+        <ul>{% for a in attachments %}<li><a href="/files/{{ a.id }}">{{ a.original_name }}</a> <span class="muted">({{ (a.size / 1024) | round(1) }} KB)</span></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
 </article>
 <div class="post-actions">
     <a class="btn btn-secondary" href="{{ list_url }}">목록</a>

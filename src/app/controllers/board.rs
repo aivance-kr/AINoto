@@ -115,6 +115,14 @@ pub async fn index(ctx: Ctx) -> AppResult {
     )
 }
 
+/// 상세 화면의 첨부파일 한 줄
+#[derive(serde::Serialize, sqlx::FromRow)]
+struct Attachment {
+    id: i64,
+    original_name: String,
+    size: i64,
+}
+
 pub async fn show(ctx: Ctx) -> AppResult {
     let board = load_board(&ctx).await?;
     let id: i64 = ctx
@@ -165,6 +173,13 @@ pub async fn show(ctx: Ctx) -> AppResult {
             name,
         })
         .collect();
+    let attachments: Vec<Attachment> = sqlx::query_as(
+        "SELECT id, original_name, size FROM files \
+         WHERE post_id = ? AND kind = 'attachment' ORDER BY id",
+    )
+    .bind(post.id)
+    .fetch_all(&ctx.db)
+    .await?;
     let list_query = lq.to_query();
     ctx.view(
         "board/show.html",
@@ -181,6 +196,7 @@ pub async fn show(ctx: Ctx) -> AppResult {
             comment_count => post.comment_count,
             nickname,
             tags,
+            attachments,
             board,
             list_url => format!("{base}{list_query}"),
             list_query,

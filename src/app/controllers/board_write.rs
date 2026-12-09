@@ -7,6 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     policy::{self, Viewer},
     post_write::{self, PostInput},
+    upload,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -30,7 +31,7 @@ async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
         .ok_or(NOT_FOUND_POST)?)
 }
 
-fn render_form(
+async fn render_form(
     ctx: &Ctx,
     board: &Board,
     lq: &ListQuery,
@@ -39,6 +40,10 @@ fn render_form(
     v: FormValues,
     error: Option<String>,
 ) -> AppResult {
+    let attachment_count = match post_id {
+        Some(id) => upload::attachment_count(&ctx.db, id).await?,
+        None => 0,
+    };
     ctx.view(
         "board/write.html",
         minijinja::context! {
@@ -49,10 +54,20 @@ fn render_form(
             title => v.title,
             content => v.content,
             tags => v.tags,
+            attachment_count,
             form_error => error,
             cancel_url => format!("/b/{}{}", board.slug, lq.to_query()),
         },
     )
+}
+
+fn form_values(ctx: &Ctx) -> FormValues {
+    let get = |k: &str| ctx.post(k).cloned().unwrap_or_default();
+    FormValues {
+        title: get("title"),
+        content: get("content"),
+        tags: get("tags"),
+    }
 }
 
 /// 폼 입력 → 저장할 값. 실패하면 사용자에게 보일 메시지.
@@ -65,6 +80,22 @@ fn build_input(ctx: &Ctx) -> Result<PostInput, (String, FormValues)> {
     };
     let tags = post_write::parse_tags(get("tags")).map_err(|e| (e, values()))?;
     PostInput::build(get("title"), get("content"), tags).map_err(|e| (e, values()))
+}
+
+/// 폼의 첨부파일 목록(빈 입력은 프레임워크가 걸러 준다)
+fn uploaded(ctx: &Ctx) -> Vec<&crate::framework::upload::UploadedFile> {
+    ctx.files("attachments")
+        .map(|v| v.iter().collect())
+        .unwrap_or_default()
+}
+
+/// 검증을 통과한 첨부를 저장한다. 일부 실패는 로그만 남기고 글 저장은 유지한다.
+async fn save_attachments(ctx: &Ctx, post_id: i64, user_id: i64) {
+    for f in uploaded(ctx) {
+        if let Err(e) = upload::save_attachment(&ctx.db, post_id, user_id, f).await {
+            tracing::warn!(error = %e, post_id, "첨부파일 저장 실패");
+        }
+    }
 }
 
 pub async fn write_form(ctx: Ctx) -> AppResult {
@@ -83,7 +114,7 @@ pub async fn write_form(ctx: Ctx) -> AppResult {
         content: String::new(),
         tags: String::new(),
     };
-    render_form(&ctx, &board, &lq, &action, None, empty, None)
+    render_form(&ctx, &board, &lq, &action, None, empty, None).await
 }
 
 pub async fn store(ctx: Ctx) -> AppResult {
@@ -99,9 +130,22 @@ pub async fn store(ctx: Ctx) -> AppResult {
     };
     let input = match build_input(&ctx) {
         Ok(i) => i,
-        Err((msg, v)) => return render_form(&ctx, &board, &lq, &action, None, v, Some(msg)),
+        Err((msg, v)) => return render_form(&ctx, &board, &lq, &action, None, v, Some(msg)).await,
     };
-    post_write::create_post(&ctx.db, board.id, uid, &input).await?;
+    if let Err(msg) = upload::validate_attachments(&uploaded(&ctx), 0) {
+        return render_form(
+            &ctx,
+            &board,
+            &lq,
+            &action,
+            None,
+            form_values(&ctx),
+            Some(msg),
+        )
+        .await;
+    }
+    let post_id = post_write::create_post(&ctx.db, board.id, uid, &input).await?;
+    save_attachments(&ctx, post_id, uid).await;
     ctx.session
         .set_flashdata("success", "글을 등록했습니다.")
         .await?;
@@ -130,7 +174,7 @@ pub async fn edit_form(ctx: Ctx) -> AppResult {
         content: post.content.clone(),
         tags: tags.join(", "),
     };
-    render_form(&ctx, &board, &lq, &action, Some(post.id), v, None)
+    render_form(&ctx, &board, &lq, &action, Some(post.id), v, None).await
 }
 
 pub async fn update(ctx: Ctx) -> AppResult {
@@ -145,11 +189,25 @@ pub async fn update(ctx: Ctx) -> AppResult {
     let input = match build_input(&ctx) {
         Ok(i) => i,
         Err((msg, v)) => {
-            return render_form(&ctx, &board, &lq, &action, Some(post.id), v, Some(msg))
+            return render_form(&ctx, &board, &lq, &action, Some(post.id), v, Some(msg)).await
         }
     };
+    let existing = upload::attachment_count(&ctx.db, post.id).await?;
+    if let Err(msg) = upload::validate_attachments(&uploaded(&ctx), existing) {
+        return render_form(
+            &ctx,
+            &board,
+            &lq,
+            &action,
+            Some(post.id),
+            form_values(&ctx),
+            Some(msg),
+        )
+        .await;
+    }
     // 이미지 연결은 글 작성자 기준(운영자가 고쳐도 작성자 파일만 연결)
     post_write::update_post(&ctx.db, post.id, post.user_id, &input).await?;
+    save_attachments(&ctx, post.id, post.user_id).await;
     ctx.session
         .set_flashdata("success", "글을 수정했습니다.")
         .await?;

@@ -25,6 +25,7 @@ pub(super) struct Res {
     pub(super) status: StatusCode,
     location: Option<String>,
     pub(super) body: String,
+    pub(super) content_disposition: Option<String>,
 }
 
 impl Res {
@@ -54,6 +55,25 @@ impl Client {
         form: Option<String>,
         referer: Option<&str>,
     ) -> Res {
+        let (ct, body) = match form {
+            Some(f) => (
+                Some("application/x-www-form-urlencoded".to_string()),
+                f.into_bytes(),
+            ),
+            None => (None, Vec::new()),
+        };
+        self.send_raw(method, path, ct, body, referer, &[]).await
+    }
+
+    async fn send_raw(
+        &mut self,
+        method: Method,
+        path: &str,
+        content_type: Option<String>,
+        raw: Vec<u8>,
+        referer: Option<&str>,
+        extra: &[(&str, String)],
+    ) -> Res {
         let mut b = Request::builder()
             .method(method)
             .uri(path)
@@ -69,13 +89,13 @@ impl Client {
         if let Some(r) = referer {
             b = b.header(header::REFERER, r);
         }
-        let body = match form {
-            Some(f) => {
-                b = b.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-                Body::from(f)
-            }
-            None => Body::empty(),
-        };
+        for (k, v) in extra {
+            b = b.header(*k, v);
+        }
+        if let Some(ct) = content_type {
+            b = b.header(header::CONTENT_TYPE, ct);
+        }
+        let body = Body::from(raw);
         let res = self
             .router
             .clone()
@@ -100,6 +120,11 @@ impl Client {
             location: parts
                 .headers
                 .get(header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from),
+            content_disposition: parts
+                .headers
+                .get(header::CONTENT_DISPOSITION)
                 .and_then(|v| v.to_str().ok())
                 .map(String::from),
             // minijinja 는 `/` 를 `&#x2f;` 로 이스케이프한다(브라우저는 원래 값으로 해석). 단언을 쉽게 하려고 되돌린다
@@ -133,6 +158,70 @@ impl Client {
         all.push(("_csrf_token", &token));
         self.send(Method::POST, path, Some(Self::encode(&all)), None)
             .await
+    }
+
+    /// multipart POST. `token` 이 Some 이면 `X-CSRF-TOKEN` 헤더로, None 이면 `_csrf_token` 필드로 보낸다.
+    /// `files` 는 (필드명, 파일명, content-type, 바이트).
+    pub(super) async fn post_multipart(
+        &mut self,
+        path: &str,
+        fields: &[(&str, &str)],
+        files: &[(&str, &str, &str, &[u8])],
+        header_token: bool,
+    ) -> Res {
+        let token = self.csrf().await;
+        let boundary = "----ainotoTestBoundary";
+        let mut body: Vec<u8> = Vec::new();
+        let mut texts: Vec<(&str, &str)> = fields.to_vec();
+        if !header_token {
+            texts.push(("_csrf_token", &token));
+        }
+        for (k, v) in texts {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        for (field, name, mime, bytes) in files {
+            body.extend_from_slice(
+                format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{name}\"\r\nContent-Type: {mime}\r\n\r\n")
+                    .as_bytes(),
+            );
+            body.extend_from_slice(bytes);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        let extra: Vec<(&str, String)> = if header_token {
+            vec![("x-csrf-token", token)]
+        } else {
+            vec![]
+        };
+        self.send_raw(
+            Method::POST,
+            path,
+            Some(format!("multipart/form-data; boundary={boundary}")),
+            body,
+            None,
+            &extra,
+        )
+        .await
+    }
+
+    /// CSRF 없이 multipart POST (거부 확인용)
+    pub(super) async fn post_multipart_no_csrf(&mut self, path: &str) -> Res {
+        let boundary = "----ainotoTestBoundary";
+        let body = format!("--{boundary}--\r\n").into_bytes();
+        self.send_raw(
+            Method::POST,
+            path,
+            Some(format!("multipart/form-data; boundary={boundary}")),
+            body,
+            None,
+            &[],
+        )
+        .await
     }
 
     async fn post_no_csrf(&mut self, path: &str) -> Res {

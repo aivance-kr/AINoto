@@ -225,11 +225,15 @@ pub async fn update_post(
     Ok(())
 }
 
-/// 글 삭제. `post_tags`·`comments` 는 FK 캐스케이드, 첨부 `files` 행은 연결만 끊는다
-/// (디스크 정리는 미연결 파일 purge 가 담당 — TRD §6.4).
+/// 글 삭제. `post_tags`·`comments` 는 FK 캐스케이드, `files` 는 FK 가 없어 행을 직접 지운다.
+/// 트랜잭션을 커밋한 뒤에 디스크 파일을 지운다(실패해도 글 삭제는 유지, 남은 파일은 수동 정리 대상).
 pub async fn delete_post(pool: &MySqlPool, post_id: i64) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
-    sqlx::query("UPDATE files SET post_id = NULL WHERE post_id = ?")
+    let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM files WHERE post_id = ?")
+        .bind(post_id)
+        .fetch_all(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM files WHERE post_id = ?")
         .bind(post_id)
         .execute(&mut *tx)
         .await?;
@@ -238,6 +242,9 @@ pub async fn delete_post(pool: &MySqlPool, post_id: i64) -> Result<(), sqlx::Err
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    for p in paths {
+        crate::app::services::upload::remove_disk(&p).await;
+    }
     Ok(())
 }
 
