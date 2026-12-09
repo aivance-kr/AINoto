@@ -1,0 +1,41 @@
+{% extends "layouts/admin.html" %}
+{% block title %}회원 수정{% endblock %}
+{% block content %}
+<h1>회원 수정</h1>
+<p>{{ m.email }}</p>
+<form class="form" action="/admin/members/{{ m.id }}{{ list_query }}" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="nickname">닉네임 <small>(2~20자)</small></label>
+        <input id="nickname" type="text" name="nickname" value="{{ old('nickname', m.nickname) }}" maxlength="20" required>
+        {% if errors.nickname %}<small class="error">{{ errors.nickname }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="role">역할</label>
+        {% set role = old('role', m.role) %}
+        <select id="role" name="role">
+            <option value="member"{% if role == "member" %} selected{% endif %}>회원</option>
+            <option value="admin"{% if role == "admin" %} selected{% endif %}>운영자</option>
+        </select>
+        {% if errors.role %}<small class="error">{{ errors.role }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="status">상태</label>
+        {% set status = old('status', m.status) %}
+        <select id="status" name="status">
+            <option value="pending"{% if status == "pending" %} selected{% endif %}>인증 대기</option>
+            <option value="active"{% if status == "active" %} selected{% endif %}>활성</option>
+        </select>
+        <small>탈퇴 처리는 상세 화면의 강제 탈퇴로만 할 수 있습니다.</small>
+        {% if errors.status %}<small class="error">{{ errors.status }}</small>{% endif %}
+    </div>
+    {% if is_self and m.role == "admin" %}
+    <div class="field">
+        <label><input type="checkbox" name="confirm_self" value="1"> 본인입니다. 운영자 권한을 해제하거나 비활성화하면 바로 운영 화면에서 로그아웃됩니다.</label>
+        <small>역할을 운영자로 두고 상태를 활성으로 두면 이 항목은 필요 없습니다.</small>
+    </div>
+    {% endif %}
+    <button type="submit" class="btn">저장</button>
+    <a class="btn btn-secondary" href="/admin/members/{{ m.id }}{{ list_query }}">취소</a>
+</form>
+{% endblock %}

@@ -51,7 +51,9 @@ fn routes(app: App, _config: &AppConfig) -> App {
         })
         // 운영자 로그인·대시보드 (이슈 #79). `/admin/login` 은 AdminFilter 가 통과시킨다
         .group("/admin", &[admin], |g| {
-            use app::controllers::{admin as a, admin_auth as aa, admin_board as ab};
+            use app::controllers::{
+                admin as a, admin_auth as aa, admin_board as ab, admin_member as am,
+            };
             g.get("/", a::index)
                 .get("/login", aa::login_form)
                 .post("/login", aa::login)
@@ -64,6 +66,13 @@ fn routes(app: App, _config: &AppConfig) -> App {
                 .post("/boards/:id", ab::update)
                 .get("/boards/:id/delete", ab::delete_form)
                 .post("/boards/:id/delete", ab::delete)
+                // 회원 관리 (이슈 #81)
+                .get("/members", am::index)
+                .get("/members/:id", am::show)
+                .get("/members/:id/edit", am::edit_form)
+                .post("/members/:id", am::update)
+                .get("/members/:id/withdraw", am::withdraw_form)
+                .post("/members/:id/withdraw", am::withdraw)
         })
         // 게시판 목록·상세 (이슈 #75). 정적 경로(/b/:slug/write 등)가 `:id` 보다 우선한다
         .get("/b/:slug", app::controllers::board::index)

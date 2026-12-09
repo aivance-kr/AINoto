@@ -7,6 +7,7 @@ pub mod comment;
 pub mod email_verification;
 pub mod html_sanitizer;
 pub mod mailer;
+pub mod member_admin;
 pub mod policy;
 pub mod post_write;
 pub mod upload;

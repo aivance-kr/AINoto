@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod admin_auth;
 pub mod admin_board;
+pub mod admin_member;
 pub mod auth;
 pub mod board;
 pub mod board_api;

@@ -1,0 +1,18 @@
+{% extends "layouts/admin.html" %}
+{% block title %}회원 강제 탈퇴{% endblock %}
+{% block content %}
+<h1>회원 강제 탈퇴</h1>
+<div class="alert alert-error" role="alert">
+    <strong>{{ m.nickname }}</strong> ({{ m.email }}) 회원을 탈퇴 처리하면 이메일·닉네임이 익명화되고 비밀번호가 지워져 로그인할 수 없으며 되돌릴 수 없습니다.
+    작성한 글·댓글은 남습니다.
+</div>
+<form class="form" action="/admin/members/{{ m.id }}/withdraw{{ list_query }}" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="confirm_email">확인을 위해 이메일 <code>{{ m.email }}</code> 을 입력하세요</label>
+        <input id="confirm_email" type="text" name="confirm_email" autocomplete="off" required>
+    </div>
+    <button type="submit" class="btn btn-danger">강제 탈퇴</button>
+    <a class="btn btn-secondary" href="/admin/members/{{ m.id }}{{ list_query }}">취소</a>
+</form>
+{% endblock %}

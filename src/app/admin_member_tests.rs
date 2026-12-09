@@ -1,0 +1,345 @@
+//! 운영자 회원 관리 통합 테스트 (이슈 #81). DB 필요: login_tests.rs 와 같은 환경.
+
+use crate::app::login_tests::{add_user, with_app, Client};
+use sqlx::MySqlPool;
+
+const PW: &str = "password123";
+
+async fn make_admin(pool: &MySqlPool, email: &str) -> i64 {
+    let id = add_user(pool, email, "active").await;
+    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    id
+}
+
+async fn login_admin(c: &mut Client, email: &str) {
+    let r = c
+        .post("/admin/login", &[("email", email), ("password", PW)])
+        .await;
+    assert_eq!(r.location(), Some("/admin"), "운영자 로그인 실패");
+}
+
+/// 로그인한 운영자 하나(root@test.dev)와 그 id.
+async fn setup_admin(c: &mut Client, pool: &MySqlPool) -> i64 {
+    let id = make_admin(pool, "root@test.dev").await;
+    login_admin(c, "root@test.dev").await;
+    id
+}
+
+async fn bulk_users(pool: &MySqlPool, n: i64, prefix: &str) {
+    for i in 0..n {
+        sqlx::query(
+            "INSERT INTO users (email, password_hash, nickname, role, status) \
+             VALUES (?, 'x', ?, 'member', 'active')",
+        )
+        .bind(format!("{prefix}{i:02}@test.dev"))
+        .bind(format!("{prefix}닉{i:02}"))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+async fn col(pool: &MySqlPool, id: i64, column: &str) -> String {
+    sqlx::query_scalar(&format!("SELECT {column} FROM users WHERE id = ?"))
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn guest_and_member_cannot_access() {
+    with_app(|mut c, pool| async move {
+        let id = add_user(&pool, "m@test.dev", "active").await;
+        assert_eq!(
+            c.get("/admin/members").await.location(),
+            Some("/admin/login")
+        );
+        c.post("/login", &[("email", "m@test.dev"), ("password", PW)])
+            .await;
+        assert_eq!(
+            c.get("/admin/members").await.location(),
+            Some("/admin/login")
+        );
+        let r = c
+            .post(
+                &format!("/admin/members/{id}/withdraw"),
+                &[("confirm_email", "m@test.dev")],
+            )
+            .await;
+        assert_eq!(r.location(), Some("/admin/login"));
+        assert_eq!(col(&pool, id, "status").await, "active");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn list_search_by_email_and_nickname() {
+    with_app(|mut c, pool| async move {
+        setup_admin(&mut c, &pool).await;
+        bulk_users(&pool, 3, "alpha").await;
+        bulk_users(&pool, 2, "beta").await;
+        let r = c.get("/admin/members?q=alpha").await;
+        assert_eq!(r.status, 200);
+        assert!(r.body.contains("alpha00@test.dev") && !r.body.contains("beta00@test.dev"));
+        // 닉네임 검색
+        let r = c.get("/admin/members?q=beta닉01&field=nickname").await;
+        assert!(r.body.contains("beta01@test.dev") && !r.body.contains("beta00@test.dev"));
+        // 필드 한정: 이메일 필드에서 닉네임 문자열은 안 걸린다
+        let r = c.get("/admin/members?q=beta닉01&field=email").await;
+        assert!(!r.body.contains("beta01@test.dev"));
+        // LIKE 와일드카드는 이스케이프된다
+        let r = c.get("/admin/members?q=%25").await;
+        assert!(!r.body.contains("alpha00@test.dev"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn paging_keeps_query_across_list_detail_and_edit() {
+    with_app(|mut c, pool| async move {
+        setup_admin(&mut c, &pool).await;
+        bulk_users(&pool, 45, "pg").await;
+        let r = c.get("/admin/members?q=pg&field=email").await;
+        assert!(r.body.contains("pg44@test.dev") && !r.body.contains("pg00@test.dev"));
+        // 페이지 링크는 검색어·필드를 유지한다
+        assert!(
+            r.body.contains("?q=pg&amp;field=email&amp;page=2")
+                || r.body.contains("?q=pg&field=email&page=2")
+        );
+        let r = c.get("/admin/members?q=pg&field=email&page=3").await;
+        assert!(r.body.contains("pg00@test.dev") && !r.body.contains("pg44@test.dev"));
+        // 상세·수정 링크도 목록 쿼리를 달고 간다
+        let id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE email = 'pg00@test.dev'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(r.body.contains(&format!("/admin/members/{id}?q=pg")));
+        let r = c
+            .get(&format!("/admin/members/{id}?q=pg&field=email&page=3"))
+            .await;
+        assert_eq!(r.status, 200);
+        assert!(r.body.contains("page=3") && r.body.contains("목록"));
+        let r = c
+            .get(&format!("/admin/members/{id}/edit?q=pg&field=email&page=3"))
+            .await;
+        assert!(r.body.contains(&format!(
+            r#"action="/admin/members/{id}?q=pg&amp;field=email&amp;page=3""#
+        )));
+        // 수정 후에도 같은 쿼리로 상세에 돌아온다
+        let r = c
+            .post(
+                &format!("/admin/members/{id}?q=pg&field=email&page=3"),
+                &[
+                    ("nickname", "새닉네임"),
+                    ("role", "member"),
+                    ("status", "active"),
+                ],
+            )
+            .await;
+        assert_eq!(
+            r.location(),
+            Some(format!("/admin/members/{id}?q=pg&field=email&page=3").as_str())
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn update_nickname_role_status() {
+    with_app(|mut c, pool| async move {
+        setup_admin(&mut c, &pool).await;
+        let id = add_user(&pool, "u@test.dev", "pending").await;
+        let r = c
+            .post(
+                &format!("/admin/members/{id}"),
+                &[
+                    ("nickname", " 바뀐이름 "),
+                    ("role", "admin"),
+                    ("status", "active"),
+                ],
+            )
+            .await;
+        assert_eq!(r.location(), Some(format!("/admin/members/{id}").as_str()));
+        assert_eq!(col(&pool, id, "nickname").await, "바뀐이름");
+        assert_eq!(col(&pool, id, "role").await, "admin");
+        assert_eq!(col(&pool, id, "status").await, "active");
+        // 허용되지 않은 값은 거부(탈퇴는 전용 화면으로만)
+        for (nick, role, status) in [
+            ("가", "member", "active"),
+            ("정상닉", "root", "active"),
+            ("정상닉", "member", "withdrawn"),
+        ] {
+            c.post(
+                &format!("/admin/members/{id}"),
+                &[("nickname", nick), ("role", role), ("status", status)],
+            )
+            .await;
+        }
+        assert_eq!(col(&pool, id, "nickname").await, "바뀐이름");
+        assert_eq!(col(&pool, id, "role").await, "admin");
+        assert_eq!(col(&pool, id, "status").await, "active");
+        assert_eq!(c.get("/admin/members/99999").await.status, 404);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn last_admin_cannot_be_demoted_or_deactivated_or_withdrawn() {
+    with_app(|mut c, pool| async move {
+        let me = setup_admin(&mut c, &pool).await;
+        // 유일한 운영자: 강등·상태 변경 모두 거부
+        for (role, status) in [("member", "active"), ("admin", "pending")] {
+            let r = c
+                .post(
+                    &format!("/admin/members/{me}"),
+                    &[
+                        ("nickname", "루트"),
+                        ("role", role),
+                        ("status", status),
+                        ("confirm_self", "1"),
+                    ],
+                )
+                .await;
+            assert!(r.location().is_some());
+            assert_eq!(col(&pool, me, "role").await, "admin");
+            assert_eq!(col(&pool, me, "status").await, "active");
+        }
+        let r = c.get(&format!("/admin/members/{me}/edit")).await;
+        assert_eq!(r.status, 200);
+        // 마지막 운영자는 닉네임은 바꿀 수 있다
+        c.post(
+            &format!("/admin/members/{me}"),
+            &[
+                ("nickname", "루트새"),
+                ("role", "admin"),
+                ("status", "active"),
+            ],
+        )
+        .await;
+        assert_eq!(col(&pool, me, "nickname").await, "루트새");
+        // 강제 탈퇴도 거부(자기 자신 포함)
+        c.post(
+            &format!("/admin/members/{me}/withdraw"),
+            &[("confirm_email", "root@test.dev")],
+        )
+        .await;
+        assert_eq!(col(&pool, me, "status").await, "active");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn two_active_admins_allow_demoting_one() {
+    with_app(|mut c, pool| async move {
+        setup_admin(&mut c, &pool).await;
+        // 두 번째 운영자는 pending 이라 '활성 운영자'가 아니다 → root 가 유일한 활성 운영자
+        let other = make_admin(&pool, "o@test.dev").await;
+        sqlx::query("UPDATE users SET status = 'pending' WHERE id = ?")
+            .bind(other)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // root 를 지키는지는 위 테스트가 다루고, 여기서는 활성 운영자 2명일 때 한 명 강등은 허용
+        sqlx::query("UPDATE users SET status = 'active' WHERE id = ?")
+            .bind(other)
+            .execute(&pool)
+            .await
+            .unwrap();
+        c.post(
+            &format!("/admin/members/{other}"),
+            &[
+                ("nickname", "오오"),
+                ("role", "member"),
+                ("status", "active"),
+            ],
+        )
+        .await;
+        assert_eq!(col(&pool, other, "role").await, "member");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn self_demotion_needs_confirmation() {
+    with_app(|mut c, pool| async move {
+        let me = setup_admin(&mut c, &pool).await;
+        make_admin(&pool, "second@test.dev").await;
+        let body = [
+            ("nickname", "루트"),
+            ("role", "member"),
+            ("status", "active"),
+        ];
+        // 확인 없이는 강등되지 않고, 확인 화면(수정 폼)으로 돌아간다
+        let r = c.post(&format!("/admin/members/{me}"), &body).await;
+        assert!(r.location().is_some());
+        assert_eq!(col(&pool, me, "role").await, "admin");
+        let edit = c.get(&format!("/admin/members/{me}/edit")).await;
+        assert!(edit.body.contains("confirm_self"));
+        // 확인하면 강등되고 운영자 세션은 끊긴다
+        let mut with_confirm = body.to_vec();
+        with_confirm.push(("confirm_self", "1"));
+        c.post(&format!("/admin/members/{me}"), &with_confirm).await;
+        assert_eq!(col(&pool, me, "role").await, "member");
+        assert_eq!(c.get("/admin").await.location(), Some("/admin/login"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn force_withdraw_anonymizes_and_blocks_login() {
+    with_app(|mut c, pool| async move {
+        setup_admin(&mut c, &pool).await;
+        let id = add_user(&pool, "gone@test.dev", "active").await;
+        let mut victim = c.fresh();
+        let r = victim
+            .post("/login", &[("email", "gone@test.dev"), ("password", PW)])
+            .await;
+        assert_ne!(r.location(), Some("/login"));
+        // 확인 이메일이 틀리면 거부
+        c.post(
+            &format!("/admin/members/{id}/withdraw"),
+            &[("confirm_email", "wrong@test.dev")],
+        )
+        .await;
+        assert_eq!(col(&pool, id, "status").await, "active");
+        let r = c
+            .post(
+                &format!("/admin/members/{id}/withdraw?q=gone"),
+                &[("confirm_email", "gone@test.dev")],
+            )
+            .await;
+        assert_eq!(r.location(), Some("/admin/members?q=gone"));
+        assert_eq!(col(&pool, id, "status").await, "withdrawn");
+        assert_eq!(
+            col(&pool, id, "email").await,
+            format!("withdrawn-{id}@invalid")
+        );
+        assert_eq!(col(&pool, id, "nickname").await, "탈퇴한 회원");
+        // 로그인 불가 + 남은 세션도 다음 요청에서 거부
+        let r = c
+            .fresh()
+            .post("/login", &[("email", "gone@test.dev"), ("password", PW)])
+            .await;
+        assert!(r.body.contains("이메일 또는 비밀번호가 일치하지 않습니다."));
+        let r = victim.get("/me").await;
+        assert_eq!(r.status, 303, "탈퇴 회원의 기존 세션이 통과함");
+        // 탈퇴 회원은 수정 불가
+        c.post(
+            &format!("/admin/members/{id}"),
+            &[
+                ("nickname", "되살림"),
+                ("role", "member"),
+                ("status", "active"),
+            ],
+        )
+        .await;
+        assert_eq!(col(&pool, id, "status").await, "withdrawn");
+        assert_eq!(col(&pool, id, "nickname").await, "탈퇴한 회원");
+    })
+    .await;
+}

@@ -27,7 +27,18 @@ pub fn normalize_field(field: Option<&str>) -> &'static str {
 }
 
 impl ListQuery {
+    #[cfg(test)]
     pub fn parse(q: Option<&str>, field: Option<&str>, page: Option<&str>) -> Self {
+        Self::parse_with(q, field, page, normalize_field)
+    }
+
+    /// 허용 필드 화이트리스트를 바꿔 쓰는 변형(운영자 회원 목록 등). `norm` 은 허용 값이 아니면 `"all"`.
+    pub fn parse_with(
+        q: Option<&str>,
+        field: Option<&str>,
+        page: Option<&str>,
+        norm: fn(Option<&str>) -> &'static str,
+    ) -> Self {
         let q: String = q.unwrap_or("").trim().chars().take(MAX_Q_CHARS).collect();
         let page = page
             .and_then(|p| p.trim().parse::<u32>().ok())
@@ -35,16 +46,21 @@ impl ListQuery {
             .map_or(1, |p| p.min(MAX_PAGE));
         Self {
             q,
-            field: normalize_field(field),
+            field: norm(field),
             page,
         }
     }
 
     pub fn from_ctx(ctx: &Ctx) -> Self {
-        Self::parse(
+        Self::from_ctx_with(ctx, normalize_field)
+    }
+
+    pub fn from_ctx_with(ctx: &Ctx, norm: fn(Option<&str>) -> &'static str) -> Self {
+        Self::parse_with(
             ctx.get("q").map(String::as_str),
             ctx.get("field").map(String::as_str),
             ctx.get("page").map(String::as_str),
+            norm,
         )
     }
 

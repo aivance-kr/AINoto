@@ -59,6 +59,9 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
 .admin-cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .admin-card { display: block; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); text-decoration: none; }
 .admin-card strong { display: block; margin-bottom: 4px; }
+.admin-dl { display: grid; grid-template-columns: 8em 1fr; gap: 8px 16px; margin: 16px 0; }
+.admin-dl dt { color: var(--muted); }
+.admin-dl dd { margin: 0; }
 .admin-card span { color: var(--muted); font-size: .92rem; }
 
 @media (min-width: 768px) {

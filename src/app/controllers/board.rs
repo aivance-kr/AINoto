@@ -53,14 +53,14 @@ struct TagLink {
 }
 
 #[derive(Serialize)]
-struct PageLink {
+pub(crate) struct PageLink {
     n: u32,
     url: String,
     current: bool,
 }
 
 /// 현재 페이지 주변 링크(검색어·필드 유지). 전체가 10페이지 이하면 모두 보여 준다.
-fn page_links(base: &str, q: &ListQuery, total_pages: u32) -> Vec<PageLink> {
+pub(crate) fn page_links(base: &str, q: &ListQuery, total_pages: u32) -> Vec<PageLink> {
     let (from, to) = if total_pages <= 10 {
         (1, total_pages)
     } else {

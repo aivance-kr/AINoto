@@ -1,0 +1,22 @@
+{% extends "layouts/admin.html" %}
+{% block title %}회원 상세{% endblock %}
+{% block content %}
+<h1>회원 상세</h1>
+<dl class="admin-dl">
+    <dt>ID</dt><dd>{{ m.id }}</dd>
+    <dt>이메일</dt><dd>{{ m.email }}</dd>
+    <dt>닉네임</dt><dd>{{ m.nickname }}</dd>
+    <dt>역할</dt><dd>{% if m.role == "admin" %}운영자{% else %}회원{% endif %}</dd>
+    <dt>상태</dt><dd>{% if m.status == "active" %}활성{% elif m.status == "pending" %}인증 대기{% else %}탈퇴{% endif %}</dd>
+    <dt>가입일</dt><dd>{{ m.created_at }}</dd>
+    {% if m.email_verified_at %}<dt>이메일 인증</dt><dd>{{ m.email_verified_at }}</dd>{% endif %}
+    {% if m.withdrawn_at %}<dt>탈퇴일</dt><dd>{{ m.withdrawn_at }}</dd>{% endif %}
+</dl>
+<p>
+    <a class="btn btn-secondary" href="/admin/members{{ list_query }}">목록</a>
+    {% if m.status != "withdrawn" %}
+    <a class="btn" href="/admin/members/{{ m.id }}/edit{{ list_query }}">수정</a>
+    {% if not is_self %}<a class="btn btn-danger" href="/admin/members/{{ m.id }}/withdraw{{ list_query }}">강제 탈퇴</a>{% endif %}
+    {% endif %}
+</p>
+{% endblock %}

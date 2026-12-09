@@ -40,6 +40,18 @@ pub async fn set_password_hash(
 /// 남은 세션은 `AuthFilter` 가 다음 요청에서 상태를 재확인해 거부한다.
 pub async fn withdraw_user(pool: &MySqlPool, user_id: i64) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
+    let done = withdraw_user_tx(&mut tx, user_id).await?;
+    if done {
+        tx.commit().await?;
+    }
+    Ok(done)
+}
+
+/// `withdraw_user` 의 트랜잭션 버전(커밋은 호출자). 운영자 강제 탈퇴가 마지막 운영자 검사와 한 트랜잭션으로 묶을 때 쓴다.
+pub async fn withdraw_user_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    user_id: i64,
+) -> Result<bool, sqlx::Error> {
     let r = sqlx::query(
         "UPDATE users SET status = 'withdrawn', email = CONCAT('withdrawn-', id, '@invalid'), \
          nickname = ?, password_hash = '', withdrawn_at = UTC_TIMESTAMP() \
@@ -47,15 +59,14 @@ pub async fn withdraw_user(pool: &MySqlPool, user_id: i64) -> Result<bool, sqlx:
     )
     .bind(WITHDRAWN_NICKNAME)
     .bind(user_id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     if r.rows_affected() == 0 {
         return Ok(false);
     }
     sqlx::query("DELETE FROM email_tokens WHERE user_id = ?")
         .bind(user_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    tx.commit().await?;
     Ok(true)
 }
