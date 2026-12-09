@@ -6,6 +6,8 @@ pub mod filters;
 pub mod jobs;
 #[cfg(test)]
 mod login_tests;
+#[cfg(test)]
+mod me_tests;
 pub mod models;
 #[cfg(test)]
 mod schema_tests;

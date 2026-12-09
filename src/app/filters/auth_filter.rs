@@ -14,13 +14,10 @@ use std::sync::Arc;
 /// GET 이 아닌 요청은 되돌아올 수 없으므로 `next` 없이 `/login` 으로 보낸다.
 /// 세션의 `user_id` 만 믿지 않고 매 요청 DB 에서 `status = 'active'` 를 확인한다.
 /// 탈퇴·정지·삭제된 계정의 세션은 파기한다. DB 오류는 통과시키지 않는다(fail-closed).
-// 보호 라우트(게시판·마이페이지 등 후속 이슈)에서 바인딩한다
-#[allow(dead_code)]
 pub struct AuthFilter {
     db: MySqlPool,
 }
 
-#[allow(dead_code)]
 impl AuthFilter {
     /// `AuthFilter::with_db(app.db_handle())` 로 바인딩한다.
     pub fn with_db(db: MySqlPool) -> BoxedFilter {

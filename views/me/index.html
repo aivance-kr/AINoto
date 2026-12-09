@@ -1,0 +1,43 @@
+{% extends "layouts/base.html" %}
+{% block title %}내 정보 · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>내 정보</h1>
+
+<form class="form" action="/me/nickname" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="email">이메일</label>
+        <input id="email" type="email" value="{{ email }}" readonly disabled>
+        <small>이메일은 변경할 수 없습니다.</small>
+    </div>
+    <div class="field">
+        <label for="nickname">닉네임</label>
+        <input id="nickname" type="text" name="nickname" value="{{ old('nickname', nickname) }}" minlength="2" maxlength="20" required>
+        {% if errors.nickname %}<small class="error">{{ errors.nickname }}</small>{% endif %}
+    </div>
+    <button type="submit" class="btn">닉네임 변경</button>
+</form>
+
+<h2>비밀번호 변경</h2>
+<form class="form" action="/me/password" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="current_password">현재 비밀번호</label>
+        <input id="current_password" type="password" name="current_password" autocomplete="current-password" maxlength="72" required>
+        {% if errors.current_password %}<small class="error">{{ errors.current_password }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="password">새 비밀번호</label>
+        <input id="password" type="password" name="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+        {% if errors.password %}<small class="error">{{ errors.password }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="password_confirm">새 비밀번호 확인</label>
+        <input id="password_confirm" type="password" name="password_confirm" autocomplete="new-password" required>
+        {% if errors.password_confirm %}<small class="error">{{ errors.password_confirm }}</small>{% endif %}
+    </div>
+    <button type="submit" class="btn">비밀번호 변경</button>
+</form>
+
+<p><a href="/me/withdraw">회원 탈퇴</a></p>
+{% endblock %}

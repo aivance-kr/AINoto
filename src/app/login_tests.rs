@@ -21,19 +21,19 @@ async fn protected(ctx: Ctx) -> AppResult {
     ctx.redirect("/")
 }
 
-struct Res {
-    status: StatusCode,
+pub(super) struct Res {
+    pub(super) status: StatusCode,
     location: Option<String>,
-    body: String,
+    pub(super) body: String,
 }
 
 impl Res {
-    fn location(&self) -> Option<&str> {
+    pub(super) fn location(&self) -> Option<&str> {
         self.location.as_deref()
     }
 }
 
-struct Client {
+pub(super) struct Client {
     router: Router,
     cookies: BTreeMap<String, String>,
 }
@@ -100,7 +100,7 @@ impl Client {
         }
     }
 
-    async fn get(&mut self, path: &str) -> Res {
+    pub(super) async fn get(&mut self, path: &str) -> Res {
         self.send(Method::GET, path, None, None).await
     }
 
@@ -119,7 +119,7 @@ impl Client {
             .join("&")
     }
 
-    async fn post(&mut self, path: &str, fields: &[(&str, &str)]) -> Res {
+    pub(super) async fn post(&mut self, path: &str, fields: &[(&str, &str)]) -> Res {
         let token = self.csrf().await;
         let mut all = fields.to_vec();
         all.push(("_csrf_token", &token));
@@ -138,7 +138,7 @@ impl Client {
 }
 
 /// 임시 스키마 + 앱 라우터를 만들어 `body` 를 실행한다.
-async fn with_app<F, Fut>(body: F)
+pub(super) async fn with_app<F, Fut>(body: F)
 where
     F: FnOnce(Client, MySqlPool) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
@@ -158,7 +158,7 @@ where
     .await;
 }
 
-async fn add_user(pool: &MySqlPool, email: &str, status: &str) {
+pub(super) async fn add_user(pool: &MySqlPool, email: &str, status: &str) -> i64 {
     let h = ev::hash_password("password123").unwrap();
     let id = ev::register_user(pool, email, &h, "tester").await.unwrap();
     if status != "pending" {
@@ -169,6 +169,7 @@ async fn add_user(pool: &MySqlPool, email: &str, status: &str) {
             .await
             .unwrap();
     }
+    id
 }
 
 const FAIL: &str = "이메일 또는 비밀번호가 일치하지 않습니다.";

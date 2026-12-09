@@ -7,6 +7,7 @@ mod resources;
 // 생성기(`cargo spark make:*`)가 만드는 코드는 `crate::framework::..` 경로를 쓴다
 pub use aileno as framework;
 
+use app::filters::auth_filter::AuthFilter;
 use framework::{
     config::AppConfig,
     core::{App, Filter},
@@ -17,6 +18,7 @@ use framework::{
 
 /// 라우트·전역 필터 등록. 서버와 `cargo spark routes`가 함께 사용하므로 부수효과를 두지 않는다.
 fn routes(app: App, _config: &AppConfig) -> App {
+    let auth = AuthFilter::with_db(app.db_handle());
     let rate_limit = RateLimitFilter::from_config(app.cache_handle(), "global");
     app.register_job::<app::jobs::send_mail::SendMailJob>()
         .global_filter(rate_limit)
@@ -36,6 +38,15 @@ fn routes(app: App, _config: &AppConfig) -> App {
         .post("/password/forgot", app::controllers::auth::forgot)
         .get("/password/reset", app::controllers::auth::reset_form)
         .post("/password/reset", app::controllers::auth::reset)
+        // 회원정보 수정 · 탈퇴 (이슈 #73)
+        .group("/me", &[auth], |g| {
+            use app::controllers::me as m;
+            g.get("/", m::index)
+                .post("/nickname", m::update_nickname)
+                .post("/password", m::change_password)
+                .get("/withdraw", m::withdraw_form)
+                .post("/withdraw", m::withdraw)
+        })
         // ci4-board 핵심 읽기 API (이슈 #62)
         .group("/api/v1", &[], |g| {
             use app::controllers::board_api as b;
