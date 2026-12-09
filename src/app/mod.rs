@@ -12,5 +12,7 @@ mod login_tests;
 mod me_tests;
 pub mod models;
 #[cfg(test)]
+mod post_write_tests;
+#[cfg(test)]
 mod schema_tests;
 pub mod services;

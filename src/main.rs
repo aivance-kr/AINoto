@@ -50,6 +50,15 @@ fn routes(app: App, _config: &AppConfig) -> App {
         })
         // 게시판 목록·상세 (이슈 #75). 정적 경로(/b/:slug/write 등)가 `:id` 보다 우선한다
         .get("/b/:slug", app::controllers::board::index)
+        // 글쓰기·수정·삭제 (이슈 #76). 권한(로그인 포함)은 컨트롤러가 policy 로 판정한다
+        .get("/b/:slug/write", app::controllers::board_write::write_form)
+        .post("/b/:slug/write", app::controllers::board_write::store)
+        .get(
+            "/b/:slug/:id/edit",
+            app::controllers::board_write::edit_form,
+        )
+        .post("/b/:slug/:id/edit", app::controllers::board_write::update)
+        .post("/b/:slug/:id/delete", app::controllers::board_write::delete)
         .get("/b/:slug/:id", app::controllers::board::show)
         // ci4-board 핵심 읽기 API (이슈 #62)
         .group("/api/v1", &[], |g| {

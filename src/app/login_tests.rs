@@ -39,6 +39,14 @@ pub(super) struct Client {
 }
 
 impl Client {
+    /// 같은 앱·DB 에 쿠키가 비어 있는 새 클라이언트(다른 사용자 시뮬레이션용).
+    pub(super) fn fresh(&self) -> Client {
+        Client {
+            router: self.router.clone(),
+            cookies: BTreeMap::new(),
+        }
+    }
+
     async fn send(
         &mut self,
         method: Method,

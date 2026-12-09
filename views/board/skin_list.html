@@ -2,6 +2,7 @@
 {% block title %}{{ board.name }} · {{ app_name }}{% endblock %}
 {% block content %}
 <h1>{{ board.name }}</h1>
+{% if can_write %}<p><a class="btn" href="{{ base }}/write{{ list_query }}">글쓰기</a></p>{% endif %}
 {% if board.description %}<p class="muted">{{ board.description }}</p>{% endif %}
 {% include "board/_search.html" %}
 <p class="muted">{% if has_search %}검색 결과 {% else %}전체 {% endif %}{{ total }}건</p>

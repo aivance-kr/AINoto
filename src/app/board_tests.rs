@@ -328,8 +328,10 @@ async fn detail_sanitizes_stored_html() {
         let r = c.get(&format!("/b/free/{p}")).await;
         assert_eq!(r.status, 200);
         assert!(r.body.contains("<p>안전한 본문</p>"), "{}", r.body);
+        // 레이아웃의 정적 <script src> 와 구분하려고 본문 영역만 검사한다
+        let content = r.body.split("post-content").nth(1).and_then(|t| t.split("</article>").next()).unwrap_or_default();
         for bad in ["<script", "alert(", "onerror", "javascript:"] {
-            assert!(!r.body.contains(bad), "{bad} 가 남아 있다: {}", r.body);
+            assert!(!content.contains(bad), "{bad} 가 남아 있다: {}", r.body);
         }
     })
     .await;

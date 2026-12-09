@@ -16,7 +16,8 @@ use chrono::Utc;
 use serde::Serialize;
 
 const NOT_FOUND_BOARD: (StatusCode, &str) = (StatusCode::NOT_FOUND, "게시판을 찾을 수 없습니다.");
-const NOT_FOUND_POST: (StatusCode, &str) = (StatusCode::NOT_FOUND, "게시글을 찾을 수 없습니다.");
+pub(super) const NOT_FOUND_POST: (StatusCode, &str) =
+    (StatusCode::NOT_FOUND, "게시글을 찾을 수 없습니다.");
 
 /// 슬러그 형식(`^[a-z0-9-]{2,40}$`)
 fn valid_slug(s: &str) -> bool {
@@ -25,7 +26,7 @@ fn valid_slug(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-async fn load_board(ctx: &Ctx) -> Result<Board, crate::framework::core::AppError> {
+pub(super) async fn load_board(ctx: &Ctx) -> Result<Board, crate::framework::core::AppError> {
     let slug = ctx.param("slug").map(String::as_str).unwrap_or("");
     if !valid_slug(slug) {
         return Err(NOT_FOUND_BOARD.into());
@@ -97,6 +98,7 @@ pub async fn index(ctx: Ctx) -> AppResult {
         skin_template(&board.skin),
         minijinja::context! {
             user => viewer != Viewer::Guest,
+            can_write => policy::can_write(&board, viewer),
             board,
             posts,
             total,
@@ -169,6 +171,8 @@ pub async fn show(ctx: Ctx) -> AppResult {
         minijinja::context! {
             user => viewer != Viewer::Guest,
             can_edit => policy::can_edit(&post, viewer),
+            id => post.id,
+            base => &base,
             created_at => seoul_datetime(post.created_at, "%Y-%m-%d %H:%M"),
             title => post.title,
             // 저장 시 정화돼 있어도 렌더 시점에 한 번 더 정화한다(이중 방어)

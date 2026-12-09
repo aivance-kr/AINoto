@@ -88,3 +88,9 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
   .post-card { flex-direction: column; }
   .post-card-thumb, .post-card-thumb img { flex-basis: auto; width: 100%; height: auto; }
 }
+
+/* 글쓰기·수정·삭제 (#76) */
+.post-form { max-width: none; }
+.post-form textarea { min-height: 240px; }
+.post-actions { display: flex; gap: 8px; align-items: center; margin-top: 16px; }
+.inline-form { display: inline; margin: 0; }
