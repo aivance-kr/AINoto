@@ -13,6 +13,11 @@
             <a class="brand" href="/">{{ app_name }}</a>
             <nav class="site-nav" aria-label="주 메뉴">
                 {% block nav %}<a href="/">홈</a>{% endblock %}
+                {% if user %}
+                <form class="inline-form" action="/logout" method="POST">{{ csrf_field() | safe }}<button type="submit" class="link-btn">로그아웃</button></form>
+                {% else %}
+                <a href="/login">로그인</a>
+                {% endif %}
             </nav>
         </div>
     </header>

@@ -27,6 +27,10 @@ fn routes(app: App, _config: &AppConfig) -> App {
         .get("/verify-email", app::controllers::auth::verify_email)
         .get("/verify-email/resend", app::controllers::auth::resend_form)
         .post("/verify-email/resend", app::controllers::auth::resend)
+        // 로그인/로그아웃 (이슈 #71)
+        .get("/login", app::controllers::auth::login_form)
+        .post("/login", app::controllers::auth::login)
+        .post("/logout", app::controllers::auth::logout)
         // ci4-board 핵심 읽기 API (이슈 #62)
         .group("/api/v1", &[], |g| {
             use app::controllers::board_api as b;

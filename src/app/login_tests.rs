@@ -1,0 +1,390 @@
+//! 로그인/로그아웃·AuthFilter HTTP 통합 테스트 (이슈 #71). DB 필요: schema_tests.rs 와 같은 환경변수.
+//! `aileno::testing` 은 프레임워크 crate 의 `cfg(test)` 전용이라 쓸 수 없어, 최소 클라이언트를 여기에 둔다.
+
+use crate::app::filters::auth_filter::AuthFilter;
+use crate::app::schema_tests::{with_schema, MIGRATOR};
+use crate::app::services::{auth::percent_encode, email_verification as ev};
+use crate::framework::{
+    config::AppConfig,
+    core::{App, AppResult, Ctx, Filter},
+};
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, Method, Request, StatusCode},
+    Router,
+};
+use sqlx::MySqlPool;
+use std::collections::BTreeMap;
+use tower::ServiceExt;
+
+async fn protected(ctx: Ctx) -> AppResult {
+    ctx.redirect("/")
+}
+
+struct Res {
+    status: StatusCode,
+    location: Option<String>,
+    body: String,
+}
+
+impl Res {
+    fn location(&self) -> Option<&str> {
+        self.location.as_deref()
+    }
+}
+
+struct Client {
+    router: Router,
+    cookies: BTreeMap<String, String>,
+}
+
+impl Client {
+    async fn send(
+        &mut self,
+        method: Method,
+        path: &str,
+        form: Option<String>,
+        referer: Option<&str>,
+    ) -> Res {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "localhost");
+        if !self.cookies.is_empty() {
+            let c: Vec<String> = self
+                .cookies
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect();
+            b = b.header(header::COOKIE, c.join("; "));
+        }
+        if let Some(r) = referer {
+            b = b.header(header::REFERER, r);
+        }
+        let body = match form {
+            Some(f) => {
+                b = b.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+                Body::from(f)
+            }
+            None => Body::empty(),
+        };
+        let res = self
+            .router
+            .clone()
+            .oneshot(b.body(body).unwrap())
+            .await
+            .unwrap();
+        let (parts, body) = res.into_parts();
+        for v in parts.headers.get_all(header::SET_COOKIE) {
+            let raw = v.to_str().unwrap();
+            let mut it = raw.split(';');
+            if let Some((n, val)) = it.next().and_then(|nv| nv.split_once('=')) {
+                let gone = val.is_empty() || it.any(|a| a.trim().eq_ignore_ascii_case("max-age=0"));
+                if gone {
+                    self.cookies.remove(n.trim());
+                } else {
+                    self.cookies.insert(n.trim().into(), val.into());
+                }
+            }
+        }
+        Res {
+            status: parts.status,
+            location: parts
+                .headers
+                .get(header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from),
+            // minijinja 는 `/` 를 `&#x2f;` 로 이스케이프한다(브라우저는 원래 값으로 해석). 단언을 쉽게 하려고 되돌린다
+            body: String::from_utf8_lossy(&to_bytes(body, usize::MAX).await.unwrap())
+                .replace("&#x2f;", "/"),
+        }
+    }
+
+    async fn get(&mut self, path: &str) -> Res {
+        self.send(Method::GET, path, None, None).await
+    }
+
+    async fn csrf(&mut self) -> String {
+        let html = self.get("/register").await.body;
+        let marker = "name=\"_csrf_token\" value=\"";
+        let s = html.find(marker).expect("CSRF 토큰 없음") + marker.len();
+        html[s..s + html[s..].find('"').unwrap()].to_string()
+    }
+
+    fn encode(fields: &[(&str, &str)]) -> String {
+        fields
+            .iter()
+            .map(|(k, v)| format!("{}={}", percent_encode(k), percent_encode(v)))
+            .collect::<Vec<_>>()
+            .join("&")
+    }
+
+    async fn post(&mut self, path: &str, fields: &[(&str, &str)]) -> Res {
+        let token = self.csrf().await;
+        let mut all = fields.to_vec();
+        all.push(("_csrf_token", &token));
+        self.send(Method::POST, path, Some(Self::encode(&all)), None)
+            .await
+    }
+
+    async fn post_no_csrf(&mut self, path: &str) -> Res {
+        self.send(Method::POST, path, Some(String::new()), None)
+            .await
+    }
+
+    fn sid(&self) -> Option<String> {
+        self.cookies.get("id").cloned()
+    }
+}
+
+/// 임시 스키마 + 앱 라우터를 만들어 `body` 를 실행한다.
+async fn with_app<F, Fut>(body: F)
+where
+    F: FnOnce(Client, MySqlPool) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        let config = AppConfig::get();
+        let app = crate::routes(
+            App::with_pool(config, pool.clone()).view_dir("views"),
+            config,
+        )
+        .group("/my", &[AuthFilter::boxed()], |g| g.get("/page", protected));
+        let client = Client {
+            router: app.into_router(),
+            cookies: BTreeMap::new(),
+        };
+        body(client, pool).await;
+    })
+    .await;
+}
+
+async fn add_user(pool: &MySqlPool, email: &str, status: &str) {
+    let h = ev::hash_password("password123").unwrap();
+    let id = ev::register_user(pool, email, &h, "tester").await.unwrap();
+    if status != "pending" {
+        sqlx::query("UPDATE users SET status = ? WHERE id = ?")
+            .bind(status)
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+}
+
+const FAIL: &str = "이메일 또는 비밀번호가 일치하지 않습니다.";
+
+#[tokio::test]
+async fn returns_to_original_page_with_query() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "a@test.dev", "active").await;
+        let r = c.get("/my/page?x=1&y=2").await;
+        assert_eq!(
+            r.location(),
+            Some("/login?next=%2Fmy%2Fpage%3Fx%3D1%26y%3D2")
+        );
+        let page = c.get(r.location().unwrap()).await;
+        assert!(page
+            .body
+            .contains(r#"name="next" value="/my/page?x=1&amp;y=2""#));
+        let r = c
+            .post(
+                "/login",
+                &[
+                    ("email", "A@test.dev"),
+                    ("password", "password123"),
+                    ("next", "/my/page?x=1&y=2"),
+                ],
+            )
+            .await;
+        assert_eq!(r.location(), Some("/my/page?x=1&y=2"));
+        assert_eq!(c.get("/my/page").await.location(), Some("/"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn external_next_is_rejected() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "a@test.dev", "active").await;
+        for bad in [
+            "https://evil.test/",
+            "//evil.test",
+            "/\\evil.test",
+            "javascript:alert(1)",
+        ] {
+            let r = c
+                .post(
+                    "/login",
+                    &[
+                        ("email", "a@test.dev"),
+                        ("password", "password123"),
+                        ("next", bad),
+                    ],
+                )
+                .await;
+            assert_eq!(r.location(), Some("/"), "{bad}");
+            c.post("/logout", &[]).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn login_form_falls_back_to_same_host_referer() {
+    with_app(|mut c, _pool| async move {
+        let r = c
+            .send(
+                Method::GET,
+                "/login",
+                None,
+                Some("http://localhost/boards/1?p=2"),
+            )
+            .await;
+        assert!(r.body.contains(r#"name="next" value="/boards/1?p=2""#));
+        let r = c
+            .send(Method::GET, "/login", None, Some("http://evil.test/boards"))
+            .await;
+        assert!(r.body.contains(r#"name="next" value="/""#));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn wrong_password_and_unknown_account_get_same_message() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "a@test.dev", "active").await;
+        let a = c
+            .post(
+                "/login",
+                &[("email", "a@test.dev"), ("password", "nope-nope-1")],
+            )
+            .await;
+        let b = c
+            .post(
+                "/login",
+                &[("email", "ghost@test.dev"), ("password", "nope-nope-1")],
+            )
+            .await;
+        assert!(a.body.contains(FAIL) && b.body.contains(FAIL));
+        assert!(!a
+            .body
+            .contains("verify-email/resend\">인증 메일 다시 받기</a></div>"));
+        assert_eq!(c.get("/my/page").await.status, StatusCode::SEE_OTHER);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn pending_with_correct_password_shows_resend_hint_and_no_session() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "p@test.dev", "pending").await;
+        let r = c
+            .post(
+                "/login",
+                &[("email", "p@test.dev"), ("password", "password123")],
+            )
+            .await;
+        assert!(r.body.contains("이메일 인증이 완료되지 않았습니다."));
+        assert!(r
+            .body
+            .contains("/verify-email/resend\">인증 메일 다시 받기</a></div>"));
+        assert!(c
+            .get("/my/page")
+            .await
+            .location()
+            .unwrap()
+            .starts_with("/login?next="));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn withdrawn_account_cannot_login() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "w@test.dev", "withdrawn").await;
+        let r = c
+            .post(
+                "/login",
+                &[("email", "w@test.dev"), ("password", "password123")],
+            )
+            .await;
+        assert!(r.body.contains(FAIL));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn lockout_after_max_attempts() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "a@test.dev", "active").await;
+        for _ in 0..AppConfig::get().login_max_attempts {
+            let r = c
+                .post(
+                    "/login",
+                    &[("email", "a@test.dev"), ("password", "wrong-pass-1")],
+                )
+                .await;
+            assert!(r.body.contains(FAIL));
+        }
+        let r = c
+            .post(
+                "/login",
+                &[("email", "a@test.dev"), ("password", "password123")],
+            )
+            .await;
+        assert!(r.body.contains("로그인 시도가 너무 많습니다"));
+        assert!(r.location().is_none());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn session_id_changes_on_login_and_logout_destroys_session() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "a@test.dev", "active").await;
+        c.get("/login").await;
+        let before = c.sid();
+        assert!(before.is_some());
+        c.post(
+            "/login",
+            &[("email", "a@test.dev"), ("password", "password123")],
+        )
+        .await;
+        assert_ne!(before, c.sid(), "로그인 후 세션 ID 가 바뀌어야 한다");
+        assert_eq!(c.get("/my/page").await.location(), Some("/"));
+        c.post("/logout", &[]).await;
+        assert!(c
+            .get("/my/page")
+            .await
+            .location()
+            .unwrap()
+            .starts_with("/login?next="));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn logout_requires_csrf_and_post() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "a@test.dev", "active").await;
+        c.post(
+            "/login",
+            &[("email", "a@test.dev"), ("password", "password123")],
+        )
+        .await;
+        let r = c.post_no_csrf("/logout").await;
+        assert!(
+            r.status.is_client_error(),
+            "CSRF 없는 로그아웃은 거부: {}",
+            r.status
+        );
+        assert_eq!(c.get("/my/page").await.location(), Some("/"));
+        assert_eq!(
+            c.get("/logout").await.status,
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+    })
+    .await;
+}

@@ -1,10 +1,13 @@
 //! 회원가입 + 이메일 인증 (PRD M-01·M-02, TRD §5.1).
 
 use crate::app::jobs::send_mail::SendMailJob;
+use crate::app::services::auth::{referer_path, safe_next, verify_password};
 use crate::app::services::email_verification as ev;
+use crate::app::services::policy::{viewer, Viewer};
 use crate::framework::{
     config::env,
-    core::{AppResult, Ctx},
+    core::{AppError, AppResult, Ctx},
+    rate_limit::LoginThrottle,
 };
 
 /// 재발송 제한: IP+이메일당 윈도우 내 최대 횟수
@@ -171,4 +174,96 @@ pub async fn resend(ctx: Ctx) -> AppResult {
         )
         .await?;
     ctx.redirect("/verify-email/resend")
+}
+
+// ───────────────────────── 로그인 / 로그아웃 (이슈 #71) ─────────────────────────
+
+/// 로그인 실패 공통 문구. 계정 존재·상태를 드러내지 않는다.
+const LOGIN_FAIL_MSG: &str = "이메일 또는 비밀번호가 일치하지 않습니다.";
+
+/// 돌아갈 경로 결정: `next` 파라미터 → 같은 호스트 Referer → `/`
+fn resolve_next(ctx: &Ctx, requested: Option<&str>) -> String {
+    if let Some(n) = requested.and_then(safe_next) {
+        return n;
+    }
+    let host = ctx.header("host").unwrap_or("");
+    ctx.referer
+        .as_deref()
+        .and_then(|r| referer_path(r, host))
+        .unwrap_or_else(|| "/".to_string())
+}
+
+fn login_view(ctx: &Ctx, next: &str, email: &str, error: Option<&str>, pending: bool) -> AppResult {
+    ctx.view(
+        "auth/login.html",
+        minijinja::context! { next, email, login_error => error, pending },
+    )
+}
+
+pub async fn login_form(ctx: Ctx) -> AppResult {
+    let next = resolve_next(&ctx, ctx.get("next").map(|s| s.as_str()));
+    if viewer(&ctx).await != Viewer::Guest {
+        return ctx.redirect(&next);
+    }
+    login_view(&ctx, &next, "", None, false)
+}
+
+/// 순서: 시도 횟수 확인 → 비밀번호 검증(없는 계정은 더미 해시) → 상태 확인 →
+/// 세션 재발급 → `user_id` 저장 → 시도 카운터 초기화 → 이동.
+pub async fn login(ctx: Ctx) -> AppResult {
+    // 폼의 next 는 변조될 수 있으므로 다시 검증한다(Referer 폴백은 쓰지 않는다)
+    let next = ctx
+        .post("next")
+        .map(|s| s.as_str())
+        .and_then(safe_next)
+        .unwrap_or_else(|| "/".to_string());
+    let email = ev::normalize_email(ctx.post("email").map_or("", |s| s.as_str()));
+    let password = ctx.post("password").cloned().unwrap_or_default();
+
+    if email.is_empty() || password.is_empty() || email.len() > 190 || password.len() > 72 {
+        return login_view(&ctx, &next, &email, Some(LOGIN_FAIL_MSG), false);
+    }
+
+    let throttle = LoginThrottle::from_config(&ctx.cache);
+    if let Err(wait) = throttle.attempt(&email, &ctx.ip).await {
+        let msg = format!("로그인 시도가 너무 많습니다. {wait}초 후 다시 시도해 주세요.");
+        return login_view(&ctx, &next, &email, Some(&msg), false);
+    }
+
+    let row: Option<(i64, String, String)> =
+        sqlx::query_as("SELECT id, password_hash, status FROM users WHERE email = ?")
+            .bind(&email)
+            .fetch_optional(&ctx.db)
+            .await?;
+    let stored = row.as_ref().map(|(_, h, _)| h.clone());
+    let ok = tokio::task::spawn_blocking(move || verify_password(&password, stored.as_deref()))
+        .await
+        .map_err(|e| AppError::msg(e.to_string()))?;
+
+    let user_id = match &row {
+        Some((id, _, status)) if ok && status == "active" => *id,
+        // 비밀번호가 맞는 미인증 계정에만 재발송 안내를 보인다(계정 존재 노출 방지)
+        Some((_, _, status)) if ok && status == "pending" => {
+            return login_view(
+                &ctx,
+                &next,
+                &email,
+                Some("이메일 인증이 완료되지 않았습니다."),
+                true,
+            );
+        }
+        _ => return login_view(&ctx, &next, &email, Some(LOGIN_FAIL_MSG), false),
+    };
+
+    // 세션 고정 방지: 먼저 ID 를 새로 발급한 뒤 user_id 를 저장한다
+    ctx.session.regenerate().await?;
+    ctx.session.set("user_id", user_id).await?;
+    throttle.clear(&email, &ctx.ip).await;
+    ctx.redirect(&next)
+}
+
+/// POST /logout (CSRF 는 전역 필터가 검사)
+pub async fn logout(ctx: Ctx) -> AppResult {
+    ctx.session.destroy().await;
+    ctx.redirect("/")
 }

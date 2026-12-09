@@ -21,3 +21,6 @@ argon2 = "0.5"
 async-trait = "0.1"
 sha2 = "0.10"
 base64 = "0.22"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
