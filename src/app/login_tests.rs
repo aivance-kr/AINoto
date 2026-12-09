@@ -260,8 +260,13 @@ impl Client {
             .await
     }
 
-    fn sid(&self) -> Option<String> {
+    pub(super) fn sid(&self) -> Option<String> {
         self.cookies.get("id").cloned()
+    }
+
+    /// 세션 쿠키를 지정한 값으로 덮어쓴다(유출된 이전 세션 ID 재사용 시뮬레이션용).
+    pub(super) fn set_sid(&mut self, sid: &str) {
+        self.cookies.insert("id".into(), sid.into());
     }
 }
 

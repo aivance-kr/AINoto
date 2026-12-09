@@ -284,6 +284,8 @@ pub async fn logout(ctx: Ctx) -> AppResult {
     // 운영자 세션(`admin_id`)이 함께 있으면 사용자 로그인(`user_id`)만 지운다
     if ctx.session.get::<i64>("admin_id").await.is_some() {
         ctx.session.remove("user_id").await?;
+        // 사용자 로그인 시점에 유출됐을 수 있는 세션 ID 로 운영자 세션을 못 쓰게 ID 를 새로 발급한다
+        ctx.session.regenerate().await?;
     } else {
         ctx.session.destroy().await;
     }

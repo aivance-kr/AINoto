@@ -146,6 +146,30 @@ async fn logouts_are_independent() {
 }
 
 #[tokio::test]
+async fn user_logout_rotates_session_id_when_admin_session_remains() {
+    with_app(|mut c, pool| async move {
+        add_admin(&pool, "root@test.dev", "active").await;
+        c.post("/login", &[("email", "root@test.dev"), ("password", PW)])
+            .await;
+        admin_login(&mut c, "root@test.dev").await;
+        let before = c.sid().unwrap();
+        c.post("/logout", &[]).await;
+        // 운영자 세션은 유지되지만 세션 ID 는 새로 발급된다
+        assert_eq!(c.get("/admin").await.status, 200);
+        assert_ne!(
+            Some(before.clone()),
+            c.sid(),
+            "로그아웃 후 세션 ID 가 바뀌어야 한다"
+        );
+        // 이전(유출 가능) 세션 ID 로는 운영자 영역에 들어갈 수 없다
+        let mut old = c.fresh();
+        old.set_sid(&before);
+        assert_eq!(old.get("/admin").await.location(), Some("/admin/login"));
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn demoted_or_withdrawn_admin_session_is_rejected() {
     with_app(|mut c, pool| async move {
         let id = add_admin(&pool, "root@test.dev", "active").await;
