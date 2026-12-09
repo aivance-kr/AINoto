@@ -2,6 +2,7 @@ use crate::framework::core::AppError;
 use sqlx::MySqlPool;
 
 pub mod admin_seeder;
+pub mod test_seeder;
 // [MODULES]
 
 // 스캐폴딩(make:seeder)이 [MATCHES] 마커에 분기를 추가하므로 단일 match를 유지한다.
@@ -10,6 +11,7 @@ pub async fn run_seeder(name: &str, db: &MySqlPool) -> Result<(), AppError> {
     let _ = db;
     match name {
         "AdminSeeder" | "admin_seeder" => admin_seeder::run(db).await,
+        "TestSeeder" | "test_seeder" => test_seeder::run(db).await,
         // [MATCHES]
         _ => Err(AppError::msg(format!("존재하지 않는 시더입니다: {name}"))),
     }
