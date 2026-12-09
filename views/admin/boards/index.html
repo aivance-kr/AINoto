@@ -1,0 +1,26 @@
+{% extends "layouts/admin.html" %}
+{% block title %}게시판 관리{% endblock %}
+{% block content %}
+<h1>게시판 관리</h1>
+<p><a class="btn" href="/admin/boards/new">게시판 만들기</a></p>
+{% if boards %}
+<table class="admin-table">
+    <thead><tr><th>슬러그</th><th>이름</th><th>스킨</th><th class="col-num">글</th><th>쓰기</th><th>댓글</th><th></th></tr></thead>
+    <tbody>
+    {% for r in boards %}
+        <tr>
+            <td><a href="/b/{{ r.board.slug }}">{{ r.board.slug }}</a></td>
+            <td>{{ r.board.name }}</td>
+            <td>{{ r.board.skin }}</td>
+            <td class="col-num">{{ r.post_count }}</td>
+            <td>{{ r.board.perm_write }}</td>
+            <td>{{ r.board.perm_comment }}</td>
+            <td class="col-meta"><a href="/admin/boards/{{ r.board.id }}/edit">수정</a> · <a href="/admin/boards/{{ r.board.id }}/delete">삭제</a></td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>등록된 게시판이 없습니다.</p>
+{% endif %}
+{% endblock %}

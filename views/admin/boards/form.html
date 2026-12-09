@@ -1,0 +1,50 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{% if is_edit %}게시판 수정{% else %}게시판 만들기{% endif %}{% endblock %}
+{% block content %}
+<h1>{% if is_edit %}게시판 수정{% else %}게시판 만들기{% endif %}</h1>
+<form class="form" action="{{ action }}" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="slug">슬러그 <small>(영소문자·숫자·하이픈 2~40자, 주소 /b/슬러그)</small></label>
+        <input id="slug" type="text" name="slug" value="{{ old('slug', v.slug) }}" required>
+        {% if is_edit %}<small>슬러그를 바꾸면 기존 게시판 주소가 깨집니다.</small>{% endif %}
+        {% if errors.slug %}<small class="error">{{ errors.slug }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="name">이름</label>
+        <input id="name" type="text" name="name" value="{{ old('name', v.name) }}" maxlength="80" required>
+        {% if errors.name %}<small class="error">{{ errors.name }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="description">설명 <small>(선택)</small></label>
+        <input id="description" type="text" name="description" value="{{ old('description', v.description) }}" maxlength="255">
+        {% if errors.description %}<small class="error">{{ errors.description }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="skin">스킨</label>
+        {% set skin = old('skin', v.skin) %}
+        <select id="skin" name="skin">
+            <option value="list" {% if skin == 'list' %}selected{% endif %}>목록형</option>
+            <option value="blog" {% if skin == 'blog' %}selected{% endif %}>블로그형</option>
+        </select>
+        {% if errors.skin %}<small class="error">{{ errors.skin }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="per_page">페이지당 글 수 <small>(1~100)</small></label>
+        <input id="per_page" type="number" name="per_page" min="1" max="100" value="{{ old('per_page', v.per_page) }}" required>
+        {% if errors.per_page %}<small class="error">{{ errors.per_page }}</small>{% endif %}
+    </div>
+    {% for f in [['perm_list','목록 권한',['all','member','admin']],['perm_read','상세 권한',['all','member','admin']],['perm_write','쓰기 권한',['member','admin']],['perm_comment','댓글 권한',['member','admin']]] %}
+    <div class="field">
+        <label for="{{ f[0] }}">{{ f[1] }}</label>
+        {% set cur = old(f[0], v[f[0]]) %}
+        <select id="{{ f[0] }}" name="{{ f[0] }}">
+            {% for p in f[2] %}<option value="{{ p }}" {% if cur == p %}selected{% endif %}>{% if p == 'all' %}모두{% elif p == 'member' %}회원{% else %}운영자{% endif %}</option>{% endfor %}
+        </select>
+        {% if errors[f[0]] %}<small class="error">{{ errors[f[0]] }}</small>{% endif %}
+    </div>
+    {% endfor %}
+    <button type="submit" class="btn">저장</button>
+    <a class="btn btn-secondary" href="/admin/boards">취소</a>
+</form>
+{% endblock %}

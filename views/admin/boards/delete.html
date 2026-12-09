@@ -1,0 +1,18 @@
+{% extends "layouts/admin.html" %}
+{% block title %}게시판 삭제{% endblock %}
+{% block content %}
+<h1>게시판 삭제</h1>
+<div class="alert alert-error" role="alert">
+    <strong>{{ board.name }}</strong> ({{ board.slug }}) 게시판을 삭제하면 글 {{ counts.posts }}개, 댓글 {{ counts.comments }}개,
+    태그 연결, 첨부·이미지 파일 {{ counts.files }}개(디스크 포함)가 함께 삭제되며 되돌릴 수 없습니다.
+</div>
+<form class="form" action="/admin/boards/{{ board.id }}/delete" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="confirm_slug">확인을 위해 슬러그 <code>{{ board.slug }}</code> 를 입력하세요</label>
+        <input id="confirm_slug" type="text" name="confirm_slug" autocomplete="off" required>
+    </div>
+    <button type="submit" class="btn btn-danger">삭제</button>
+    <a class="btn btn-secondary" href="/admin/boards">취소</a>
+</form>
+{% endblock %}

@@ -20,7 +20,7 @@ pub(super) const NOT_FOUND_POST: (StatusCode, &str) =
     (StatusCode::NOT_FOUND, "게시글을 찾을 수 없습니다.");
 
 /// 슬러그 형식(`^[a-z0-9-]{2,40}$`)
-fn valid_slug(s: &str) -> bool {
+pub(super) fn valid_slug(s: &str) -> bool {
     (2..=40).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
