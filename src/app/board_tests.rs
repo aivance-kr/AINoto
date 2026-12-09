@@ -336,3 +336,21 @@ async fn detail_sanitizes_stored_html() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn home_lists_only_boards_the_viewer_can_list() {
+    with_app(|mut c, pool| async move {
+        add_board(&pool, "pub-board", "list", "all", "all").await;
+        add_board(&pool, "member-board", "list", "member", "member").await;
+        let r = c.get("/").await;
+        assert_eq!(r.status, 200);
+        assert!(r.body.contains("/b/pub-board"));
+        assert!(!r.body.contains("/b/member-board"));
+
+        add_user(&pool, "m@test.dev", "active").await;
+        login(&mut c, "m@test.dev").await;
+        let r = c.get("/").await;
+        assert!(r.body.contains("/b/member-board"));
+    })
+    .await;
+}
