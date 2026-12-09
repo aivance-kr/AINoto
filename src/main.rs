@@ -31,6 +31,11 @@ fn routes(app: App, _config: &AppConfig) -> App {
         .get("/login", app::controllers::auth::login_form)
         .post("/login", app::controllers::auth::login)
         .post("/logout", app::controllers::auth::logout)
+        // 비밀번호 찾기 · 재설정 (이슈 #72)
+        .get("/password/forgot", app::controllers::auth::forgot_form)
+        .post("/password/forgot", app::controllers::auth::forgot)
+        .get("/password/reset", app::controllers::auth::reset_form)
+        .post("/password/reset", app::controllers::auth::reset)
         // ci4-board 핵심 읽기 API (이슈 #62)
         .group("/api/v1", &[], |g| {
             use app::controllers::board_api as b;

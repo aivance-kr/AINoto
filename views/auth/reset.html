@@ -1,0 +1,20 @@
+{% extends "layouts/base.html" %}
+{% block title %}비밀번호 재설정 · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>비밀번호 재설정</h1>
+<form class="form" action="/password/reset" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <input type="hidden" name="token" value="{{ token }}">
+    <div class="field">
+        <label for="password">새 비밀번호</label>
+        <input id="password" type="password" name="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+        {% if errors.password %}<small class="error">{{ errors.password }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="password_confirm">새 비밀번호 확인</label>
+        <input id="password_confirm" type="password" name="password_confirm" autocomplete="new-password" required>
+        {% if errors.password_confirm %}<small class="error">{{ errors.password_confirm }}</small>{% endif %}
+    </div>
+    <button type="submit" class="btn">비밀번호 변경</button>
+</form>
+{% endblock %}

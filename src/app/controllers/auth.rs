@@ -4,6 +4,8 @@ use crate::app::jobs::send_mail::SendMailJob;
 use crate::app::services::auth::{referer_path, safe_next, verify_password};
 use crate::app::services::email_verification as ev;
 use crate::app::services::policy::{viewer, Viewer};
+
+use crate::app::services::password_reset as pr;
 use crate::framework::{
     config::env,
     core::{AppError, AppResult, Ctx},
@@ -281,4 +283,120 @@ pub async fn login(ctx: Ctx) -> AppResult {
 pub async fn logout(ctx: Ctx) -> AppResult {
     ctx.session.destroy().await;
     ctx.redirect("/")
+}
+
+// ---- 비밀번호 찾기 · 재설정 (PRD M-04, TRD §5.3) ----
+
+pub async fn forgot_form(ctx: Ctx) -> AppResult {
+    ctx.view("auth/forgot.html", minijinja::context! {})
+}
+
+/// 비밀번호 찾기 요청. 계정 존재·상태와 무관하게 항상 같은 응답을 낸다.
+pub async fn forgot(ctx: Ctx) -> AppResult {
+    ctx.validate_or_back(&[("email=이메일", "required|valid_email|max_length[190]")])
+        .await?;
+    let email = ev::normalize_email(ctx.post("email").map_or("", |s| s.as_str()));
+
+    // 계정 상태와 무관한 키만 쓰므로 제한 응답도 계정 존재를 드러내지 않는다
+    let allowed = within_limit(
+        &ctx,
+        &format!("forgot:{}:{}", ctx.ip, email),
+        RESEND_MAX,
+        RESEND_WINDOW_SECS,
+    )
+    .await
+        && within_limit(
+            &ctx,
+            &format!("forgot-ip:{}", ctx.ip),
+            20,
+            RESEND_WINDOW_SECS,
+        )
+        .await;
+    if !allowed {
+        ctx.session
+            .set_flashdata("error", "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.")
+            .await?;
+        return ctx.redirect_back();
+    }
+
+    if let Some(target) = pr::find_active(&ctx.db, &email).await? {
+        // 콜레이션 변형 주소로 입력별 제한을 우회하지 못하도록 계정 단위로도 센다.
+        // 초과해도 응답은 동일하게 두고(계정 존재 비노출) 토큰 발급·발송만 건너뛴다.
+        if within_limit(
+            &ctx,
+            &format!("forgot-user:{}", target.id),
+            RESEND_MAX,
+            RESEND_WINDOW_SECS,
+        )
+        .await
+        {
+            let raw = pr::issue_reset_token(&ctx.db, target.id).await?;
+            let (subject, body) = pr::reset_mail(&base_url(), &target.nickname, &raw);
+            ctx.dispatch(SendMailJob {
+                to: target.email,
+                subject,
+                body,
+            })
+            .await;
+        }
+    }
+    ctx.session
+        .set_flashdata(
+            "success",
+            "입력하신 주소로 가입된 계정이 있다면 비밀번호 재설정 메일을 보냈습니다.",
+        )
+        .await?;
+    ctx.redirect("/password/forgot")
+}
+
+/// 메일 링크 진입. 토큰은 소비하지 않고(스캐너 대비) 폼에만 싣는다.
+pub async fn reset_form(ctx: Ctx) -> AppResult {
+    let token = ctx.get("token").map_or("", |s| s.as_str()).to_string();
+    if !pr::token_usable(&ctx.db, &token).await? {
+        return invalid_reset_link(&ctx).await;
+    }
+    ctx.view("auth/reset.html", minijinja::context! { token => token })
+}
+
+async fn invalid_reset_link(ctx: &Ctx) -> AppResult {
+    ctx.session
+        .set_flashdata(
+            "error",
+            "재설정 링크가 만료되었거나 올바르지 않습니다. 다시 요청해 주세요.",
+        )
+        .await?;
+    ctx.redirect("/password/forgot")
+}
+
+pub async fn reset(ctx: Ctx) -> AppResult {
+    let token = ctx.post("token").map_or("", |s| s.as_str()).to_string();
+    // 토큰이 이미 무효면 검증 실패로 되돌리지 말고 곧장 재요청으로 보낸다
+    if !pr::token_usable(&ctx.db, &token).await? {
+        return invalid_reset_link(&ctx).await;
+    }
+    ctx.validate_or_back(&[
+        ("password=비밀번호", "required|min_length[8]|max_length[72]"),
+        (
+            "password_confirm=비밀번호 확인",
+            "required|matches[password]",
+        ),
+    ])
+    .await?;
+    let password = ctx.post("password").map_or("", |s| s.as_str()).to_string();
+    let hash = tokio::task::spawn_blocking(move || ev::hash_password(&password))
+        .await
+        .map_err(|e| crate::framework::core::AppError::msg(e.to_string()))?
+        .map_err(crate::framework::core::AppError::msg)?;
+
+    if pr::reset_password(&ctx.db, &token, &hash).await? {
+        ctx.session
+            .set_flashdata(
+                "success",
+                "비밀번호를 변경했습니다. 새 비밀번호로 로그인해 주세요.",
+            )
+            .await?;
+        ctx.redirect("/login")
+    } else {
+        invalid_reset_link(&ctx).await
+    }
 }

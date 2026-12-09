@@ -161,3 +161,175 @@ async fn resend_invalidates_old_token_and_hides_unknown_or_active_accounts() {
     })
     .await;
 }
+
+// ---- 비밀번호 찾기 · 재설정 (이슈 #72) ----
+
+use crate::app::services::password_reset as pr;
+
+async fn activate(pool: &MySqlPool, id: i64) {
+    sqlx::query("UPDATE users SET status = 'active' WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn password_hash_of(pool: &MySqlPool, id: i64) -> String {
+    sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[test]
+fn reset_mail_has_link_and_one_hour_notice() {
+    let (_, body) = pr::reset_mail("http://x.test/", "닉", "TOKEN");
+    assert!(body.contains("http://x.test/password/reset?token=TOKEN"));
+    assert!(body.contains("1시간"));
+    assert_eq!(pr::RESET_TTL_HOURS, 1);
+}
+
+#[tokio::test]
+async fn request_reset_only_issues_for_active_and_hides_others() {
+    with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        let pending = new_user(&pool, "p@test.com").await;
+        let active = new_user(&pool, "a@test.com").await;
+        activate(&pool, active).await;
+        let withdrawn = new_user(&pool, "w@test.com").await;
+        sqlx::query("UPDATE users SET status = 'withdrawn' WHERE id = ?")
+            .bind(withdrawn)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // 없는 이메일·미인증·탈퇴는 None (컨트롤러가 존재 여부와 무관하게 같은 응답)
+        for e in ["nobody@test.com", "p@test.com", "w@test.com"] {
+            assert!(pr::find_active(&pool, e).await.unwrap().is_none());
+        }
+        let _ = pending;
+        let req = pr::find_active(&pool, "a@test.com").await.unwrap().unwrap();
+        assert_eq!(req.nickname, "tester");
+        // 메일 수신 주소는 입력값이 아니라 DB 저장값 (콜레이션 유사 주소 탈취 방지)
+        assert_eq!(req.email, "a@test.com");
+        let fold = pr::find_active(&pool, "A@test.com").await.unwrap().unwrap();
+        assert_eq!(fold.email, "a@test.com");
+        let raw = pr::issue_reset_token(&pool, req.id).await.unwrap();
+        // 해시만 저장
+        let stored: String =
+            sqlx::query_scalar("SELECT token_hash FROM email_tokens WHERE kind = 'reset'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored, ev::hash_token(&raw));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn reset_changes_password_and_token_is_single_use() {
+    with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        let id = new_user(&pool, "a@test.com").await;
+        activate(&pool, id).await;
+        let raw = pr::issue_reset_token(&pool, id).await.unwrap();
+        assert!(pr::token_usable(&pool, &raw).await.unwrap());
+
+        let new_hash = ev::hash_password("newpassword99").unwrap();
+        assert!(pr::reset_password(&pool, &raw, &new_hash).await.unwrap());
+        assert_eq!(password_hash_of(&pool, id).await, new_hash);
+
+        // 재사용 거부, 비밀번호 불변
+        let other = ev::hash_password("attacker-pass").unwrap();
+        assert!(!pr::token_usable(&pool, &raw).await.unwrap());
+        assert!(!pr::reset_password(&pool, &raw, &other).await.unwrap());
+        assert_eq!(password_hash_of(&pool, id).await, new_hash);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn expired_or_malformed_reset_token_is_rejected() {
+    with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        let id = new_user(&pool, "a@test.com").await;
+        activate(&pool, id).await;
+        let before = password_hash_of(&pool, id).await;
+        let raw = pr::issue_reset_token(&pool, id).await.unwrap();
+        sqlx::query(
+            "UPDATE email_tokens SET expires_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 SECOND)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let h = ev::hash_password("newpassword99").unwrap();
+        assert!(!pr::token_usable(&pool, &raw).await.unwrap());
+        assert!(!pr::reset_password(&pool, &raw, &h).await.unwrap());
+        assert!(!pr::reset_password(&pool, "", &h).await.unwrap());
+        assert!(!pr::reset_password(&pool, "' OR 1=1 --", &h).await.unwrap());
+        assert_eq!(password_hash_of(&pool, id).await, before);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn reset_invalidates_all_reset_tokens_and_ignores_verify_tokens() {
+    with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        let id = new_user(&pool, "a@test.com").await;
+        activate(&pool, id).await;
+        // 재발급은 이전 토큰을 무효화한다
+        let old = pr::issue_reset_token(&pool, id).await.unwrap();
+        let cur = pr::issue_reset_token(&pool, id).await.unwrap();
+        assert!(!pr::token_usable(&pool, &old).await.unwrap());
+        // 동시에 살아 있는 다른 reset 토큰(직접 삽입)도 사용 후 전부 무효
+        let extra = ev::generate_token();
+        sqlx::query(
+            "INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) \
+             VALUES (?, 'reset', ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR))",
+        )
+        .bind(id)
+        .bind(ev::hash_token(&extra))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let verify = ev::issue_verify_token(&pool, id).await.unwrap();
+
+        let h = ev::hash_password("newpassword99").unwrap();
+        // verify 토큰으로는 재설정 불가
+        assert!(!pr::reset_password(&pool, &verify, &h).await.unwrap());
+        assert!(pr::reset_password(&pool, &cur, &h).await.unwrap());
+        assert!(!pr::token_usable(&pool, &extra).await.unwrap());
+        assert!(!pr::reset_password(&pool, &extra, &h).await.unwrap());
+        // verify 토큰은 영향 없음
+        let unused: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM email_tokens WHERE kind = 'verify' AND used_at IS NULL",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(unused, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn reset_for_non_active_user_fails_and_rolls_back() {
+    with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        let id = new_user(&pool, "a@test.com").await;
+        activate(&pool, id).await;
+        let raw = pr::issue_reset_token(&pool, id).await.unwrap();
+        sqlx::query("UPDATE users SET status = 'withdrawn' WHERE id = ?")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let h = ev::hash_password("newpassword99").unwrap();
+        assert!(!pr::reset_password(&pool, &raw, &h).await.unwrap());
+        // 롤백으로 토큰은 소비되지 않은 상태
+        assert!(pr::token_usable(&pool, &raw).await.unwrap());
+    })
+    .await;
+}
