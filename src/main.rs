@@ -25,6 +25,8 @@ fn routes(app: App, _config: &AppConfig) -> App {
     app.register_job::<app::jobs::send_mail::SendMailJob>()
         .global_filter(rate_limit)
         .global_filter(CsrfFilter::boxed())
+        // 홈
+        .get("/", app::controllers::home::index)
         // 회원가입 + 이메일 인증 (이슈 #70)
         .get("/register", app::controllers::auth::register_form)
         .post("/register", app::controllers::auth::register)

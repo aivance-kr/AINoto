@@ -1,0 +1,15 @@
+{% extends "layouts/base.html" %}
+{% block title %}홈 · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>{{ app_name }}</h1>
+<h2>게시판</h2>
+{% if boards %}
+<ul>
+    {% for b in boards %}
+    <li><a href="/b/{{ b.slug }}">{{ b.name }}</a>{% if b.description %} <span class="muted">{{ b.description }}</span>{% endif %}</li>
+    {% endfor %}
+</ul>
+{% else %}
+<p class="empty">표시할 게시판이 없습니다.</p>
+{% endif %}
+{% endblock %}
