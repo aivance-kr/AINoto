@@ -1,0 +1,213 @@
+//! 게시판 목록·상세 (이슈 #75, TRD §6).
+
+use crate::app::models::{board::Board, post::Post};
+use crate::app::services::{
+    auth::percent_encode,
+    board_search::{self, seoul_datetime},
+    board_url::ListQuery,
+    policy::{self, Viewer},
+    view_count,
+};
+use crate::framework::core::{AppResult, Ctx};
+use crate::framework::db::Model;
+use axum::http::StatusCode;
+use chrono::Utc;
+use serde::Serialize;
+
+const NOT_FOUND_BOARD: (StatusCode, &str) = (StatusCode::NOT_FOUND, "게시판을 찾을 수 없습니다.");
+const NOT_FOUND_POST: (StatusCode, &str) = (StatusCode::NOT_FOUND, "게시글을 찾을 수 없습니다.");
+
+/// 슬러그 형식(`^[a-z0-9-]{2,40}$`)
+fn valid_slug(s: &str) -> bool {
+    (2..=40).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+async fn load_board(ctx: &Ctx) -> Result<Board, crate::framework::core::AppError> {
+    let slug = ctx.param("slug").map(String::as_str).unwrap_or("");
+    if !valid_slug(slug) {
+        return Err(NOT_FOUND_BOARD.into());
+    }
+    Ok(Board::query()
+        .where_eq("slug", slug)
+        .first(&ctx.db)
+        .await?
+        .ok_or(NOT_FOUND_BOARD)?)
+}
+
+/// 스킨 템플릿 경로. DB 값을 그대로 경로에 쓰지 않고 화이트리스트로만 고른다.
+fn skin_template(skin: &str) -> &'static str {
+    match skin {
+        "blog" => "board/skin_blog.html",
+        _ => "board/skin_list.html",
+    }
+}
+
+#[derive(Serialize)]
+struct TagLink {
+    name: String,
+    url: String,
+}
+
+#[derive(Serialize)]
+struct PageLink {
+    n: u32,
+    url: String,
+    current: bool,
+}
+
+/// 현재 페이지 주변 링크(검색어·필드 유지). 전체가 10페이지 이하면 모두 보여 준다.
+fn page_links(base: &str, q: &ListQuery, total_pages: u32) -> Vec<PageLink> {
+    let (from, to) = if total_pages <= 10 {
+        (1, total_pages)
+    } else {
+        let from = q.page.saturating_sub(4).max(1);
+        (from, (from + 8).min(total_pages))
+    };
+    (from..=to)
+        .map(|n| PageLink {
+            n,
+            url: format!("{base}{}", q.with_page(n).to_query()),
+            current: n == q.page,
+        })
+        .collect()
+}
+
+pub async fn index(ctx: Ctx) -> AppResult {
+    let board = load_board(&ctx).await?;
+    let viewer = policy::viewer(&ctx).await;
+    let lq = ListQuery::from_ctx(&ctx);
+    let base = format!("/b/{}", board.slug);
+    if !policy::can_list(&board, viewer) {
+        return Err(policy::denied(viewer, &format!("{base}{}", lq.to_query())));
+    }
+
+    let per_page = u32::try_from(board.per_page).unwrap_or(20).clamp(1, 100);
+    let (posts, total) = board_search::search(&ctx.db, board.id, &lq, per_page).await?;
+    let total_pages = u32::try_from(total).unwrap_or(u32::MAX).div_ceil(per_page);
+    let pages = page_links(&base, &lq, total_pages);
+    let prev_url = (lq.page > 1).then(|| format!("{base}{}", lq.with_page(lq.page - 1).to_query()));
+    let next_url =
+        (lq.page < total_pages).then(|| format!("{base}{}", lq.with_page(lq.page + 1).to_query()));
+    let list_query = lq.to_query();
+
+    ctx.view(
+        skin_template(&board.skin),
+        minijinja::context! {
+            user => viewer != Viewer::Guest,
+            board,
+            posts,
+            total,
+            total_pages,
+            pages,
+            prev_url,
+            next_url,
+            list_query,
+            base,
+            q => lq.q,
+            field => lq.field,
+            has_search => lq.has_search(),
+        },
+    )
+}
+
+pub async fn show(ctx: Ctx) -> AppResult {
+    let board = load_board(&ctx).await?;
+    let id: i64 = ctx
+        .param("id")
+        .and_then(|v| v.parse().ok())
+        .filter(|id| *id > 0)
+        .ok_or(NOT_FOUND_POST)?;
+    let viewer = policy::viewer(&ctx).await;
+    let lq = ListQuery::from_ctx(&ctx);
+    let base = format!("/b/{}", board.slug);
+    if !policy::can_read(&board, viewer) {
+        return Err(policy::denied(
+            viewer,
+            &format!("{base}/{id}{}", lq.to_query()),
+        ));
+    }
+    let post = Post::find(&ctx.db, id)
+        .await?
+        .filter(|p| p.board_id == board.id)
+        .ok_or(NOT_FOUND_POST)?;
+
+    // 조회수는 실패해도 화면을 막지 않는다
+    let mut views = post.view_count;
+    let today = view_count::seoul_today(Utc::now());
+    match view_count::record_view(&ctx.db, post.id, &ctx.ip, &view_count::salt(), today).await {
+        Ok(true) => views += 1,
+        Ok(false) => {}
+        Err(e) => tracing::warn!(error = %e, post_id = post.id, "조회수 기록 실패"),
+    }
+
+    let nickname: String = sqlx::query_scalar("SELECT nickname FROM users WHERE id = ?")
+        .bind(post.user_id)
+        .fetch_optional(&ctx.db)
+        .await?
+        .unwrap_or_default();
+    let tag_names: Vec<String> = sqlx::query_scalar(
+        "SELECT t.name FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
+         WHERE pt.post_id = ? ORDER BY t.name",
+    )
+    .bind(post.id)
+    .fetch_all(&ctx.db)
+    .await?;
+
+    let tags: Vec<TagLink> = tag_names
+        .into_iter()
+        .map(|name| TagLink {
+            url: format!("{base}?q={}&field=tag", percent_encode(&name)),
+            name,
+        })
+        .collect();
+    let list_query = lq.to_query();
+    ctx.view(
+        "board/show.html",
+        minijinja::context! {
+            user => viewer != Viewer::Guest,
+            can_edit => policy::can_edit(&post, viewer),
+            created_at => seoul_datetime(post.created_at, "%Y-%m-%d %H:%M"),
+            title => post.title,
+            content => post.content,
+            view_count => views,
+            comment_count => post.comment_count,
+            nickname,
+            tags,
+            board,
+            list_url => format!("{base}{list_query}"),
+            list_query,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slug_rules() {
+        assert!(valid_slug("free-1"));
+        assert!(!valid_slug("a"));
+        assert!(!valid_slug("Free"));
+        assert!(!valid_slug("a_b"));
+        assert!(!valid_slug(&"a".repeat(41)));
+    }
+
+    #[test]
+    fn skin_whitelist() {
+        assert_eq!(skin_template("blog"), "board/skin_blog.html");
+        assert_eq!(skin_template("../x"), "board/skin_list.html");
+    }
+
+    #[test]
+    fn page_window_keeps_query() {
+        let q = ListQuery::parse(Some("a"), Some("title"), Some("12"));
+        let links = page_links("/b/free", &q, 30);
+        assert_eq!(links.first().unwrap().n, 8);
+        assert_eq!(links.last().unwrap().n, 16);
+        let cur = links.iter().find(|l| l.current).unwrap();
+        assert_eq!(cur.url, "/b/free?q=a&field=title&page=12");
+    }
+}

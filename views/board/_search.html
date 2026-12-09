@@ -1,0 +1,13 @@
+<form class="board-search" action="{{ base }}" method="GET" role="search">
+    <label class="sr-only" for="field">검색 대상</label>
+    <select id="field" name="field">
+        <option value="all"{% if field == "all" %} selected{% endif %}>전체</option>
+        <option value="title"{% if field == "title" %} selected{% endif %}>제목</option>
+        <option value="content"{% if field == "content" %} selected{% endif %}>내용</option>
+        <option value="tag"{% if field == "tag" %} selected{% endif %}>태그</option>
+    </select>
+    <label class="sr-only" for="q">검색어</label>
+    <input id="q" type="search" name="q" value="{{ q }}" maxlength="50" placeholder="검색어">
+    <button type="submit" class="btn">검색</button>
+    {% if has_search %}<a class="btn btn-secondary" href="{{ base }}">초기화</a>{% endif %}
+</form>

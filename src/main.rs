@@ -14,6 +14,7 @@ use framework::{
     csrf::CsrfFilter,
     observability,
     rate_limit::RateLimitFilter,
+    worker::Scheduler,
 };
 
 /// 라우트·전역 필터 등록. 서버와 `cargo spark routes`가 함께 사용하므로 부수효과를 두지 않는다.
@@ -47,6 +48,9 @@ fn routes(app: App, _config: &AppConfig) -> App {
                 .get("/withdraw", m::withdraw_form)
                 .post("/withdraw", m::withdraw)
         })
+        // 게시판 목록·상세 (이슈 #75). 정적 경로(/b/:slug/write 등)가 `:id` 보다 우선한다
+        .get("/b/:slug", app::controllers::board::index)
+        .get("/b/:slug/:id", app::controllers::board::show)
         // ci4-board 핵심 읽기 API (이슈 #62)
         .group("/api/v1", &[], |g| {
             use app::controllers::board_api as b;
@@ -69,6 +73,14 @@ async fn main() {
             tracing::error!(error = %e, "메일러 초기화 실패");
             std::process::exit(1);
         }
+        // 조회수 해시 salt: production 에서 기본값이면 부팅 거부
+        let is_prod = std::env::var("APP_ENV").is_ok_and(|v| v.eq_ignore_ascii_case("production"));
+        if let Err(e) =
+            app::services::view_count::check_salt(is_prod, &app::services::view_count::salt())
+        {
+            tracing::error!(error = %e, "조회수 salt 설정 오류");
+            std::process::exit(1);
+        }
         let app = match App::from_config(config).await {
             Ok(app) => app,
             Err(e) => {
@@ -76,7 +88,19 @@ async fn main() {
                 std::process::exit(1);
             }
         };
-        routes(app, config).run(&config.bind_addr()).await;
+        // 크론은 routes() 가 아니라 여기서 등록한다(routes() 는 부수효과 금지)
+        let scheduler =
+            Scheduler::new().cron("purge_post_views", "0 30 4 * * *", |state| async move {
+                let today = app::services::view_count::seoul_today(chrono::Utc::now());
+                match app::services::view_count::purge_old(&state.db, today).await {
+                    Ok(n) => tracing::info!(deleted = n, "post_views 정리 완료"),
+                    Err(e) => tracing::warn!(error = %e, "post_views 정리 실패"),
+                }
+            });
+        routes(app, config)
+            .with_scheduler(scheduler)
+            .run(&config.bind_addr())
+            .await;
     })
     .await;
 }

@@ -1,0 +1,319 @@
+//! 게시판 목록·상세 통합 테스트 (이슈 #75). DB 필요: schema_tests.rs 와 같은 환경변수.
+
+use crate::app::login_tests::{add_user, with_app, Client};
+use crate::app::services::view_count;
+use chrono::NaiveDate;
+use sqlx::MySqlPool;
+
+async fn add_board(
+    pool: &MySqlPool,
+    slug: &str,
+    skin: &str,
+    perm_list: &str,
+    perm_read: &str,
+) -> i64 {
+    sqlx::query("INSERT INTO boards (slug, name, skin, per_page, perm_list, perm_read) VALUES (?, ?, ?, 2, ?, ?)")
+        .bind(slug)
+        .bind(format!("게시판-{slug}"))
+        .bind(skin)
+        .bind(perm_list)
+        .bind(perm_read)
+        .execute(pool)
+        .await
+        .unwrap()
+        .last_insert_id() as i64
+}
+
+async fn add_post(
+    pool: &MySqlPool,
+    board_id: i64,
+    user_id: i64,
+    title: &str,
+    content: &str,
+) -> i64 {
+    sqlx::query(
+        "INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(board_id)
+    .bind(user_id)
+    .bind(title)
+    .bind(content)
+    .bind(format!("요약-{title}"))
+    .execute(pool)
+    .await
+    .unwrap()
+    .last_insert_id() as i64
+}
+
+async fn add_tag(pool: &MySqlPool, post_id: i64, name: &str) {
+    sqlx::query("INSERT IGNORE INTO tags (name) VALUES (?)")
+        .bind(name)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO post_tags (post_id, tag_id) SELECT ?, id FROM tags WHERE name = ?")
+        .bind(post_id)
+        .bind(name)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn views(pool: &MySqlPool, post_id: i64) -> i32 {
+    sqlx::query_scalar("SELECT view_count FROM posts WHERE id = ?")
+        .bind(post_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn login(c: &mut Client, email: &str) {
+    let r = c
+        .post("/login", &[("email", email), ("password", "password123")])
+        .await;
+    assert_eq!(r.location(), Some("/"), "로그인 실패");
+}
+
+#[tokio::test]
+async fn list_paginates_and_keeps_query_in_links() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let b = add_board(&pool, "free", "list", "all", "all").await;
+        let mut ids = vec![];
+        for i in 1..=5 {
+            ids.push(add_post(&pool, b, u, &format!("검색글{i}"), "본문").await);
+        }
+        add_post(&pool, b, u, "다른글", "본문").await;
+
+        // 검색 + 2페이지 (per_page = 2, 검색 결과 5건)
+        let r = c
+            .get("/b/free?q=%EA%B2%80%EC%83%89&field=title&page=2&junk=1")
+            .await;
+        assert_eq!(r.status, 200);
+        assert!(
+            r.body.contains("검색글3") && r.body.contains("검색글2"),
+            "{}",
+            r.body
+        );
+        assert!(!r.body.contains("검색글5") && !r.body.contains("다른글"));
+        let q = "?q=%EA%B2%80%EC%83%89&amp;field=title&amp;page=2";
+        // 상세 링크는 q·field·page 를 유지하고 junk 는 버린다
+        assert!(
+            r.body.contains(&format!("/b/free/{}{q}", ids[2])),
+            "{}",
+            r.body
+        );
+        assert!(!r.body.contains("junk"));
+        // 페이지 링크도 검색어·필드를 유지
+        assert!(r
+            .body
+            .contains("?q=%EA%B2%80%EC%83%89&amp;field=title&amp;page=3"));
+
+        // 상세 → 목록 복귀 링크가 같은 쿼리를 가진다
+        let r = c
+            .get(&format!(
+                "/b/free/{}?q=%EA%B2%80%EC%83%89&field=title&page=2",
+                ids[2]
+            ))
+            .await;
+        assert_eq!(r.status, 200);
+        assert!(
+            r.body.contains(&format!(r#"href="/b/free{q}">목록"#)),
+            "{}",
+            r.body
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn search_fields_like_escape_and_limits() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let b = add_board(&pool, "free", "list", "all", "all").await;
+        let p1 = add_post(&pool, b, u, "할인 50%", "일반 본문").await;
+        add_post(&pool, b, u, "할인 500", "일반 본문").await;
+        let p3 = add_post(&pool, b, u, "제목", "밑줄_포함").await;
+        add_post(&pool, b, u, "제목2", "밑줄X포함").await;
+        add_tag(&pool, p1, "러스트").await;
+
+        // % 는 리터럴
+        let r = c.get("/b/free?q=50%25&field=title").await;
+        assert!(
+            r.body.contains("할인 50%") && !r.body.contains("할인 500"),
+            "{}",
+            r.body
+        );
+        // _ 는 리터럴
+        let r = c.get("/b/free?q=_&field=content").await;
+        assert!(r.body.contains(&format!("/b/free/{p3}")) && !r.body.contains("제목2"));
+        // 태그 검색
+        let r = c
+            .get("/b/free?q=%EB%9F%AC%EC%8A%A4%ED%8A%B8&field=tag")
+            .await;
+        assert!(r.body.contains("할인 50%") && !r.body.contains("제목2"));
+        // all 은 태그도 포함
+        let r = c.get("/b/free?q=%EB%9F%AC%EC%8A%A4%ED%8A%B8").await;
+        assert!(r.body.contains("할인 50%") && !r.body.contains("제목2"));
+        // 잘못된 field 는 all, 너무 긴 검색어·이상한 page 도 500 이 아니다
+        let long = "가".repeat(200);
+        for p in [
+            "/b/free?q=x&field=bogus".to_string(),
+            format!("/b/free?q={long}"),
+            "/b/free?page=abc".to_string(),
+            "/b/free?page=99999999999".to_string(),
+            "/b/free?page=999".to_string(),
+        ] {
+            assert_eq!(c.get(&p).await.status, 200, "{p}");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn both_skins_render() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let l = add_board(&pool, "plain", "list", "all", "all").await;
+        let g = add_board(&pool, "blogs", "blog", "all", "all").await;
+        add_post(&pool, l, u, "표글", "본문").await;
+        add_post(&pool, g, u, "카드글", "본문").await;
+        let r = c.get("/b/plain").await;
+        assert_eq!(r.status, 200);
+        assert!(r.body.contains("board-table") && r.body.contains("표글"));
+        let r = c.get("/b/blogs").await;
+        assert_eq!(r.status, 200);
+        assert!(r.body.contains("post-card") && r.body.contains("요약-카드글"));
+        assert!(!r.body.contains("board-table"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn not_found_cases() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let a = add_board(&pool, "aa", "list", "all", "all").await;
+        let b = add_board(&pool, "bb", "list", "all", "all").await;
+        let pa = add_post(&pool, a, u, "A글", "x").await;
+        for p in [
+            "/b/nope".to_string(),
+            "/b/Bad_Slug".to_string(),
+            "/b/aa/abc".to_string(),
+            "/b/aa/0".to_string(),
+            "/b/aa/99999".to_string(),
+            format!("/b/bb/{pa}"), // 다른 게시판의 글
+        ] {
+            assert_eq!(c.get(&p).await.status, 404, "{p}");
+        }
+        let _ = b;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn permissions_guest_redirect_member_ok_and_403() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "m@test.dev", "active").await;
+        let list = add_board(&pool, "members", "list", "member", "member").await;
+        let admin = add_board(&pool, "staff", "list", "admin", "admin").await;
+        let p = add_post(&pool, list, u, "회원글", "x").await;
+        let pa = add_post(&pool, admin, u, "운영글", "x").await;
+
+        // 비회원 → 로그인으로 (next 에 검색 쿼리 포함)
+        let r = c.get("/b/members?q=a&page=2").await;
+        let loc = r.location().unwrap().to_string();
+        assert!(loc.starts_with("/login?next="), "{loc}");
+        assert!(loc.contains("%3Fq%3Da"), "{loc}");
+        assert!(c
+            .get(&format!("/b/members/{p}"))
+            .await
+            .location()
+            .unwrap()
+            .starts_with("/login"));
+        assert_eq!(
+            views(&pool, p).await,
+            0,
+            "권한 없는 조회는 카운트하지 않는다"
+        );
+
+        login(&mut c, "m@test.dev").await;
+        assert_eq!(c.get("/b/members").await.status, 200);
+        assert_eq!(c.get(&format!("/b/members/{p}")).await.status, 200);
+        // 일반 회원은 운영자 게시판 403
+        assert_eq!(c.get("/b/staff").await.status, 403);
+        assert_eq!(c.get(&format!("/b/staff/{pa}")).await.status, 403);
+        assert_eq!(views(&pool, pa).await, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn detail_counts_once_per_ip_per_day() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let b = add_board(&pool, "free", "list", "all", "all").await;
+        let p = add_post(&pool, b, u, "글", "<p>본문</p>").await;
+        let path = format!("/b/free/{p}");
+        let r = c.get(&path).await;
+        assert_eq!(r.status, 200);
+        assert!(r.body.contains("조회 1"), "{}", r.body);
+        c.get(&path).await;
+        assert_eq!(views(&pool, p).await, 1, "같은 IP 같은 날 1회");
+
+        // 서비스 레벨: 다른 IP / 다음 날 / 같은 IP 같은 날
+        let d1 = NaiveDate::from_ymd_opt(2026, 12, 9).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let salt = "s";
+        assert!(view_count::record_view(&pool, p, "9.9.9.9", salt, d1)
+            .await
+            .unwrap());
+        assert!(!view_count::record_view(&pool, p, "9.9.9.9", salt, d1)
+            .await
+            .unwrap());
+        assert!(view_count::record_view(&pool, p, "9.9.9.9", salt, d2)
+            .await
+            .unwrap());
+        assert!(view_count::record_view(&pool, p, "8.8.8.8", salt, d1)
+            .await
+            .unwrap());
+        assert_eq!(views(&pool, p).await, 4);
+
+        // 저장된 해시는 64자이고 원문 IP 가 아니다
+        let hs: Vec<String> = sqlx::query_scalar("SELECT ip_hash FROM post_views")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert!(hs.iter().all(|h| h.len() == 64 && !h.contains('.')));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn purge_removes_rows_older_than_two_days() {
+    with_app(|_c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let b = add_board(&pool, "free", "list", "all", "all").await;
+        let p = add_post(&pool, b, u, "글", "x").await;
+        let today = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        for (i, d) in ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"]
+            .iter()
+            .enumerate()
+        {
+            sqlx::query("INSERT INTO post_views (post_id, ip_hash, view_date) VALUES (?, ?, ?)")
+                .bind(p)
+                .bind(format!("{i:064}"))
+                .bind(d.parse::<NaiveDate>().unwrap())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        assert_eq!(view_count::purge_old(&pool, today).await.unwrap(), 1);
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_views")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 3);
+    })
+    .await;
+}

@@ -1,0 +1,26 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ board.name }} · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>{{ board.name }}</h1>
+{% if board.description %}<p class="muted">{{ board.description }}</p>{% endif %}
+{% include "board/_search.html" %}
+<p class="muted">{% if has_search %}검색 결과 {% else %}전체 {% endif %}{{ total }}건</p>
+{% if posts %}
+<table class="board-table">
+    <thead><tr><th>제목</th><th class="col-meta">작성자</th><th class="col-meta">작성일</th><th class="col-num">조회</th></tr></thead>
+    <tbody>
+    {% for p in posts %}
+        <tr>
+            <td><a href="{{ base }}/{{ p.id }}{{ list_query }}">{{ p.title }}</a>{% if p.comment_count > 0 %} <span class="muted">[{{ p.comment_count }}]</span>{% endif %}</td>
+            <td class="col-meta">{{ p.nickname }}</td>
+            <td class="col-meta">{{ p.created_at }}</td>
+            <td class="col-num">{{ p.view_count }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="empty">{% if has_search %}검색 결과가 없습니다.{% else %}아직 게시글이 없습니다.{% endif %}</p>
+{% endif %}
+{% include "board/_pager.html" %}
+{% endblock %}

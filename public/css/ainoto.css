@@ -63,3 +63,28 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
   th, td { padding: 8px 6px; }
   table { font-size: .92rem; }
 }
+
+/* 게시판 목록·상세 (#75) */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.muted { color: var(--muted); }
+.empty { padding: 32px 0; text-align: center; color: var(--muted); }
+.board-search { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
+.board-search select { width: auto; }
+.board-search input[type=search] { flex: 1 1 160px; width: auto; min-width: 0; }
+.board-table .col-meta { white-space: nowrap; color: var(--muted); }
+.board-table .col-num { text-align: right; white-space: nowrap; }
+.post-cards { display: grid; gap: 16px; }
+.post-card { display: flex; gap: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.post-card-thumb { flex: 0 0 140px; }
+.post-card-thumb img { width: 140px; height: 100px; object-fit: cover; border-radius: 6px; display: block; }
+.post-card-body { min-width: 0; }
+.post-card-body h2 { margin: 0 0 6px; font-size: 1.15rem; }
+.post-card-body p { margin: 4px 0; }
+.post-content { margin: 24px 0; overflow-wrap: anywhere; }
+.post-content img { max-width: 100%; height: auto; }
+.tag { margin-right: 6px; }
+@media (max-width: 480px) {
+  .board-table .col-meta { display: none; }
+  .post-card { flex-direction: column; }
+  .post-card-thumb, .post-card-thumb img { flex-basis: auto; width: 100%; height: auto; }
+}

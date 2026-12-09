@@ -1,0 +1,12 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ title }} · {{ board.name }}{% endblock %}
+{% block content %}
+<article class="post">
+    <p class="muted"><a href="{{ list_url }}">{{ board.name }}</a></p>
+    <h1>{{ title }}</h1>
+    <p class="muted">{{ nickname }} · {{ created_at }} · 조회 {{ view_count }}{% if comment_count > 0 %} · 댓글 {{ comment_count }}{% endif %}</p>
+    {% if tags %}<p class="tags">{% for t in tags %}<a class="tag" href="{{ t.url }}">#{{ t.name }}</a> {% endfor %}</p>{% endif %}
+    <div class="post-content">{{ content | safe }}</div>
+</article>
+<p><a class="btn btn-secondary" href="{{ list_url }}">목록</a></p>
+{% endblock %}

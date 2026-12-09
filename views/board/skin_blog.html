@@ -1,0 +1,25 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ board.name }} · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>{{ board.name }}</h1>
+{% if board.description %}<p class="muted">{{ board.description }}</p>{% endif %}
+{% include "board/_search.html" %}
+<p class="muted">{% if has_search %}검색 결과 {% else %}전체 {% endif %}{{ total }}건</p>
+{% if posts %}
+<div class="post-cards">
+    {% for p in posts %}
+    <article class="post-card">
+        {% if p.thumbnail %}<a class="post-card-thumb" href="{{ base }}/{{ p.id }}{{ list_query }}" tabindex="-1" aria-hidden="true"><img src="{{ p.thumbnail }}" alt="" loading="lazy"></a>{% endif %}
+        <div class="post-card-body">
+            <h2><a href="{{ base }}/{{ p.id }}{{ list_query }}">{{ p.title }}</a></h2>
+            {% if p.summary %}<p>{{ p.summary }}</p>{% endif %}
+            <p class="muted">{{ p.nickname }} · {{ p.created_at }} · 조회 {{ p.view_count }}{% if p.comment_count > 0 %} · 댓글 {{ p.comment_count }}{% endif %}</p>
+        </div>
+    </article>
+    {% endfor %}
+</div>
+{% else %}
+<p class="empty">{% if has_search %}검색 결과가 없습니다.{% else %}아직 게시글이 없습니다.{% endif %}</p>
+{% endif %}
+{% include "board/_pager.html" %}
+{% endblock %}

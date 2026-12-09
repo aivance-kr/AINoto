@@ -1,5 +1,7 @@
 #[cfg(test)]
 mod auth_tests;
+#[cfg(test)]
+mod board_tests;
 pub mod controllers;
 pub mod database;
 pub mod filters;

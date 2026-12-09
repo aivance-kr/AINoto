@@ -1,0 +1,11 @@
+{% if total_pages > 1 %}
+<nav aria-label="페이지 이동">
+    <ul class="pagination">
+        {% if prev_url %}<li class="page-item"><a class="page-link" href="{{ prev_url }}" rel="prev">이전</a></li>{% endif %}
+        {% for p in pages %}
+        <li class="page-item{% if p.current %} active{% endif %}"><a class="page-link" href="{{ p.url }}"{% if p.current %} aria-current="page"{% endif %}>{{ p.n }}</a></li>
+        {% endfor %}
+        {% if next_url %}<li class="page-item"><a class="page-link" href="{{ next_url }}" rel="next">다음</a></li>{% endif %}
+    </ul>
+</nav>
+{% endif %}
