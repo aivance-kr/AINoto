@@ -1,0 +1,43 @@
+//! AINoto — AILeno 위에 만드는 게시판 엔진.
+//! 완성되어 공개할 시점에 aivance-kr/AINoto 저장소로 분리한다(그때 `aileno` 는 git 의존성으로 바꾼다).
+
+mod app;
+mod resources;
+
+// 생성기(`cargo spark make:*`)가 만드는 코드는 `crate::framework::..` 경로를 쓴다
+pub use aileno as framework;
+
+use framework::{config::AppConfig, core::App, observability, rate_limit::RateLimitFilter};
+
+/// 라우트·전역 필터 등록. 서버와 `cargo spark routes`가 함께 사용하므로 부수효과를 두지 않는다.
+fn routes(app: App, _config: &AppConfig) -> App {
+    let rate_limit = RateLimitFilter::from_config(app.cache_handle(), "global");
+    app.global_filter(rate_limit)
+        // ci4-board 핵심 읽기 API (이슈 #62)
+        .group("/api/v1", &[], |g| {
+            use app::controllers::board_api as b;
+            g.get("/boards", b::boards)
+                .get("/boards/:slug", b::board_show)
+                .get("/boards/:slug/articles", b::articles)
+                .get("/boards/:slug/articles/:id", b::article_show)
+                .get("/boards/:slug/articles/:id/comments", b::comments)
+        })
+}
+
+#[tokio::main]
+async fn main() {
+    resources::register();
+    aileno::cli::handle_cli(routes, || async {
+        let config = AppConfig::init();
+        observability::init_logging(config);
+        let app = match App::from_config(config).await {
+            Ok(app) => app,
+            Err(e) => {
+                tracing::error!(error = %e, "애플리케이션 초기화 실패 (DB 연결/마이그레이션 확인)");
+                std::process::exit(1);
+            }
+        };
+        routes(app, config).run(&config.bind_addr()).await;
+    })
+    .await;
+}
