@@ -15,7 +15,7 @@ pub const IMAGE_DIR: &str = "storage/images";
 pub const ATTACH_DIR: &str = "storage/attachments";
 /// #101 이전 본문 이미지(정적 경로). 새 업로드는 쓰지 않지만 기존 행의 디스크 접근용으로 허용한다.
 const LEGACY_IMAGE_PREFIX: &str = "public/uploads/";
-const IMAGE_PREFIX: &str = "storage/images/";
+pub(crate) const IMAGE_PREFIX: &str = "storage/images/";
 const ATTACH_PREFIX: &str = "storage/attachments/";
 /// 미연결(고아) 파일을 정리하기까지의 유예 시간
 pub const ORPHAN_HOURS: i64 = 24;

@@ -2,6 +2,7 @@ use crate::framework::core::AppError;
 use sqlx::MySqlPool;
 
 pub mod admin_seeder;
+pub mod legacy_image_seeder;
 pub mod test_seeder;
 // [MODULES]
 
@@ -12,6 +13,7 @@ pub async fn run_seeder(name: &str, db: &MySqlPool) -> Result<(), AppError> {
     match name {
         "AdminSeeder" | "admin_seeder" => admin_seeder::run(db).await,
         "TestSeeder" | "test_seeder" => test_seeder::run(db).await,
+        "LegacyImageMigration" | "legacy_image_seeder" => legacy_image_seeder::run(db).await,
         // [MATCHES]
         _ => Err(AppError::msg(format!("존재하지 않는 시더입니다: {name}"))),
     }

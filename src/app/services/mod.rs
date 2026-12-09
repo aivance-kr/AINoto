@@ -6,6 +6,7 @@ pub mod board_url;
 pub mod comment;
 pub mod email_verification;
 pub mod html_sanitizer;
+pub mod legacy_image_migration;
 pub mod mailer;
 pub mod member_admin;
 pub mod policy;
