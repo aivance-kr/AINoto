@@ -71,7 +71,7 @@ fn uuid_like() -> String {
 
 async fn tables(pool: &MySqlPool) -> Vec<String> {
     let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT TABLE_NAME FROM information_schema.TABLES \
+        "SELECT CAST(TABLE_NAME AS CHAR) FROM information_schema.TABLES \
          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> '_sqlx_migrations' ORDER BY TABLE_NAME",
     )
     .fetch_all(pool)
