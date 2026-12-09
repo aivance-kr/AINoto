@@ -12,6 +12,8 @@ mod board_tests;
 mod comment_tests;
 pub mod controllers;
 pub mod database;
+#[cfg(test)]
+mod e2e_security_tests;
 pub mod filters;
 pub mod jobs;
 #[cfg(test)]

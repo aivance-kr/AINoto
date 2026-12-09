@@ -143,7 +143,7 @@ impl Client {
         self.send(Method::GET, path, None, None).await
     }
 
-    async fn csrf(&mut self) -> String {
+    pub(super) async fn csrf(&mut self) -> String {
         let html = self.get("/register").await.body;
         let marker = "name=\"_csrf_token\" value=\"";
         let s = html.find(marker).expect("CSRF 토큰 없음") + marker.len();
@@ -230,8 +230,21 @@ impl Client {
         .await
     }
 
-    async fn post_no_csrf(&mut self, path: &str) -> Res {
+    pub(super) async fn post_no_csrf(&mut self, path: &str) -> Res {
         self.send(Method::POST, path, Some(String::new()), None)
+            .await
+    }
+
+    /// 지정한 토큰으로 POST (다른 세션 토큰 재사용 공격 시뮬레이션용)
+    pub(super) async fn post_with_token(
+        &mut self,
+        path: &str,
+        fields: &[(&str, &str)],
+        token: &str,
+    ) -> Res {
+        let mut all = fields.to_vec();
+        all.push(("_csrf_token", token));
+        self.send(Method::POST, path, Some(Self::encode(&all)), None)
             .await
     }
 
