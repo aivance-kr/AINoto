@@ -6,7 +6,7 @@ use crate::app::schema_tests::{with_schema, MIGRATOR};
 use crate::app::services::{auth::percent_encode, email_verification as ev};
 use crate::framework::{
     config::AppConfig,
-    core::{App, AppResult, Ctx, Filter},
+    core::{App, AppResult, Ctx},
 };
 use axum::{
     body::{to_bytes, Body},
@@ -146,11 +146,9 @@ where
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.unwrap();
         let config = AppConfig::get();
-        let app = crate::routes(
-            App::with_pool(config, pool.clone()).view_dir("views"),
-            config,
-        )
-        .group("/my", &[AuthFilter::boxed()], |g| g.get("/page", protected));
+        let app = App::with_pool(config, pool.clone()).view_dir("views");
+        let guard = AuthFilter::with_db(app.db_handle());
+        let app = crate::routes(app, config).group("/my", &[guard], |g| g.get("/page", protected));
         let client = Client {
             router: app.into_router(),
             cookies: BTreeMap::new(),
@@ -385,6 +383,62 @@ async fn logout_requires_csrf_and_post() {
             c.get("/logout").await.status,
             StatusCode::METHOD_NOT_ALLOWED
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn per_ip_limit_blocks_account_spraying() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "a@test.dev", "active").await;
+        // 계정을 계속 바꿔도(계정+IP 제한에 안 걸림) IP 단위 상한에서 막힌다
+        for i in 0..30 {
+            let email = format!("ghost{i}@test.dev");
+            let r = c
+                .post("/login", &[("email", &email), ("password", "nope-nope-1")])
+                .await;
+            assert!(r.body.contains(FAIL), "{i}");
+        }
+        let r = c
+            .post(
+                "/login",
+                &[("email", "a@test.dev"), ("password", "password123")],
+            )
+            .await;
+        assert!(r.body.contains("로그인 시도가 너무 많습니다"));
+        assert!(r.location().is_none());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn auth_filter_rejects_session_of_withdrawn_account() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "a@test.dev", "active").await;
+        c.post(
+            "/login",
+            &[("email", "a@test.dev"), ("password", "password123")],
+        )
+        .await;
+        assert_eq!(c.get("/my/page").await.location(), Some("/"));
+        // 로그인 후 탈퇴 처리되면 기존 세션은 더 이상 통과하지 못한다
+        sqlx::query("UPDATE users SET status = 'withdrawn'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let r = c.get("/my/page").await;
+        assert!(r.location().unwrap().starts_with("/login?next="));
+        // 세션이 파기되어 계정을 되살려도 다시 로그인해야 한다
+        sqlx::query("UPDATE users SET status = 'active'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(c
+            .get("/my/page")
+            .await
+            .location()
+            .unwrap()
+            .starts_with("/login?next="));
     })
     .await;
 }

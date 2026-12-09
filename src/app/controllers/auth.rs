@@ -13,6 +13,9 @@ use crate::framework::{
 /// 재발송 제한: IP+이메일당 윈도우 내 최대 횟수
 const RESEND_MAX: i64 = 3;
 const RESEND_WINDOW_SECS: u64 = 3600;
+/// 로그인 IP 단위 상한: 계정을 바꿔 가며 대입하는 공격(스프레이) 방지. 계정+IP 제한과 별개로 적용한다
+const LOGIN_IP_MAX: i64 = 30;
+const LOGIN_IP_WINDOW_SECS: u64 = 900;
 /// 가입 제한: IP당
 const REGISTER_MAX: i64 = 10;
 const REGISTER_WINDOW_SECS: u64 = 3600;
@@ -222,6 +225,18 @@ pub async fn login(ctx: Ctx) -> AppResult {
 
     if email.is_empty() || password.is_empty() || email.len() > 190 || password.len() > 72 {
         return login_view(&ctx, &next, &email, Some(LOGIN_FAIL_MSG), false);
+    }
+
+    if !within_limit(
+        &ctx,
+        &format!("login-ip:{}", ctx.ip),
+        LOGIN_IP_MAX,
+        LOGIN_IP_WINDOW_SECS,
+    )
+    .await
+    {
+        let msg = "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.";
+        return login_view(&ctx, &next, &email, Some(msg), false);
     }
 
     let throttle = LoginThrottle::from_config(&ctx.cache);
