@@ -97,6 +97,7 @@ fn routes(app: App, _config: &AppConfig) -> App {
         // 이미지·첨부 업로드/다운로드 (이슈 #77). 권한은 컨트롤러가 판정한다(fetch 용 JSON 응답)
         .post("/upload/image", app::controllers::upload::image)
         .get("/files/:id", app::controllers::upload::download)
+        .get("/img/:id", app::controllers::upload::image_show)
         // ci4-board 핵심 읽기 API (이슈 #62)
         .group("/api/v1", &[], |g| {
             use app::controllers::board_api as b;

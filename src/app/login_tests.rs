@@ -27,6 +27,8 @@ pub(super) struct Res {
     pub(super) body: String,
     pub(super) content_disposition: Option<String>,
     pub(super) x_robots: Option<String>,
+    pub(super) content_type: Option<String>,
+    pub(super) cache_control: Option<String>,
 }
 
 impl Res {
@@ -131,6 +133,16 @@ impl Client {
             content_disposition: parts
                 .headers
                 .get(header::CONTENT_DISPOSITION)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from),
+            content_type: parts
+                .headers
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from),
+            cache_control: parts
+                .headers
+                .get(header::CACHE_CONTROL)
                 .and_then(|v| v.to_str().ok())
                 .map(String::from),
             // minijinja 는 `/` 를 `&#x2f;` 로 이스케이프한다(브라우저는 원래 값으로 해석). 단언을 쉽게 하려고 되돌린다

@@ -76,7 +76,7 @@ pub async fn search(
 
     let offset = u64::from(q.page - 1) * u64::from(per_page);
     let sql = format!(
-        "SELECT p.id, p.title, p.summary, f.path AS thumbnail, p.view_count, p.comment_count, \
+        "SELECT p.id, p.title, p.summary, IF(f.path LIKE 'storage/%', CONCAT('/img/', f.id), f.path) AS thumbnail, p.view_count, p.comment_count, \
          p.created_at, COALESCE(u.nickname, '') AS nickname \
          FROM posts p LEFT JOIN users u ON u.id = p.user_id \
          LEFT JOIN files f ON f.id = p.thumbnail_file_id \

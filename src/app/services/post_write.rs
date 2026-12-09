@@ -10,6 +10,8 @@ pub const MAX_TITLE_CHARS: usize = 200;
 /// 본문 최대 크기(바이트). 정화 전 입력 기준.
 pub const MAX_CONTENT_BYTES: usize = 1024 * 1024;
 const SUMMARY_CHARS: usize = 200;
+/// 본문 이미지 src 접두어: 현재(`/img/<id>`)와 #101 이전 레거시(`/public/uploads/..`)
+const IMG_URL_PREFIX: &str = "/img/";
 const UPLOAD_PREFIX: &str = "/public/uploads/";
 
 /// 쉼표 구분 태그 문자열 → 태그 목록. 앞뒤 공백 제거·빈 항목 무시·중복 제거(입력 순서 유지).
@@ -63,7 +65,15 @@ pub fn make_summary(clean_html: &str) -> String {
         .collect()
 }
 
-/// 정화된 HTML 의 `<img src="/public/uploads/..">` 경로를 등장 순서대로(중복 제거) 뽑는다.
+/// `/img/<id>` 형태의 src 에서 `files.id` 를 뽑는다.
+fn img_id(src: &str) -> Option<i64> {
+    src.strip_prefix(IMG_URL_PREFIX)?
+        .parse::<i64>()
+        .ok()
+        .filter(|id| *id > 0)
+}
+
+/// 정화된 HTML 의 `<img src="/img/<id>">`(및 레거시 `/public/uploads/..`) 경로를 등장 순서대로(중복 제거) 뽑는다.
 pub fn image_refs(clean_html: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut rest = clean_html;
@@ -75,7 +85,9 @@ pub fn image_refs(clean_html: &str) -> Vec<String> {
             let val = &tag[s + 5..];
             if let Some(e) = val.find('"') {
                 let src = &val[..e];
-                if src.starts_with(UPLOAD_PREFIX) && !out.iter().any(|x| x == src) {
+                if (src.starts_with(UPLOAD_PREFIX) || img_id(src).is_some())
+                    && !out.iter().any(|x| x == src)
+                {
                     out.push(src.to_string());
                 }
             }
@@ -123,12 +135,16 @@ async fn link_images(
     content: &str,
 ) -> Result<Option<i64>, sqlx::Error> {
     let mut thumb = None;
-    for path in image_refs(content) {
+    for src in image_refs(content) {
+        let by_id = img_id(&src);
         let id: Option<i64> = sqlx::query_scalar(
-            "SELECT id FROM files WHERE path = ? AND kind = 'image' AND user_id = ? \
-             AND (post_id IS NULL OR post_id = ?)",
+            "SELECT id FROM files WHERE ((? IS NOT NULL AND id = ?) OR (? IS NULL AND path = ?)) \
+             AND kind = 'image' AND user_id = ? AND (post_id IS NULL OR post_id = ?)",
         )
-        .bind(&path)
+        .bind(by_id)
+        .bind(by_id)
+        .bind(by_id)
+        .bind(&src)
         .bind(user_id)
         .bind(post_id)
         .fetch_optional(&mut **tx)
@@ -271,6 +287,14 @@ mod tests {
         assert!(parse_tags(&"가".repeat(21)).is_err());
         assert!(parse_tags("a<b").is_err());
         assert!(parse_tags("a>").is_err());
+    }
+
+    #[test]
+    fn image_refs_accept_img_id_urls() {
+        let h = r#"<img src="/img/7"><img src="/img/abc"><img src="/img/0"><img src="/img/7"><img src="/img/9">"#;
+        assert_eq!(image_refs(h), vec!["/img/7", "/img/9"]);
+        assert_eq!(img_id("/img/12"), Some(12));
+        assert_eq!(img_id("/img/-1"), None);
     }
 
     #[test]

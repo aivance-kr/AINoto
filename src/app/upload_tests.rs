@@ -68,7 +68,16 @@ async fn image_upload_stores_file_and_returns_location() {
         let rows = files_of(&pool).await;
         assert_eq!(rows.len(), 1);
         assert!(r.body.contains(&rows[0].1), "{}", r.body);
-        assert!(rows[0].1.starts_with("/public/uploads/board/img/"));
+        assert!(
+            rows[0].1.starts_with("storage/images/"),
+            "정적 루트(public) 밖 비공개 저장소: {}",
+            rows[0].1
+        );
+        assert!(
+            r.body.contains(&format!("/img/{}", rows[0].0)),
+            "location 은 /img/<id>: {}",
+            r.body
+        );
         assert_eq!(rows[0].2, None, "글 연결 전에는 post_id NULL");
         assert!(on_disk(&rows[0].1));
         rm(&rows[0].1);
@@ -293,6 +302,80 @@ async fn orphan_purge_removes_only_old_unlinked_files() {
         assert!(!on_disk(&ids[0].1));
         assert!(on_disk(&ids[1].1) && on_disk(&ids[2].1));
         ids.iter().for_each(|(_, p)| rm(p));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn body_image_is_served_only_through_can_read() {
+    with_app(|mut c, pool| async move {
+        let bid = add_board(&pool, "imgboard", "member").await;
+        add_user(&pool, "a@test.dev", "active").await;
+        login(&mut c, "a@test.dev").await;
+        let r = c
+            .post_multipart(
+                "/upload/image",
+                &[],
+                &[("file", "a.png", "image/png", PNG)],
+                true,
+            )
+            .await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let (id, path, _) = files_of(&pool).await.remove(0);
+        let url = format!("/img/{id}");
+        let mut guest = c.fresh();
+        // 글에 연결되기 전: 올린 사람만(비회원은 로그인으로)
+        assert_eq!(c.get(&url).await.status, 200);
+        assert!(guest
+            .get(&url)
+            .await
+            .location()
+            .is_some_and(|l| l.starts_with("/login")));
+        // 글에 연결(본문이 /img/<id> 참조)
+        let html = format!("<p>x</p><img src=\"{url}\">");
+        c.post(
+            "/b/imgboard/write",
+            &[("title", "t"), ("content", &html), ("tags", "")],
+        )
+        .await;
+        let pid = last_post_id(&pool).await;
+        assert_eq!(
+            files_of(&pool).await[0].2,
+            Some(pid),
+            "이미지가 글에 연결됨"
+        );
+        // 회원 전용 게시판: 비회원 로그인 유도, 회원 200(inline + image mime + no-store)
+        assert!(guest
+            .get(&url)
+            .await
+            .location()
+            .is_some_and(|l| l.starts_with("/login")));
+        let ok = c.get(&url).await;
+        assert_eq!(ok.status, 200);
+        assert_eq!(ok.content_type.as_deref(), Some("image/png"));
+        assert_eq!(ok.cache_control.as_deref(), Some("private, no-store"));
+        // 운영자 전용 게시판: 일반 회원 403
+        sqlx::query("UPDATE boards SET perm_read = 'admin' WHERE id = ?")
+            .bind(bid)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(c.get(&url).await.status, 403);
+        // 공개 게시판: 비회원도 200, 공유 캐시 허용
+        sqlx::query("UPDATE boards SET perm_read = 'all' WHERE id = ?")
+            .bind(bid)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let g = guest.get(&url).await;
+        assert_eq!(g.status, 200);
+        assert!(g.cache_control.unwrap().starts_with("public"));
+        // 존재하지 않거나 이미지가 아닌 id → 404
+        assert_eq!(c.get("/img/999999").await.status, 404);
+        assert_eq!(c.get("/img/abc").await.status, 404);
+        // 디스크 경로가 정적 루트로 직접 열리지 않는다
+        assert_eq!(c.get(&format!("/public/{path}")).await.status, 404);
+        rm(&path);
     })
     .await;
 }

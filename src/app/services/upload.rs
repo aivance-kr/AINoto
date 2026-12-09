@@ -2,7 +2,8 @@
 //! 검증·파일명 정제는 순수 함수로, 디스크/DB 반영은 비동기 함수로 둔다.
 //!
 //! 저장 위치
-//! - 본문 이미지: `public/uploads/board/img/` (정적 서빙, `files.path` = 웹 경로 `/public/uploads/...`)
+//! - 본문 이미지: `storage/images/` (정적 서빙 밖). 본문에는 `/img/<files.id>` 로 박히고 `GET /img/:id` 가
+//!   `can_read` 확인 후에만 내려준다. (#101 이전 업로드는 `public/uploads/board/img/` 에 남아 있다 — 레거시)
 //! - 첨부파일: `storage/attachments/` (정적 서빙 밖). `GET /files/:id` 가 `can_read` 확인 후에만 내려준다.
 
 use crate::framework::upload::UploadedFile;
@@ -10,9 +11,11 @@ use sqlx::MySqlPool;
 use std::path::PathBuf;
 
 pub const MAX_ATTACHMENTS: usize = 5;
-pub const IMAGE_SUB_DIR: &str = "uploads/board/img";
+pub const IMAGE_DIR: &str = "storage/images";
 pub const ATTACH_DIR: &str = "storage/attachments";
-const IMAGE_PREFIX: &str = "public/uploads/";
+/// #101 이전 본문 이미지(정적 경로). 새 업로드는 쓰지 않지만 기존 행의 디스크 접근용으로 허용한다.
+const LEGACY_IMAGE_PREFIX: &str = "public/uploads/";
+const IMAGE_PREFIX: &str = "storage/images/";
 const ATTACH_PREFIX: &str = "storage/attachments/";
 /// 미연결(고아) 파일을 정리하기까지의 유예 시간
 pub const ORPHAN_HOURS: i64 = 24;
@@ -151,7 +154,9 @@ pub fn content_disposition(name: &str) -> String {
 /// `files.path` → 디스크 경로. 허용된 두 저장소 밖이거나 `..` 이 있으면 None.
 pub fn disk_path(path: &str) -> Option<PathBuf> {
     let p = path.trim_start_matches('/');
-    let ok_prefix = p.starts_with(IMAGE_PREFIX) || p.starts_with(ATTACH_PREFIX);
+    let ok_prefix = p.starts_with(LEGACY_IMAGE_PREFIX)
+        || p.starts_with(IMAGE_PREFIX)
+        || p.starts_with(ATTACH_PREFIX);
     if !ok_prefix || p.split('/').any(|s| s == ".." || s.is_empty()) {
         return None;
     }
@@ -167,6 +172,53 @@ pub async fn remove_disk(path: &str) {
     if let Err(e) = tokio::fs::remove_file(&p).await {
         if e.kind() != std::io::ErrorKind::NotFound {
             tracing::warn!(error = %e, "디스크 파일 삭제 실패");
+        }
+    }
+}
+
+/// 본문 이미지의 웹 경로. 권한은 `GET /img/:id` 가 판정한다.
+pub fn image_url(id: i64) -> String {
+    format!("/img/{id}")
+}
+
+/// 확장자로 응답 Content-Type 을 정한다(업로드 때 이미 화이트리스트 검증됨). 모르면 None.
+pub fn image_mime(ext: &str) -> Option<&'static str> {
+    match ext.to_ascii_lowercase().as_str() {
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// 본문 이미지를 비공개 저장소(`storage/images/`)에 쓰고 `files` 행을 만든다(post_id NULL). 행 id 를 돌려준다.
+pub async fn save_image(pool: &MySqlPool, user_id: i64, f: &UploadedFile) -> Result<i64, String> {
+    let ext = f.extension();
+    let rel = format!("{IMAGE_PREFIX}{}.{ext}", uuid::Uuid::new_v4());
+    let disk = disk_path(&rel).ok_or("저장 경로 오류")?;
+    tokio::fs::create_dir_all(IMAGE_DIR)
+        .await
+        .map_err(|e| format!("이미지 폴더 생성 실패: {e}"))?;
+    tokio::fs::write(&disk, &f.bytes)
+        .await
+        .map_err(|e| format!("이미지 저장 실패: {e}"))?;
+    let res = sqlx::query(
+        "INSERT INTO files (user_id, kind, original_name, path, mime, size) \
+         VALUES (?, 'image', ?, ?, ?, ?)",
+    )
+    .bind(user_id)
+    .bind(sanitize_filename(&f.filename))
+    .bind(&rel)
+    .bind(&f.content_type)
+    .bind(f.size() as i64)
+    .execute(pool)
+    .await;
+    match res {
+        Ok(r) => Ok(r.last_insert_id() as i64),
+        Err(e) => {
+            remove_disk(&rel).await;
+            Err(e.to_string())
         }
     }
 }
