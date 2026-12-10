@@ -12,6 +12,8 @@ pub struct Post {
     /// sanitize 된 HTML
     pub content: String,
     pub summary: String,
+    /// 글별 검색·공유용 설명. `None`/빈 값이면 `summary` 로 대체한다
+    pub meta_description: Option<String>,
     pub thumbnail_file_id: Option<i64>,
     pub view_count: i32,
     pub comment_count: i32,

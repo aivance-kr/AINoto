@@ -7,7 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     html_sanitizer, ip_block,
     policy::{self, Viewer},
-    spam, view_count,
+    seo, spam, view_count,
 };
 use crate::framework::core::{AppResult, Ctx};
 use crate::framework::db::Model;
@@ -123,12 +123,14 @@ pub async fn index(ctx: Ctx) -> AppResult {
     let next_url =
         (lq.page < total_pages).then(|| format!("{base}{}", lq.with_page(lq.page + 1).to_query()));
     let list_query = lq.to_query();
+    let seo = seo::for_board(&board, &list_query, lq.has_search());
 
     ctx.view(
         skin_template(&board.skin),
         minijinja::context! {
             user => viewer != Viewer::Guest,
             can_write => policy::can_write(&board, viewer),
+            seo,
             board,
             posts,
             notices,
@@ -266,9 +268,11 @@ pub async fn show(ctx: Ctx) -> AppResult {
     } else {
         None
     };
+    let seo = seo::for_post(&board, &post);
     ctx.view(
         "board/show.html",
         minijinja::context! {
+            seo,
             user => viewer != Viewer::Guest,
             can_edit => policy::can_edit(&post, viewer),
             id => post.id,

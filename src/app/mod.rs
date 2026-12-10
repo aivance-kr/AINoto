@@ -47,6 +47,8 @@ mod post_write_tests;
 mod schema_tests;
 #[cfg(test)]
 mod secret_tests;
+#[cfg(test)]
+mod seo_tests;
 pub mod services;
 #[cfg(test)]
 mod theme_tests;

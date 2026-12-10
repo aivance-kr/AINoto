@@ -191,6 +191,7 @@ mod tests {
             title: "t".into(),
             content: String::new(),
             summary: String::new(),
+            meta_description: None,
             thumbnail_file_id: None,
             view_count: 0,
             comment_count: 0,

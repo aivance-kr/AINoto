@@ -3,6 +3,7 @@
 use crate::app::models::board::Board;
 use crate::app::services::plugin;
 use crate::app::services::policy::{self, Viewer};
+use crate::app::services::seo;
 use crate::framework::core::{AppResult, Ctx};
 use crate::framework::db::Model;
 
@@ -20,6 +21,7 @@ pub async fn index(ctx: Ctx) -> AppResult {
         "home/index.html",
         minijinja::context! {
             user => viewer != Viewer::Guest,
+            seo => seo::for_home(),
             boards,
             slots,
         },

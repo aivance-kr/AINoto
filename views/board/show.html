@@ -1,5 +1,6 @@
 {% extends "layouts/base.html" %}
 {% block title %}{{ title }} · {{ board.name }}{% endblock %}
+{% block head %}{% include "layouts/_seo.html" %}{% endblock %}
 {% block content %}
 <article class="post">
     <p class="muted"><a href="{{ list_url }}">{{ board.name }}</a></p>

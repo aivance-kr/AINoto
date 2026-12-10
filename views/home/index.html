@@ -1,5 +1,6 @@
 {% extends "layouts/base.html" %}
 {% block title %}홈 · {{ app_name }}{% endblock %}
+{% block head %}{% include "layouts/_seo.html" %}{% endblock %}
 {% block content %}
 <h1>{{ app_name }}</h1>
 {% set frags = slots.home_top %}{% include "plugins/_slot.html" %}

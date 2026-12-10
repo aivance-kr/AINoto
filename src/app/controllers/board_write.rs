@@ -17,6 +17,7 @@ struct FormValues {
     title: String,
     content: String,
     tags: String,
+    meta_description: String,
     is_notice: bool,
     is_secret: bool,
 }
@@ -68,6 +69,7 @@ async fn render_form(
             title => v.title,
             content => v.content,
             tags => v.tags,
+            meta_description => v.meta_description,
             is_notice => v.is_notice,
             is_secret => v.is_secret,
             is_admin,
@@ -85,6 +87,7 @@ fn form_values(ctx: &Ctx) -> FormValues {
         title: get("title"),
         content: get("content"),
         tags: get("tags"),
+        meta_description: get("meta_description"),
         is_notice: ctx.post("is_notice").is_some(),
         is_secret: ctx.post("is_secret").is_some(),
     }
@@ -92,18 +95,23 @@ fn form_values(ctx: &Ctx) -> FormValues {
 
 /// 폼 입력 → 저장할 값. 실패하면 사용자에게 보일 메시지.
 /// 공지 체크박스는 운영자 입력만 반영한다(`is_admin`). 그 외에는 `None` 으로 기존 값을 유지한다.
-fn build_input(ctx: &Ctx, is_admin: bool) -> Result<PostInput, (String, FormValues)> {
+fn build_input(ctx: &Ctx, is_admin: bool) -> Result<PostInput, Box<(String, FormValues)>> {
     let get = |k: &str| ctx.post(k).map(String::as_str).unwrap_or("");
     let values = || FormValues {
         title: get("title").to_string(),
         content: get("content").to_string(),
         tags: get("tags").to_string(),
+        meta_description: get("meta_description").to_string(),
         is_notice: ctx.post("is_notice").is_some(),
         is_secret: ctx.post("is_secret").is_some(),
     };
-    let tags = post_write::parse_tags(get("tags")).map_err(|e| (e, values()))?;
-    let mut input =
-        PostInput::build(get("title"), get("content"), tags).map_err(|e| (e, values()))?;
+    let tags = post_write::parse_tags(get("tags")).map_err(|e| Box::new((e, values())))?;
+    let meta = post_write::parse_meta_description(get("meta_description"))
+        .map_err(|e| Box::new((e, values())))?;
+    let mut input = PostInput::build(get("title"), get("content"), tags)
+        .map_err(|e| Box::new((e, values())))?;
+    // 업로드 테마의 write.html 에 검색 설명 항목이 없으면 키 자체가 오지 않는다. 그때는 기존 값을 유지한다.
+    input.meta_description = ctx.post("meta_description").is_some().then_some(meta);
     // 비밀글은 운영자 전용이 아니다. 호출 전에 `can_write`/`can_edit` 를 통과한 사용자면 설정한다.
     // 업로드 테마의 write.html 에는 비밀글 항목이 없을 수 있다. 그때 `false` 로 읽으면 비밀글이 공개되므로,
     // 항목이 있는 폼(`secret_field`)이거나 체크된 값이 온 경우에만 반영하고 아니면 기존 값을 유지한다.
@@ -166,6 +174,7 @@ pub async fn write_form(ctx: Ctx) -> AppResult {
         title: String::new(),
         content: String::new(),
         tags: String::new(),
+        meta_description: String::new(),
         is_notice: false,
         is_secret: false,
     };
@@ -204,7 +213,10 @@ pub async fn store(ctx: Ctx) -> AppResult {
     }
     let input = match build_input(&ctx, matches!(viewer, Viewer::Admin(_))) {
         Ok(i) => i,
-        Err((msg, v)) => return render_form(&ctx, &board, &lq, &action, None, v, Some(msg)).await,
+        Err(boxed) => {
+            let (msg, v) = *boxed;
+            return render_form(&ctx, &board, &lq, &action, None, v, Some(msg)).await;
+        }
     };
     if let Some(msg) = notice_limit_error(&ctx, &board, None, &input).await? {
         return render_form(
@@ -259,6 +271,7 @@ pub async fn edit_form(ctx: Ctx) -> AppResult {
         title: post.title.clone(),
         content: post.content.clone(),
         tags: tags.join(", "),
+        meta_description: post.meta_description.clone().unwrap_or_default(),
         is_notice: post.is_notice,
         is_secret: post.is_secret,
     };
@@ -294,8 +307,9 @@ pub async fn update(ctx: Ctx) -> AppResult {
     }
     let input = match build_input(&ctx, matches!(viewer, Viewer::Admin(_))) {
         Ok(i) => i,
-        Err((msg, v)) => {
-            return render_form(&ctx, &board, &lq, &action, Some(post.id), v, Some(msg)).await
+        Err(boxed) => {
+            let (msg, v) = *boxed;
+            return render_form(&ctx, &board, &lq, &action, Some(post.id), v, Some(msg)).await;
         }
     };
     if let Some(msg) = notice_limit_error(&ctx, &board, Some(post.id), &input).await? {

@@ -8,7 +8,6 @@ use crate::app::services::policy::{viewer, Viewer};
 use crate::app::services::password_reset as pr;
 use crate::app::services::spam;
 use crate::framework::{
-    config::env,
     core::{AppError, AppResult, Ctx},
     rate_limit::LoginThrottle,
 };
@@ -35,7 +34,7 @@ pub(super) async fn within_limit(ctx: &Ctx, key: &str, max: i64, window: u64) ->
 }
 
 fn base_url() -> String {
-    env("APP_BASE_URL", "http://127.0.0.1:3000")
+    crate::app::services::seo::site_base_url()
 }
 
 async fn send_verify_mail(ctx: &Ctx, to: &str, nickname: &str, raw: &str) {
