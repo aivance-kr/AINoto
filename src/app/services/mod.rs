@@ -15,6 +15,7 @@ pub mod mailer;
 pub mod member_admin;
 pub mod plugin;
 pub mod policy;
+pub mod post_admin;
 pub mod post_write;
 pub mod spam;
 pub mod theme;

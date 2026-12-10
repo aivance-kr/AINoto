@@ -1,0 +1,52 @@
+{% extends "layouts/admin.html" %}
+{% block title %}게시물 관리{% endblock %}
+{% block content %}
+<h1>게시물 관리</h1>
+<form class="board-search" action="{{ base }}" method="GET" role="search">
+    <label class="sr-only" for="board">게시판</label>
+    <select id="board" name="board">
+        <option value="0">전체 게시판</option>
+        {% for b in boards %}<option value="{{ b.id }}"{% if board == b.id %} selected{% endif %}>{{ b.name }}</option>{% endfor %}
+    </select>
+    <label class="sr-only" for="field">검색 대상</label>
+    <select id="field" name="field">
+        <option value="all"{% if field == "all" %} selected{% endif %}>제목+내용+작성자</option>
+        <option value="title"{% if field == "title" %} selected{% endif %}>제목</option>
+        <option value="content"{% if field == "content" %} selected{% endif %}>내용</option>
+        <option value="author"{% if field == "author" %} selected{% endif %}>작성자</option>
+    </select>
+    <label class="sr-only" for="q">검색어</label>
+    <input id="q" type="search" name="q" value="{{ q }}" maxlength="50" placeholder="검색어">
+    <button type="submit" class="btn">검색</button>
+    {% if has_search %}<a class="btn btn-secondary" href="{{ base }}">초기화</a>{% endif %}
+</form>
+<p>총 {{ total }}건</p>
+{% if posts %}
+<table class="admin-table">
+    <thead><tr><th class="col-num">ID</th><th>게시판</th><th>제목</th><th>작성자</th><th class="col-num">조회</th><th class="col-num">댓글</th><th>공지</th><th class="col-meta">작성일</th><th></th></tr></thead>
+    <tbody>
+    {% for p in posts %}
+        <tr>
+            <td class="col-num">{{ p.id }}</td>
+            <td>{{ p.board_name }}</td>
+            <td><a href="/b/{{ p.board_slug }}/{{ p.id }}">{{ p.title }}</a>{% if p.is_secret %} <span class="badge">비밀</span>{% endif %}</td>
+            <td>{{ p.nickname }}</td>
+            <td class="col-num">{{ p.view_count }}</td>
+            <td class="col-num">{{ p.comment_count }}</td>
+            <td>{% if p.is_notice %}공지{% endif %}</td>
+            <td class="col-meta">{{ p.created_at }}</td>
+            <td>
+                <form class="inline-form" action="{{ base }}/{{ p.id }}/delete{{ list_query }}" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-danger" data-confirm="이 글을 휴지통으로 보낼까요?">삭제</button>
+                </form>
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% include "board/_pager.html" %}
+{% else %}
+<p>{% if has_search %}검색 결과가 없습니다.{% else %}게시물이 없습니다.{% endif %}</p>
+{% endif %}
+{% endblock %}

@@ -5,6 +5,8 @@ mod admin_log_tests;
 #[cfg(test)]
 mod admin_member_tests;
 #[cfg(test)]
+mod admin_post_tests;
+#[cfg(test)]
 mod admin_tests;
 #[cfg(test)]
 mod admin_totp_tests;
