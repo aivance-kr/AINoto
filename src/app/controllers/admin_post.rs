@@ -5,7 +5,7 @@ use crate::app::controllers::board::{page_links_with, PageLink};
 use crate::app::models::post::Post;
 use crate::app::services::board_url::ListQuery;
 use crate::app::services::post_admin::{self, normalize_field};
-use crate::app::services::post_write;
+use crate::app::services::{post_write, seo};
 use crate::framework::core::{AppResult, Ctx};
 use crate::framework::db::Model;
 use axum::http::StatusCode;
@@ -87,6 +87,7 @@ pub async fn delete(ctx: Ctx) -> AppResult {
     let q = ListQuery::from_ctx_with(&ctx, normalize_field);
     let back = format!("{BASE}{}", list_query(board_filter(&ctx), &q));
     if post_write::trash_post(&ctx.db, post.id).await? {
+        seo::forget_caches(&ctx).await;
         ctx.session
             .set_flashdata("success", "휴지통으로 이동했습니다.")
             .await?;

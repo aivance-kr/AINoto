@@ -51,6 +51,8 @@ mod secret_tests;
 mod seo_tests;
 pub mod services;
 #[cfg(test)]
+mod sitemap_tests;
+#[cfg(test)]
 mod theme_tests;
 #[cfg(test)]
 mod trash_tests;

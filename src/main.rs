@@ -137,6 +137,10 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .get("/logs", al::index)
         })
         // 게시판 목록·상세 (이슈 #75). 정적 경로(/b/:slug/write 등)가 `:id` 보다 우선한다
+        // 검색엔진·구독용 (이슈 #130). 공개 글만 낸다
+        .get("/sitemap.xml", app::controllers::seo::sitemap)
+        .get("/robots.txt", app::controllers::seo::robots)
+        .get("/feed", app::controllers::seo::feed)
         .get("/b/:slug", app::controllers::board::index)
         // 글쓰기·수정·삭제 (이슈 #76). 권한(로그인 포함)은 컨트롤러가 policy 로 판정한다
         .get("/b/:slug/write", app::controllers::board_write::write_form)

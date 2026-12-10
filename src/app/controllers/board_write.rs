@@ -7,7 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     policy::{self, Viewer},
     post_write::{self, PostInput},
-    spam, upload,
+    seo, spam, upload,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -244,6 +244,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
     }
     let post_id = post_write::create_post(&ctx.db, board.id, uid, &input).await?;
     save_attachments(&ctx, post_id, uid).await;
+    seo::forget_caches(&ctx).await;
     ctx.session
         .set_flashdata("success", "글을 등록했습니다.")
         .await?;
@@ -340,6 +341,7 @@ pub async fn update(ctx: Ctx) -> AppResult {
     // 이미지 연결은 글 작성자 기준(운영자가 고쳐도 작성자 파일만 연결)
     post_write::update_post(&ctx.db, post.id, post.user_id, &input).await?;
     save_attachments(&ctx, post.id, post.user_id).await;
+    seo::forget_caches(&ctx).await;
     ctx.session
         .set_flashdata("success", "글을 수정했습니다.")
         .await?;
@@ -359,6 +361,7 @@ pub async fn delete(ctx: Ctx) -> AppResult {
         ));
     }
     post_write::trash_post(&ctx.db, post.id).await?;
+    seo::forget_caches(&ctx).await;
     ctx.session
         .set_flashdata("success", "휴지통으로 이동했습니다.")
         .await?;

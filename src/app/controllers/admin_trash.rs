@@ -3,7 +3,7 @@
 
 use crate::app::controllers::board::page_links_with;
 use crate::app::models::comment::Comment;
-use crate::app::services::{comment as comment_svc, post_write, trash_admin};
+use crate::app::services::{comment as comment_svc, post_write, seo, trash_admin};
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
 use axum::http::StatusCode;
@@ -103,6 +103,7 @@ pub async fn index(ctx: Ctx) -> AppResult {
 
 pub async fn restore_post(ctx: Ctx) -> AppResult {
     let done = post_write::restore_post(&ctx.db, id(&ctx)?).await?;
+    seo::forget_caches(&ctx).await;
     back(&ctx, Kind::Post, done, "글을 복원했습니다.").await
 }
 

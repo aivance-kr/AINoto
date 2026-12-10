@@ -2,7 +2,7 @@
 
 use crate::app::controllers::board::valid_slug;
 use crate::app::models::board::Board;
-use crate::app::services::board_admin;
+use crate::app::services::{board_admin, seo};
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
 use crate::framework::db_value::DbValue;
@@ -213,6 +213,7 @@ pub async fn update(ctx: Ctx) -> AppResult {
         }
         return Err(e);
     }
+    seo::forget_caches(&ctx).await;
     ctx.session
         .set_flashdata("success", "게시판을 수정했습니다.")
         .await?;
@@ -235,6 +236,7 @@ pub async fn delete(ctx: Ctx) -> AppResult {
         return reject(&ctx, "확인용 슬러그가 일치하지 않아 삭제하지 않았습니다.").await;
     }
     board_admin::delete_board(&ctx.db, b.id).await?;
+    seo::forget_caches(&ctx).await;
     ctx.session
         .set_flashdata("success", "게시판을 삭제했습니다.")
         .await?;
