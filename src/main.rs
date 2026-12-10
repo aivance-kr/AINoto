@@ -9,7 +9,7 @@ pub use aileno as framework;
 
 use app::filters::{
     admin_filter::AdminFilter, admin_log::AdminLogFilter, auth_filter::AuthFilter,
-    theme_sync::ThemeSyncFilter,
+    ip_block::IpBlockFilter, theme_sync::ThemeSyncFilter,
 };
 use framework::{
     config::AppConfig,
@@ -21,14 +21,18 @@ use framework::{
 };
 
 /// 라우트·전역 필터 등록. 서버와 `cargo spark routes`가 함께 사용하므로 부수효과를 두지 않는다.
-fn routes(app: App, _config: &AppConfig) -> App {
+fn routes(app: App, config: &AppConfig) -> App {
     let auth = AuthFilter::with_db(app.db_handle());
     let admin = AdminFilter::with_db(app.db_handle());
     let admin_log = AdminLogFilter::with_db(app.db_handle());
+    let ip_block =
+        IpBlockFilter::with_db_cache(app.db_handle(), app.cache_handle(), config.trust_proxy);
     let rate_limit = RateLimitFilter::from_config(app.cache_handle(), "global");
     let theme_sync = ThemeSyncFilter::with_db(app.db_handle());
     let app = app
         .register_job::<app::jobs::send_mail::SendMailJob>()
+        // 차단 IP·스캐너 경로는 속도 제한보다 먼저 막는다(이슈 #125)
+        .global_filter(ip_block)
         .global_filter(rate_limit)
         .global_filter(CsrfFilter::boxed())
         // 다른 인스턴스가 바꾼 활성 테마를 최대 5초 안에 따라간다(이슈 #116)
@@ -63,9 +67,9 @@ fn routes(app: App, _config: &AppConfig) -> App {
         // 로그 필터는 AdminFilter 뒤라 인증을 통과한 요청만 기록한다(이슈 #123)
         .group("/admin", &[admin, admin_log], |g| {
             use app::controllers::{
-                admin as a, admin_auth as aa, admin_board as ab, admin_comment as ac,
-                admin_log as al, admin_member as am, admin_plugin as ap, admin_theme as at,
-                admin_totp as at2, admin_trash as atr, admin_word as aw,
+                admin as a, admin_auth as aa, admin_blocked_ip as abi, admin_board as ab,
+                admin_comment as ac, admin_log as al, admin_member as am, admin_plugin as ap,
+                admin_theme as at, admin_totp as at2, admin_trash as atr, admin_word as aw,
             };
             g.get("/", a::index)
                 .get("/login", aa::login_form)
@@ -82,6 +86,10 @@ fn routes(app: App, _config: &AppConfig) -> App {
                 .get("/comments", ac::index)
                 .post("/comments/:id/approve", ac::approve)
                 .post("/comments/:id/reject", ac::reject)
+                // IP 차단 (이슈 #125)
+                .get("/blocked-ips", abi::index)
+                .post("/blocked-ips", abi::store)
+                .post("/blocked-ips/:id/delete", abi::delete)
                 // 댓글 금칙어 관리 (이슈 #122 후속)
                 .get("/words", aw::index)
                 .post("/words", aw::store)
@@ -145,7 +153,10 @@ fn routes(app: App, _config: &AppConfig) -> App {
         // 이미지·첨부 업로드/다운로드 (이슈 #77). 권한은 컨트롤러가 판정한다(fetch 용 JSON 응답)
         .post("/upload/image", app::controllers::upload::image)
         .get("/files/:id", app::controllers::upload::download)
-        .get("/img/:id", app::controllers::upload::image_show);
+        .get("/img/:id", app::controllers::upload::image_show)
+        // 어떤 라우트에도 맞지 않는 요청도 전역 필터(IP 차단)를 거치게 한다(이슈 #125). 정적 경로가 항상 우선한다
+        .get("/*path", app::controllers::not_found::index)
+        .post("/*path", app::controllers::not_found::index);
     // ci4-board 핵심 읽기 API (이슈 #62). 레거시 CI4 `tb_*` MySQL 테이블 전용이라 PostgreSQL 빌드에서는 뺀다.
     #[cfg(feature = "mysql")]
     let app = app.group("/api/v1", &[], |g| {

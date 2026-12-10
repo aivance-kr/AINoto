@@ -1,7 +1,7 @@
 //! 게시글 글쓰기·수정·삭제 (이슈 #76, TRD §6.4·§6.5).
 //! 권한 판정은 `policy` 로만 한다: 글쓰기 `can_write`, 수정·삭제 `can_edit`(작성자·운영자).
 
-use super::board::{load_board, NOT_FOUND_POST};
+use super::board::{load_board, not_found_counted, NOT_FOUND_POST};
 use crate::app::models::{board::Board, post::Post};
 use crate::app::services::{
     board_url::ListQuery,
@@ -22,15 +22,20 @@ struct FormValues {
 }
 
 async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
-    let id: i64 = ctx
+    let id = ctx
         .param("id")
-        .and_then(|v| v.parse().ok())
-        .filter(|id| *id > 0)
-        .ok_or(NOT_FOUND_POST)?;
-    Ok(Post::find(&ctx.db, id)
-        .await?
-        .filter(|p| p.board_id == board.id && p.deleted_at.is_none())
-        .ok_or(NOT_FOUND_POST)?)
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|id| *id > 0);
+    let post = match id {
+        Some(id) => Post::find(&ctx.db, id)
+            .await?
+            .filter(|p| p.board_id == board.id && p.deleted_at.is_none()),
+        None => None,
+    };
+    match post {
+        Some(p) => Ok(p),
+        None => Err(not_found_counted(ctx, NOT_FOUND_POST).await),
+    }
 }
 
 async fn render_form(

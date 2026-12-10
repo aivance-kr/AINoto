@@ -1,7 +1,7 @@
 //! 댓글 작성·삭제 (이슈 #78, TRD §6.6). 작성 `can_comment`, 삭제 작성자·운영자(`can_delete_comment`).
 
 use super::auth::within_limit;
-use super::board::{load_board, NOT_FOUND_POST};
+use super::board::{load_board, not_found_counted, NOT_FOUND_POST};
 use crate::app::models::{board::Board, comment::Comment, post::Post};
 use crate::app::services::{
     board_url::ListQuery,
@@ -22,11 +22,16 @@ fn parse_id(ctx: &Ctx, key: &str) -> Option<i64> {
 }
 
 async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
-    let id = parse_id(ctx, "id").ok_or(NOT_FOUND_POST)?;
-    Ok(Post::find(&ctx.db, id)
-        .await?
-        .filter(|p| p.board_id == board.id && p.deleted_at.is_none())
-        .ok_or(NOT_FOUND_POST)?)
+    let post = match parse_id(ctx, "id") {
+        Some(id) => Post::find(&ctx.db, id)
+            .await?
+            .filter(|p| p.board_id == board.id && p.deleted_at.is_none()),
+        None => None,
+    };
+    match post {
+        Some(p) => Ok(p),
+        None => Err(not_found_counted(ctx, NOT_FOUND_POST).await),
+    }
 }
 
 pub async fn store(ctx: Ctx) -> AppResult {

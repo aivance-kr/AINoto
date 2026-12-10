@@ -12,10 +12,12 @@ use crate::framework::{
 };
 use axum::{
     body::{to_bytes, Body},
+    extract::ConnectInfo,
     http::{header, Method, Request, StatusCode},
     Router,
 };
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use tower::ServiceExt;
 
 async fn protected(ctx: Ctx) -> AppResult {
@@ -41,6 +43,8 @@ impl Res {
 pub(super) struct Client {
     router: Router,
     cookies: BTreeMap<String, String>,
+    /// 소켓 주소(`ConnectInfo`). 없으면 앱이 IP 를 "unknown" 으로 본다.
+    peer: Option<SocketAddr>,
 }
 
 impl Client {
@@ -49,7 +53,14 @@ impl Client {
         Client {
             router: self.router.clone(),
             cookies: BTreeMap::new(),
+            peer: self.peer,
         }
+    }
+
+    /// 이후 요청의 클라이언트 IP 를 바꾼다(IP 차단 테스트용).
+    pub(super) fn with_ip(mut self, ip: &str) -> Client {
+        self.peer = Some(SocketAddr::new(ip.parse().unwrap(), 40000));
+        self
     }
 
     async fn send(
@@ -100,12 +111,11 @@ impl Client {
             b = b.header(header::CONTENT_TYPE, ct);
         }
         let body = Body::from(raw);
-        let res = self
-            .router
-            .clone()
-            .oneshot(b.body(body).unwrap())
-            .await
-            .unwrap();
+        let mut req = b.body(body).unwrap();
+        if let Some(peer) = self.peer {
+            req.extensions_mut().insert(ConnectInfo(peer));
+        }
+        let res = self.router.clone().oneshot(req).await.unwrap();
         let (parts, body) = res.into_parts();
         for v in parts.headers.get_all(header::SET_COOKIE) {
             let raw = v.to_str().unwrap();
@@ -309,6 +319,7 @@ where
         let client = Client {
             router: app.into_router(),
             cookies: BTreeMap::new(),
+            peer: None,
         };
         body(client, pool).await;
     })

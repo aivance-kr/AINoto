@@ -5,7 +5,7 @@ use crate::app::services::{
     auth::percent_encode,
     board_search::{self, seoul_datetime},
     board_url::ListQuery,
-    html_sanitizer,
+    html_sanitizer, ip_block,
     policy::{self, Viewer},
     spam, view_count,
 };
@@ -28,14 +28,27 @@ pub(super) fn valid_slug(s: &str) -> bool {
 
 pub(super) async fn load_board(ctx: &Ctx) -> Result<Board, crate::framework::core::AppError> {
     let slug = ctx.param("slug").map(String::as_str).unwrap_or("");
-    if !valid_slug(slug) {
-        return Err(NOT_FOUND_BOARD.into());
+    let board = if valid_slug(slug) {
+        Board::query()
+            .where_eq_ci("slug", slug)
+            .first(&ctx.db)
+            .await?
+    } else {
+        None
+    };
+    match board {
+        Some(b) => Ok(b),
+        None => Err(not_found_counted(ctx, NOT_FOUND_BOARD).await),
     }
-    Ok(Board::query()
-        .where_eq_ci("slug", slug)
-        .first(&ctx.db)
-        .await?
-        .ok_or(NOT_FOUND_BOARD)?)
+}
+
+/// 앱 코드가 내는 404 를 IP 별로 센다(1시간 내 3회면 자동 차단, 이슈 #125). 응답은 그대로 404 다.
+pub(super) async fn not_found_counted(
+    ctx: &Ctx,
+    err: (StatusCode, &'static str),
+) -> crate::framework::core::AppError {
+    ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip).await;
+    err.into()
 }
 
 /// 스킨 템플릿 경로. DB 값을 그대로 경로에 쓰지 않고 화이트리스트로만 고른다.
@@ -162,11 +175,13 @@ struct CommentRow {
 
 pub async fn show(ctx: Ctx) -> AppResult {
     let board = load_board(&ctx).await?;
-    let id: i64 = ctx
+    let Some(id) = ctx
         .param("id")
-        .and_then(|v| v.parse().ok())
+        .and_then(|v| v.parse::<i64>().ok())
         .filter(|id| *id > 0)
-        .ok_or(NOT_FOUND_POST)?;
+    else {
+        return Err(not_found_counted(&ctx, NOT_FOUND_POST).await);
+    };
     let viewer = policy::viewer(&ctx).await;
     let lq = ListQuery::from_ctx(&ctx);
     let base = format!("/b/{}", board.slug);
@@ -176,10 +191,12 @@ pub async fn show(ctx: Ctx) -> AppResult {
             &format!("{base}/{id}{}", lq.to_query()),
         ));
     }
-    let post = Post::find(&ctx.db, id)
+    let Some(post) = Post::find(&ctx.db, id)
         .await?
         .filter(|p| p.board_id == board.id && p.deleted_at.is_none())
-        .ok_or(NOT_FOUND_POST)?;
+    else {
+        return Err(not_found_counted(&ctx, NOT_FOUND_POST).await);
+    };
     if !policy::can_read_post(&post, viewer) {
         return Err(policy::denied(
             viewer,

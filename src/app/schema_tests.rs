@@ -119,6 +119,7 @@ async fn migrations_apply_and_roll_back() {
             "admin_logs",
             "admin_recovery_codes",
             "admin_totp",
+            "blocked_ips",
             "blocked_words",
             "boards",
             "comments",

@@ -3,6 +3,7 @@
 use super::board::valid_slug;
 use crate::app::models::{board::Board, file::File, post::Post};
 use crate::app::services::{
+    ip_block,
     policy::{self, Viewer},
     upload as up,
 };
@@ -91,6 +92,12 @@ fn not_found() -> AppError {
     AppError::Status(StatusCode::NOT_FOUND, "파일을 찾을 수 없습니다.".into())
 }
 
+/// 파일을 찾지 못한 404. IP 별로 세어 반복되면 자동 차단한다(이슈 #125).
+async fn not_found_counted(ctx: &Ctx) -> AppError {
+    ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip).await;
+    not_found()
+}
+
 /// 파일이 속한 글의 게시판 `can_read` 와 글의 `can_read_post`(비밀글)를 요구한다. 글에 연결되지 않은 파일은 올린 사람(과 운영자)만.
 /// 거부 시 비로그인은 로그인으로, 회원은 403 (`current` 는 로그인 후 복귀 경로).
 async fn authorize(ctx: &Ctx, file: &File, current: &str) -> Result<(), AppError> {
@@ -121,15 +128,16 @@ async fn authorize(ctx: &Ctx, file: &File, current: &str) -> Result<(), AppError
 /// `GET /img/:id` — 본문 이미지. `can_read` 통과 시 inline 으로 내려준다(이슈 #101).
 /// 공개(`all`) 게시판의 비밀글이 아닌 이미지만 공유 캐시를 허용하고, 나머지는 `private, no-store`.
 pub async fn image_show(ctx: Ctx) -> AppResult {
-    let id: i64 = ctx
+    let Some(id) = ctx
         .param("id")
-        .and_then(|v| v.parse().ok())
+        .and_then(|v| v.parse::<i64>().ok())
         .filter(|id| *id > 0)
-        .ok_or_else(not_found)?;
-    let file = File::find(&ctx.db, id)
-        .await?
-        .filter(|f| f.kind == "image")
-        .ok_or_else(not_found)?;
+    else {
+        return Err(not_found_counted(&ctx).await);
+    };
+    let Some(file) = File::find(&ctx.db, id).await?.filter(|f| f.kind == "image") else {
+        return Err(not_found_counted(&ctx).await);
+    };
     authorize(&ctx, &file, &format!("/img/{id}")).await?;
     let disk = up::disk_path(&file.path).ok_or_else(not_found)?;
     let ext = disk.extension().and_then(|e| e.to_str()).unwrap_or("");
@@ -163,12 +171,16 @@ pub async fn image_show(ctx: Ctx) -> AppResult {
 /// `GET /files/:id` — 글이 속한 게시판의 `can_read` 를 통과해야 내려준다. 항상 `attachment`.
 /// 글에 연결되지 않은 파일은 올린 사람(과 운영자)만 받을 수 있다.
 pub async fn download(ctx: Ctx) -> AppResult {
-    let id: i64 = ctx
+    let Some(id) = ctx
         .param("id")
-        .and_then(|v| v.parse().ok())
+        .and_then(|v| v.parse::<i64>().ok())
         .filter(|id| *id > 0)
-        .ok_or_else(not_found)?;
-    let file = File::find(&ctx.db, id).await?.ok_or_else(not_found)?;
+    else {
+        return Err(not_found_counted(&ctx).await);
+    };
+    let Some(file) = File::find(&ctx.db, id).await? else {
+        return Err(not_found_counted(&ctx).await);
+    };
     authorize(&ctx, &file, &format!("/files/{id}")).await?;
     let disk = up::disk_path(&file.path).ok_or_else(not_found)?;
     let bytes = tokio::fs::read(&disk).await.map_err(|_| not_found())?;

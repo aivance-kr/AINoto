@@ -23,6 +23,8 @@ pub mod database;
 #[cfg(test)]
 mod e2e_security_tests;
 pub mod filters;
+#[cfg(test)]
+mod ip_block_tests;
 pub mod jobs;
 #[cfg(test)]
 mod legacy_image_migration_tests;

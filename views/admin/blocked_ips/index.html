@@ -1,0 +1,41 @@
+{% extends "layouts/admin.html" %}
+{% block title %}IP 차단{% endblock %}
+{% block content %}
+<h1>IP 차단</h1>
+<p>차단된 IP는 사이트의 모든 경로가 403으로 막힙니다(<code>/healthz</code>·<code>/readyz</code> 제외). 스캐너 경로(<code>wp-login.php</code>, <code>.env</code> 등) 요청과 1시간 내 404 3회는 24시간 자동 차단되며, 수동 차단은 해제할 때까지 유지됩니다. 변경은 최대 60초 안에 반영됩니다.</p>
+<form class="board-search" action="{{ base }}" method="POST">
+    {{ csrf_field() | safe }}
+    <label class="sr-only" for="ip">차단할 IP</label>
+    <input id="ip" type="text" name="ip" maxlength="45" required placeholder="차단할 IP (예: 203.0.113.7)">
+    <label class="sr-only" for="note">메모</label>
+    <input id="note" type="text" name="note" maxlength="{{ max_note }}" placeholder="메모(선택)">
+    <button type="submit" class="btn">차단</button>
+</form>
+<p>총 {{ total }}건</p>
+{% if items %}
+<table class="admin-table">
+    <thead><tr><th>IP</th><th>사유</th><th>차단 기한</th><th>메모</th><th class="col-meta">등록일</th><th>관리</th></tr></thead>
+    <tbody>
+    {% for b in items %}
+        <tr>
+            <td>{{ b.ip }}</td>
+            <td>{{ b.reason_label }}</td>
+            <td>{% if not b.blocked_until %}무기한{% elif b.expired %}만료됨{% else %}{{ b.blocked_until }}까지{% endif %}</td>
+            <td>{{ b.note }}</td>
+            <td class="col-meta">{{ b.created_at }}</td>
+            <td>
+                <form class="inline-form" action="{{ base }}/{{ b.id }}/delete" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-danger" data-confirm="이 IP의 차단을 해제할까요?">해제</button>
+                </form>
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% include "board/_pager.html" %}
+{% else %}
+<p>차단된 IP가 없습니다.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}

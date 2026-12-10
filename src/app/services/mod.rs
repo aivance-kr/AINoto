@@ -9,6 +9,7 @@ pub mod comment;
 pub mod comment_admin;
 pub mod email_verification;
 pub mod html_sanitizer;
+pub mod ip_block;
 pub mod legacy_image_migration;
 pub mod mailer;
 pub mod member_admin;
