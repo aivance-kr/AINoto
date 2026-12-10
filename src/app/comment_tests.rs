@@ -64,7 +64,7 @@ async fn comment_count(pool: &DbPool, post_id: i64) -> i32 {
 }
 
 async fn rows(pool: &DbPool, post_id: i64) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM comments WHERE post_id = ?")
+    sqlx::query_scalar("SELECT COUNT(*) FROM comments WHERE post_id = ? AND deleted_at IS NULL")
         .bind(post_id)
         .fetch_one(pool)
         .await

@@ -23,7 +23,7 @@ async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
     let id = parse_id(ctx, "id").ok_or(NOT_FOUND_POST)?;
     Ok(Post::find(&ctx.db, id)
         .await?
-        .filter(|p| p.board_id == board.id)
+        .filter(|p| p.board_id == board.id && p.deleted_at.is_none())
         .ok_or(NOT_FOUND_POST)?)
 }
 
@@ -72,9 +72,9 @@ pub async fn delete(ctx: Ctx) -> AppResult {
     if !policy::can_delete_comment(comment.user_id, viewer) {
         return Err(policy::denied(viewer, &back));
     }
-    if svc::delete_comment(&ctx.db, post.id, comment.id).await? {
+    if svc::trash_comment(&ctx.db, post.id, comment.id).await? {
         ctx.session
-            .set_flashdata("success", "댓글을 삭제했습니다.")
+            .set_flashdata("success", "댓글을 휴지통으로 이동했습니다.")
             .await?;
     }
     ctx.redirect(&back)

@@ -10,6 +10,8 @@ pub struct Comment {
     pub user_id: i64,
     pub content: String,
     pub created_at: DateTime<Utc>,
+    /// 휴지통에 들어간 시각. `None` 이면 활성 댓글
+    pub deleted_at: Option<DateTime<Utc>>,
 }
 
 impl Model for Comment {

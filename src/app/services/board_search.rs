@@ -101,6 +101,7 @@ pub async fn search(
         ("", None)
     };
     cond.push_str(secret);
+    cond.push_str(" AND p.deleted_at IS NULL");
     if !q.has_search() {
         // 공지는 1페이지 상단 고정 영역(`notices`)에서 따로 보여 주므로 일반 목록에서 뺀다.
         cond.push_str(" AND p.is_notice = 0");
@@ -141,7 +142,8 @@ pub async fn notices(
 ) -> Result<Vec<PostItem>, sqlx::Error> {
     let (secret, owner) = secret_filter(viewer);
     let sql = format!(
-        "{SELECT_ITEM} WHERE p.board_id = ? AND p.is_notice = 1{secret} ORDER BY p.id DESC LIMIT ?"
+        "{SELECT_ITEM} WHERE p.board_id = ? AND p.is_notice = 1 AND p.deleted_at IS NULL{secret} \
+         ORDER BY p.id DESC LIMIT ?"
     );
     let mut q = sqlx::query_as::<_, Row>(&sql).bind(board_id);
     if let Some(id) = owner {

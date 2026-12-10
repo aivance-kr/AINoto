@@ -21,6 +21,8 @@ pub struct Post {
     pub is_secret: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// 휴지통에 들어간 시각. `None` 이면 활성 글
+    pub deleted_at: Option<DateTime<Utc>>,
 }
 
 impl Model for Post {

@@ -93,7 +93,11 @@ async fn authorize(ctx: &Ctx, file: &File, current: &str) -> Result<(), AppError
     let viewer = policy::viewer(ctx).await;
     match file.post_id {
         Some(pid) => {
-            let post = Post::find(&ctx.db, pid).await?.ok_or_else(not_found)?;
+            // 휴지통 글의 이미지·첨부는 누구에게도 내려주지 않는다
+            let post = Post::find(&ctx.db, pid)
+                .await?
+                .filter(|p| p.deleted_at.is_none())
+                .ok_or_else(not_found)?;
             let board = Board::find(&ctx.db, post.board_id)
                 .await?
                 .ok_or_else(not_found)?;

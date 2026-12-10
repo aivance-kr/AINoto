@@ -1,0 +1,43 @@
+{% extends "layouts/admin.html" %}
+{% block title %}휴지통{% endblock %}
+{% block content %}
+<h1>휴지통</h1>
+<p>{{ keep_days }}일이 지난 항목은 자동으로 영구 삭제됩니다.</p>
+<p>
+    {% if kind == "post" %}<strong aria-current="page">글</strong>{% else %}<a href="/admin/trash">글</a>{% endif %}
+    ·
+    {% if kind == "comment" %}<strong aria-current="page">댓글</strong>{% else %}<a href="/admin/trash?type=comment">댓글</a>{% endif %}
+</p>
+<p>총 {{ total }}건</p>
+{% if items %}
+<table class="admin-table">
+    <thead><tr><th>게시판</th><th>{% if kind == "post" %}제목{% else %}글 제목{% endif %}</th>{% if kind == "comment" %}<th>내용</th>{% endif %}<th>작성자</th><th class="col-meta">삭제일</th><th>관리</th></tr></thead>
+    <tbody>
+    {% for i in items %}
+        {% set action = "/admin/trash/" ~ kind ~ "s/" ~ i.id %}
+        <tr>
+            <td>{{ i.board_name }}</td>
+            <td>{{ i.title }}</td>
+            {% if kind == "comment" %}<td>{{ i.excerpt }}</td>{% endif %}
+            <td>{{ i.nickname }}</td>
+            <td class="col-meta">{{ i.deleted_at }}</td>
+            <td>
+                <form class="inline-form" action="{{ action }}/restore{{ list_query }}" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-secondary">복원</button>
+                </form>
+                <form class="inline-form" action="{{ action }}/delete{{ list_query }}" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-danger" data-confirm="영구 삭제하면 되돌릴 수 없습니다. 삭제할까요?">영구 삭제</button>
+                </form>
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% include "board/_pager.html" %}
+{% else %}
+<p>휴지통이 비어 있습니다.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}

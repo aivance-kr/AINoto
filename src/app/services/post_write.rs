@@ -204,7 +204,8 @@ pub async fn notice_limit_reached(
     exclude_post_id: Option<i64>,
 ) -> Result<bool, sqlx::Error> {
     let n: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM posts WHERE board_id = ? AND is_notice = 1 AND id <> ?",
+        "SELECT COUNT(*) FROM posts WHERE board_id = ? AND is_notice = 1 AND id <> ? \
+         AND deleted_at IS NULL",
     )
     .bind(board_id)
     .bind(exclude_post_id.unwrap_or(0))
@@ -273,7 +274,30 @@ pub async fn update_post(
     Ok(())
 }
 
-/// 글 삭제. `post_tags`·`comments` 는 FK 캐스케이드, `files` 는 FK 가 없어 행을 직접 지운다.
+/// 글을 휴지통으로 보낸다. 댓글·태그·파일은 그대로 둔다. 상태가 바뀌었으면 true.
+pub async fn trash_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Error> {
+    let n = sqlx::query(
+        "UPDATE posts SET deleted_at = UTC_TIMESTAMP() WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(post_id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(n == 1)
+}
+
+/// 휴지통의 글을 되살린다. 상태가 바뀌었으면 true.
+pub async fn restore_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Error> {
+    let n =
+        sqlx::query("UPDATE posts SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL")
+            .bind(post_id)
+            .execute(pool)
+            .await?
+            .rows_affected();
+    Ok(n == 1)
+}
+
+/// 글 영구 삭제. `post_tags`·`comments` 는 FK 캐스케이드, `files` 는 FK 가 없어 행을 직접 지운다.
 /// 트랜잭션을 커밋한 뒤에 디스크 파일을 지운다(실패해도 글 삭제는 유지, 남은 파일은 수동 정리 대상).
 pub async fn delete_post(pool: &DbPool, post_id: i64) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;

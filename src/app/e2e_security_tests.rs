@@ -99,7 +99,11 @@ async fn signup_verify_login_write_edit_delete_scenario() {
             .unwrap();
         assert_eq!(t, "수정됨");
         c.post(&format!("/b/free/{pid}/delete"), &[]).await;
-        assert_eq!(count(&pool, "SELECT COUNT(*) FROM posts").await, 0);
+        // 삭제는 휴지통 이동(이슈 #121)
+        assert_eq!(
+            count(&pool, "SELECT COUNT(*) FROM posts WHERE deleted_at IS NULL").await,
+            0
+        );
     })
     .await;
 }

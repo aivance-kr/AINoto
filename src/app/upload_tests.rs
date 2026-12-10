@@ -2,6 +2,7 @@
 //! 디스크에 쓴 파일은 테스트가 직접 지운다(상대 경로 `public/uploads`, `storage/attachments`).
 
 use crate::app::login_tests::{add_user, with_app, Client};
+use crate::app::services::trash_admin;
 use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
@@ -227,10 +228,11 @@ async fn attachments_validated_saved_and_downloaded_with_permission() {
             .await
             .unwrap();
         assert_eq!(c.get(&format!("/files/{}", rows[0].0)).await.status, 403);
-        // 글 삭제 → 행·디스크 파일 삭제
+        // 글 삭제(휴지통) → 영구 삭제하면 행·디스크 파일 삭제
         let r = c.post(&format!("/b/priv/{pid}/delete"), &[]).await;
         assert!(r.location().is_some());
-        // 관리자만 읽는 게시판이어도 작성자는 삭제 가능(can_edit)했다면 정리되어야 한다
+        assert_eq!(files_of(&pool).await.len(), 1, "휴지통 글은 파일 유지");
+        assert!(trash_admin::purge_post(&pool, pid).await.unwrap());
         assert!(files_of(&pool).await.is_empty());
         assert!(!on_disk(&rows[0].1));
         rm(&rows[0].1);
@@ -271,6 +273,8 @@ async fn deleting_post_removes_file_rows_and_disk_files() {
         assert!(rows.iter().all(|r| r.2 == Some(pid) && on_disk(&r.1)));
         let r = c.post(&format!("/b/free/{pid}/delete"), &[]).await;
         assert!(r.location().is_some());
+        assert!(rows.iter().all(|r| on_disk(&r.1)), "휴지통 글은 파일 유지");
+        assert!(trash_admin::purge_post(&pool, pid).await.unwrap());
         assert!(files_of(&pool).await.is_empty());
         assert!(rows.iter().all(|r| !on_disk(&r.1)), "디스크 파일도 삭제");
     })

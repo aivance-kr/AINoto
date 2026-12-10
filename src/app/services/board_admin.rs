@@ -13,7 +13,7 @@ pub struct BoardCounts {
 pub async fn counts(pool: &DbPool, board_id: i64) -> Result<BoardCounts, sqlx::Error> {
     sqlx::query_as(
         "SELECT \
-           (SELECT COUNT(*) FROM posts WHERE board_id = ?) AS posts, \
+           (SELECT COUNT(*) FROM posts WHERE board_id = ? AND deleted_at IS NULL) AS posts, \
            (SELECT COUNT(*) FROM comments c JOIN posts p ON p.id = c.post_id WHERE p.board_id = ?) AS comments, \
            (SELECT COUNT(*) FROM files f JOIN posts p ON p.id = f.post_id WHERE p.board_id = ?) AS files",
     )

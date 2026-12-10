@@ -29,7 +29,7 @@ async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
         .ok_or(NOT_FOUND_POST)?;
     Ok(Post::find(&ctx.db, id)
         .await?
-        .filter(|p| p.board_id == board.id)
+        .filter(|p| p.board_id == board.id && p.deleted_at.is_none())
         .ok_or(NOT_FOUND_POST)?)
 }
 
@@ -293,9 +293,9 @@ pub async fn delete(ctx: Ctx) -> AppResult {
             &format!("/b/{}/{}{}", board.slug, post.id, lq.to_query()),
         ));
     }
-    post_write::delete_post(&ctx.db, post.id).await?;
+    post_write::trash_post(&ctx.db, post.id).await?;
     ctx.session
-        .set_flashdata("success", "글을 삭제했습니다.")
+        .set_flashdata("success", "휴지통으로 이동했습니다.")
         .await?;
     ctx.redirect(&format!("/b/{}{}", board.slug, lq.to_query()))
 }

@@ -13,6 +13,7 @@ pub mod plugin;
 pub mod policy;
 pub mod post_write;
 pub mod theme;
+pub mod trash_admin;
 pub mod upload;
 pub mod view_count;
 

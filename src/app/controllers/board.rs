@@ -61,17 +61,28 @@ pub(crate) struct PageLink {
 
 /// 현재 페이지 주변 링크(검색어·필드 유지). 전체가 10페이지 이하면 모두 보여 준다.
 pub(crate) fn page_links(base: &str, q: &ListQuery, total_pages: u32) -> Vec<PageLink> {
+    page_links_with(q.page, total_pages, |n| {
+        format!("{base}{}", q.with_page(n).to_query())
+    })
+}
+
+/// `ListQuery` 밖의 쿼리 키를 유지해야 하는 목록(휴지통 `type`)용. 페이지 번호 → URL 을 직접 만든다.
+pub(crate) fn page_links_with(
+    page: u32,
+    total_pages: u32,
+    url: impl Fn(u32) -> String,
+) -> Vec<PageLink> {
     let (from, to) = if total_pages <= 10 {
         (1, total_pages)
     } else {
-        let from = q.page.saturating_sub(4).max(1);
+        let from = page.saturating_sub(4).max(1);
         (from, (from + 8).min(total_pages))
     };
     (from..=to)
         .map(|n| PageLink {
             n,
-            url: format!("{base}{}", q.with_page(n).to_query()),
-            current: n == q.page,
+            url: url(n),
+            current: n == page,
         })
         .collect()
 }
@@ -167,7 +178,7 @@ pub async fn show(ctx: Ctx) -> AppResult {
     }
     let post = Post::find(&ctx.db, id)
         .await?
-        .filter(|p| p.board_id == board.id)
+        .filter(|p| p.board_id == board.id && p.deleted_at.is_none())
         .ok_or(NOT_FOUND_POST)?;
     if !policy::can_read_post(&post, viewer) {
         return Err(policy::denied(
@@ -215,7 +226,7 @@ pub async fn show(ctx: Ctx) -> AppResult {
     let comment_rows: Vec<CommentRow> = sqlx::query_as(
         "SELECT c.id, c.user_id, c.content, c.created_at, u.nickname \
          FROM comments c LEFT JOIN users u ON u.id = c.user_id \
-         WHERE c.post_id = ? ORDER BY c.id",
+         WHERE c.post_id = ? AND c.deleted_at IS NULL ORDER BY c.id",
     )
     .bind(post.id)
     .fetch_all(&ctx.db)

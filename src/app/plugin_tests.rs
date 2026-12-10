@@ -252,6 +252,14 @@ async fn home_shows_latest_posts_respecting_read_permission_and_toggle() {
             !home.body.contains("비밀글"),
             "읽기 권한 없는 게시판 글은 숨김"
         );
+        // 휴지통 글은 위젯에서도 빠진다(이슈 #121)
+        add_board_post(&pool, "gone", "all", "휴지통에 간 글").await;
+        assert!(c.get("/").await.body.contains("휴지통에 간 글"));
+        sqlx::query("UPDATE posts SET deleted_at = UTC_TIMESTAMP() WHERE title = '휴지통에 간 글'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(!c.get("/").await.body.contains("휴지통에 간 글"));
         // 사용 중지하면 사라진다
         sqlx::query("UPDATE plugins SET enabled = 0")
             .execute(&pool)

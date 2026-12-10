@@ -60,7 +60,7 @@ fn routes(app: App, _config: &AppConfig) -> App {
         .group("/admin", &[admin], |g| {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_board as ab, admin_member as am,
-                admin_plugin as ap, admin_theme as at,
+                admin_plugin as ap, admin_theme as at, admin_trash as atr,
             };
             g.get("/", a::index)
                 .get("/login", aa::login_form)
@@ -95,6 +95,12 @@ fn routes(app: App, _config: &AppConfig) -> App {
                 .post("/themes", at::upload)
                 .post("/themes/:id/activate", at::activate)
                 .post("/themes/:id/delete", at::delete)
+                // 휴지통 (이슈 #121)
+                .get("/trash", atr::index)
+                .post("/trash/posts/:id/restore", atr::restore_post)
+                .post("/trash/posts/:id/delete", atr::delete_post)
+                .post("/trash/comments/:id/restore", atr::restore_comment)
+                .post("/trash/comments/:id/delete", atr::delete_comment)
         })
         // 게시판 목록·상세 (이슈 #75). 정적 경로(/b/:slug/write 등)가 `:id` 보다 우선한다
         .get("/b/:slug", app::controllers::board::index)
@@ -179,6 +185,14 @@ async fn main() {
                 match app::services::upload::purge_orphan_files(&state.db).await {
                     Ok(n) => tracing::info!(deleted = n, "미연결 파일 정리 완료"),
                     Err(e) => tracing::warn!(error = %e, "미연결 파일 정리 실패"),
+                }
+            })
+            .cron("purge_trash", "0 0 5 * * *", |state| async move {
+                match app::services::trash_admin::purge_trash(&state.db).await {
+                    Ok((posts, comments)) => {
+                        tracing::info!(posts, comments, "휴지통 자동 비움 완료")
+                    }
+                    Err(e) => tracing::warn!(error = %e, "휴지통 자동 비움 실패"),
                 }
             });
         routes(app, config)

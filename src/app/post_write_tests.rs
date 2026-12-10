@@ -225,7 +225,13 @@ async fn edit_and_delete_only_author_or_admin() {
         assert_eq!(post_row(&pool, id).await.unwrap().0, "운영자수정");
         let r = a.post(&format!("/b/free/{id}/delete?q=a&page=2"), &[]).await;
         assert_eq!(r.location(), Some("/b/free?q=a&page=2"));
-        assert!(post_row(&pool, id).await.is_none());
+        // 삭제는 휴지통 이동(이슈 #121): 행은 남는다
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts WHERE id = ? AND deleted_at IS NOT NULL")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
     })
     .await;
 }
