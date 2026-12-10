@@ -359,6 +359,7 @@ pub async fn delete_post(pool: &DbPool, post_id: i64) -> Result<(), sqlx::Error>
     for p in paths {
         crate::app::services::upload::remove_disk(&p).await;
     }
+    crate::app::services::og::remove_for(post_id).await;
     Ok(())
 }
 

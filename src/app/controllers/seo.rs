@@ -1,10 +1,12 @@
 //! sitemap.xml · robots.txt · RSS(`/feed`) (이슈 #130) · llms.txt (이슈 #131). 비회원에게 공개된 글만 낸다.
 
-use crate::app::services::seo;
+use crate::app::models::{board::Board, post::Post};
+use crate::app::services::{og, seo};
 use crate::framework::core::{AppError, AppResult, Ctx};
+use crate::framework::db::Model;
 use axum::{
-    http::header,
-    response::{IntoResponse, Response},
+    http::{header, StatusCode},
+    response::{IntoResponse, Redirect, Response},
 };
 
 fn respond(content_type: &'static str, cache: &'static str, body: String) -> Response {
@@ -84,4 +86,53 @@ pub async fn llms(ctx: Ctx) -> AppResult {
         "public, max-age=3600",
         txt,
     ))
+}
+
+/// `GET /og/:file` (`<글id>.png`) — 공개 글의 제목을 그린 OG 이미지(이슈 #131).
+/// 비회원이 볼 수 없는 글(비공개 게시판·비밀글·휴지통)은 404. 생성에 실패하면 기본 이미지로 돌린다.
+pub async fn og_image(ctx: Ctx) -> AppResult {
+    let not_found = || AppError::Status(StatusCode::NOT_FOUND, "이미지를 찾을 수 없습니다.".into());
+    let id = ctx
+        .param("file")
+        .and_then(|f| f.strip_suffix(".png").and_then(|n| n.parse::<i64>().ok()))
+        .filter(|id| *id > 0)
+        .ok_or_else(not_found)?;
+    let post = Post::find(&ctx.db, id)
+        .await?
+        .filter(|p| p.deleted_at.is_none() && !p.is_secret)
+        .ok_or_else(not_found)?;
+    let board = Board::find(&ctx.db, post.board_id)
+        .await?
+        .filter(seo::is_public)
+        .ok_or_else(not_found)?;
+    let _ = board;
+    match og::ensure(post.id, &post.title, &seo::site_name()).await {
+        Ok(path) => match tokio::fs::read(&path).await {
+            Ok(bytes) => Ok((
+                [
+                    (header::CONTENT_TYPE, "image/png"),
+                    (header::CACHE_CONTROL, "public, max-age=3600"),
+                    (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                ],
+                bytes,
+            )
+                .into_response()),
+            Err(e) => {
+                tracing::warn!(error = %e, post_id = id, "OG 이미지 읽기 실패 — 기본 이미지로 대체");
+                Ok(default_redirect())
+            }
+        },
+        Err(e) => {
+            tracing::warn!(error = %e, post_id = id, "OG 이미지 생성 실패 — 기본 이미지로 대체");
+            Ok(default_redirect())
+        }
+    }
+}
+
+fn default_redirect() -> Response {
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        Redirect::temporary(seo::DEFAULT_OG_IMAGE),
+    )
+        .into_response()
 }

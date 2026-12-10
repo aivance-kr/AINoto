@@ -40,6 +40,8 @@ pub mod models;
 #[cfg(test)]
 mod notice_tests;
 #[cfg(test)]
+mod og_tests;
+#[cfg(test)]
 mod plugin_tests;
 #[cfg(test)]
 mod post_write_tests;

@@ -142,6 +142,7 @@ fn routes(app: App, config: &AppConfig) -> App {
         .get("/robots.txt", app::controllers::seo::robots)
         .get("/feed", app::controllers::seo::feed)
         .get("/llms.txt", app::controllers::seo::llms)
+        .get("/og/:file", app::controllers::seo::og_image)
         .get("/b/:slug", app::controllers::board::index)
         // 글쓰기·수정·삭제 (이슈 #76). 권한(로그인 포함)은 컨트롤러가 policy 로 판정한다
         .get("/b/:slug/write", app::controllers::board_write::write_form)

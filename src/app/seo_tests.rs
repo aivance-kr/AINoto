@@ -68,10 +68,10 @@ async fn post_head_has_meta_and_falls_back() {
         )));
         assert!(b.contains("article:published_time"));
         assert!(!b.contains("noindex"));
-        // 썸네일이 없는 공개 글은 사이트 기본 OG 이미지(이슈 #131)
-        assert!(b.contains(
-            r#"<meta property="og:image" content="http://127.0.0.1:3000/public/og-default.png">"#
-        ));
+        // 썸네일이 없는 공개 글은 서버 생성 OG 이미지(이슈 #131)
+        assert!(b.contains(&format!(
+            r#"<meta property="og:image" content="http://127.0.0.1:3000/og/{id}.png?v="#
+        )));
 
         // 글별 설명을 비우면 summary, summary 도 비면 사이트 기본값(APP_NAME)
         crate::framework::dialect::query("UPDATE posts SET meta_description = NULL")

@@ -1,6 +1,7 @@
 //! 검색·공유용 `<head>` 메타 값 (이슈 #129)·llms.txt (이슈 #131). 순수 함수로 두고 컨트롤러는 결과를 뷰에 넘긴다.
 
 use crate::app::models::{board::Board, post::Post};
+use crate::app::services::og;
 use crate::app::services::post_write::effective_description;
 use crate::framework::db::DbPool;
 use chrono::{DateTime, Utc};
@@ -14,7 +15,7 @@ pub fn site_base_url() -> String {
         .to_string()
 }
 
-fn site_name() -> String {
+pub fn site_name() -> String {
     crate::framework::config::AppConfig::get().app_name.clone()
 }
 
@@ -47,7 +48,7 @@ pub fn for_home() -> Seo {
     }
 }
 
-/// 썸네일 없는 공개 글의 OG 이미지(`public/` 아래 정적 파일, 1200×630)
+/// 생성 실패 시 폴백인 사이트 기본 OG 이미지(`public/` 아래 정적 파일, 1200×630)
 pub const DEFAULT_OG_IMAGE: &str = "/public/og-default.png";
 
 /// 게시판 목록. `query` 는 `ListQuery::to_query()` 결과(`?q=..&page=..` 또는 빈 문자열).
@@ -80,7 +81,8 @@ pub fn for_post(board: &Board, post: &Post) -> Seo {
         // 공개 글만 대표 이미지를 싣는다: 본문 첫 이미지, 없으면 사이트 기본 이미지(이슈 #131)
         image: public.then(|| match post.thumbnail_file_id {
             Some(id) => format!("{base}/img/{id}"),
-            None => format!("{base}{DEFAULT_OG_IMAGE}"),
+            // 서버 생성 이미지(이슈 #131 5번). 생성 실패 시 이 URL 이 기본 이미지로 돌린다
+            None => format!("{base}{}", og::url_path(post.id, &post.title, &site_name())),
         }),
         published: Some(post.created_at.to_rfc3339()),
         noindex: !public,
@@ -88,7 +90,7 @@ pub fn for_post(board: &Board, post: &Post) -> Seo {
 }
 
 /// 비회원이 목록·본문을 모두 볼 수 있는 게시판인가
-fn is_public(board: &Board) -> bool {
+pub fn is_public(board: &Board) -> bool {
     board.perm_list == "all" && board.perm_read == "all"
 }
 
@@ -416,7 +418,7 @@ mod tests {
         let mut no_thumb = post();
         no_thumb.thumbnail_file_id = None;
         let s = for_post(&board("all"), &no_thumb);
-        assert!(s.image.unwrap().ends_with("/public/og-default.png"));
+        assert!(s.image.unwrap().contains("/og/7.png?v="));
         assert!(s.published.is_some());
         assert!(!s.noindex);
     }
