@@ -13,9 +13,25 @@ AILeno 와 같은 저장소·같은 서버(`~/AILeno`)를 쓰며 서비스·포�
 
 ## 서버 최초 1회 준비
 
-1. `~/AILeno/apps/ainoto/.env` 를 `apps/ainoto/.env.example` 기반으로 작성합니다. 필수: `APP_ENV=production`, `APP_PORT=13041`, `DATABASE_URL`(AINoto 전용 DB), `JWT_SECRET`(32바이트 이상), `APP_BASE_URL=https://noto.aivance.kr`, `SMTP_HOST`, `SMTP_FROM`. 프록시 뒤이므로 `TRUST_PROXY=true`, `FORCE_HTTPS=true`, `FORCE_HTTPS_HOSTS=noto.aivance.kr` 도 설정합니다.
-2. Deploy 워크플로를 한 번 실행해 바이너리를 `bin/` 에 놓습니다(서비스 등록 전이라 재시작 단계에서 실패해도 정상).
-3. 서비스 등록 (배포 계정):
+1. 저장소를 `~/AILeno`에 클론하고, 사용할 MySQL DB(AINoto 전용)를 만듭니다.
+2. Actions 에서 Deploy 워크플로를 한 번 실행합니다. 서비스 등록 전이라 AINoto 재시작 단계에서 실패해도 정상이고, 바이너리는 `bin/ainoto` 에 놓입니다.
+3. 서버에서 설치 스크립트를 실행합니다(배포 계정).
+
+```bash
+bash ~/AILeno/deploy/setup-ainoto.sh
+```
+
+스크립트가 하는 일: `apps/ainoto/.env` 생성(운영 값·`JWT_SECRET` 자동 채움) → 필수 값 확인 → 서비스 등록·배포 → Apache vhost 반영.
+
+- 처음에는 `DATABASE_URL`, `SMTP_HOST`, `SMTP_FROM` 이 비어 있어 안내를 출력하고 멈춥니다(종료 코드 2). `apps/ainoto/.env` 에 채우고 **같은 명령을 다시 실행**하면 이어서 진행합니다. 여러 번 실행해도 안전합니다.
+- 비밀번호 없는 sudo 가 없으면 vhost 단계에서 실행할 명령 두 줄을 출력합니다. 관리자가 그대로 실행하면 됩니다. `loginctl enable-linger` 도 같은 방식입니다.
+- 도메인·포트를 바꾸려면 `NOTO_DOMAIN`, `NOTO_PORT` 환경변수로 넘깁니다(기본 `noto.aivance.kr`, `13041`).
+
+로그: `journalctl --user -u ainoto`. 확인: `curl -fsS https://noto.aivance.kr/readyz`
+
+## 수동 절차 (스크립트가 하는 일)
+
+`.env` 필수 값: `APP_ENV=production`, `APP_PORT=13041`, `DATABASE_URL`, `JWT_SECRET`(32바이트 이상), `APP_BASE_URL=https://noto.aivance.kr`, `SESSION_SECURE=true`, `TRUST_PROXY=true`, `FORCE_HTTPS=true`, `FORCE_HTTPS_HOSTS=noto.aivance.kr`, `SMTP_HOST`, `SMTP_FROM`.
 
 ```bash
 systemctl --user link ~/AILeno/deploy/ainoto.service
@@ -29,11 +45,7 @@ systemctl --user enable ainoto
 bash ~/AILeno/deploy/deploy-ainoto.sh
 ```
 
-로그: `journalctl --user -u ainoto`
-
-## 리버스 프록시 (Apache, root 권한 필요)
-
-vhost 원본은 `deploy/ainoto.apache.conf` 입니다. Apache 가 `/etc/apache2` 만 읽으므로 이 단계만 저장소 밖 경로를 씁니다. DNS(`noto.aivance.kr`)와 `*.aivance.kr` 인증서는 leno 와 공용이라 추가 발급이 필요 없습니다.
+vhost 원본은 `deploy/ainoto.apache.conf` 입니다. Apache 가 `/etc/apache2` 만 읽으므로 이 단계만 저장소 밖 경로를 씁니다(root 필요). `*.aivance.kr` 인증서와 DNS 는 leno 와 공용입니다.
 
 ```bash
 sudo ln -s ~/AILeno/deploy/ainoto.apache.conf /etc/apache2/sites-available/noto.aivance.kr.conf
@@ -42,5 +54,3 @@ sudo ln -s ~/AILeno/deploy/ainoto.apache.conf /etc/apache2/sites-available/noto.
 ```bash
 sudo a2ensite noto.aivance.kr && sudo apache2ctl configtest && sudo systemctl reload apache2
 ```
-
-확인: `curl -fsS https://noto.aivance.kr/readyz`
