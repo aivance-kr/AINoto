@@ -12,6 +12,7 @@ pub mod member_admin;
 pub mod plugin;
 pub mod policy;
 pub mod post_write;
+pub mod theme;
 pub mod upload;
 pub mod view_count;
 

@@ -1,0 +1,40 @@
+/* AINoto 샘플 테마: dark — 짙은 남색 헤더·인디고 포인트·다크 푸터. ainoto.css 위에 덮어쓴다(오버라이드 전용, 외부 요청 없음). */
+:root {
+  --bg: #f1f5f9; --surface: #fff; --text: #0f172a; --muted: #475569; --line: #cbd5e1;
+  --accent: #4f46e5; --accent-text: #fff; --danger: #b91c1c; --ok: #166534;
+  --brand-indigo: #6366f1; --nav-bg: #0f172a; --nav-text: #e2e8f0; --nav-link: #a5b4fc;
+  --radius: 10px; --max: 960px;
+}
+.skip-link { position: absolute; left: 8px; top: -64px; z-index: 100; padding: 10px 16px; border-radius: var(--radius);
+  background: #fff; color: #0f172a; font-weight: 700; text-decoration: none; border: 2px solid var(--brand-indigo); }
+.skip-link:focus { top: 8px; }
+a:focus-visible, button:focus-visible, .btn:focus-visible, .page-link:focus-visible,
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid var(--brand-indigo); outline-offset: 2px; }
+main:focus { outline: none; }
+
+.site-header { background: var(--nav-bg); border-bottom: 3px solid var(--brand-indigo); }
+.brand { color: #fff; }
+.brand:hover { color: var(--nav-link); }
+.site-nav a, .site-nav .link-btn { color: var(--nav-text); }
+.site-nav a:hover, .site-nav .link-btn:hover { color: var(--nav-link); }
+.site-nav .link-btn { background: none; border: 0; padding: 8px 2px; font: inherit; cursor: pointer; }
+.site-nav .link-btn:focus-visible, .site-header a:focus-visible { outline-color: var(--nav-link); }
+
+a { color: #4338ca; }
+.card, .post-card, .admin-card { border-radius: var(--radius); box-shadow: 0 1px 3px rgba(15, 23, 42, .08); }
+.btn { border-radius: var(--radius); }
+.btn:hover { background: #4338ca; border-color: #4338ca; }
+.btn-secondary { color: #4338ca; }
+.btn-secondary:hover { background: #eef2ff; }
+.btn-danger:hover { background: #991b1b; border-color: #991b1b; }
+.page-item.active .page-link { background: #4f46e5; border-color: #4f46e5; }
+th { background: #e2e8f0; color: #0f172a; }
+
+.site-footer { background: var(--nav-bg); color: #cbd5e1; border-top: 3px solid var(--brand-indigo); }
+
+@media (max-width: 480px) {
+  .site-header .container { padding-top: 6px; padding-bottom: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .site-nav a { transition: background-color .15s, color .15s; }
+}

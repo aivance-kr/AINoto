@@ -270,8 +270,30 @@ impl Client {
     }
 }
 
-/// 임시 스키마 + 앱 라우터를 만들어 `body` 를 실행한다.
+/// 앱 테스트 공용 락. 일반 테스트는 읽기(병렬), 프로세스 전역 상태(테마 오버레이)를 바꾸는 테스트는 쓰기(단독).
+static APP_LOCK: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
+/// 임시 스키마 + 앱 라우터를 만들어 `body` 를 실행한다. 읽기 락을 잡아 테마 테스트(쓰기 락)와 겹치지 않는다.
 pub(super) async fn with_app<F, Fut>(body: F)
+where
+    F: FnOnce(Client, MySqlPool) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let _lock = APP_LOCK.read().await;
+    run_app(body).await;
+}
+
+/// `with_app` 과 같지만 쓰기 락으로 다른 모든 앱 테스트와 겹치지 않게 단독 실행한다(전역 오버레이를 바꾸는 테스트용).
+pub(super) async fn with_app_exclusive<F, Fut>(body: F)
+where
+    F: FnOnce(Client, MySqlPool) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let _lock = APP_LOCK.write().await;
+    run_app(body).await;
+}
+
+async fn run_app<F, Fut>(body: F)
 where
     F: FnOnce(Client, MySqlPool) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,

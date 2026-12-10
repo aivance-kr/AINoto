@@ -1,0 +1,33 @@
+/* AINoto 샘플 테마: spring — 체리핑크 포인트·파스텔 핑크/그린 배경·와인 푸터. ainoto.css 위에 덮어쓴다. */
+:root {
+  --bg: #fffbf5; --surface: #fff; --text: #3d2c35; --muted: #7a5d68; --line: #f5dde6;
+  --accent: #be3a63; --accent-text: #fff; --danger: #b3261e; --ok: #1f6b3a;
+  --cherry: #e8698a; --pink-lt: #fce8ef; --green: #7cb98c; --green-lt: #e8f5ec; --wine: #3d2c35;
+  --radius: 12px; --max: 900px;
+}
+.skip-link { position: absolute; left: 8px; top: -64px; z-index: 100; padding: 10px 16px; border-radius: var(--radius);
+  background: var(--wine); color: #fff; font-weight: 700; text-decoration: none; }
+.skip-link:focus { top: 8px; }
+a:focus-visible, button:focus-visible, .btn:focus-visible, .page-link:focus-visible,
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+main:focus { outline: none; }
+
+a { color: var(--accent); }
+.site-header { background: linear-gradient(90deg, var(--pink-lt), var(--green-lt)); border-bottom: 3px solid var(--cherry); }
+.brand { color: var(--wine); }
+.site-nav a, .site-nav .link-btn { color: var(--wine); }
+.site-nav a:hover, .site-nav .link-btn:hover { color: var(--accent); text-decoration: underline; text-decoration-color: var(--cherry); text-underline-offset: 4px; }
+.site-nav .link-btn { background: none; border: 0; padding: 8px 2px; font: inherit; cursor: pointer; }
+
+.btn { border-radius: var(--radius); }
+.btn:hover { background: #a02f52; border-color: #a02f52; }
+.btn-secondary { color: var(--accent); }
+.btn-secondary:hover { background: var(--pink-lt); }
+.btn-danger:hover { background: #8f1d17; border-color: #8f1d17; }
+.card, .post-card, .admin-card { border-radius: var(--radius); border-color: var(--line); box-shadow: 0 2px 6px rgba(232, 105, 138, .08); }
+.page-item.active .page-link { background: var(--accent); border-color: var(--accent); }
+th { background: var(--pink-lt); color: var(--wine); }
+.alert-success { background: var(--green-lt); border-color: #bfe0c8; }
+.tag { color: #2f6b45; background: var(--green-lt); border-radius: 999px; padding: 1px 8px; }
+
+.site-footer { background: var(--wine); color: #f5dde6; border-top: 3px solid var(--cherry); }

@@ -23,6 +23,7 @@ sha2 = "0.10"
 base64 = "0.22"
 ammonia = "4.2.6"
 uuid = { version = "1", features = ["v4"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [features]
 # 업로드한 Wasm 플러그인 실행 (wasmtime 포함, Rust 1.97+). 끄면 내장 플러그인만 동작한다

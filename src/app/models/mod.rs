@@ -9,4 +9,5 @@ pub mod plugin;
 pub mod post;
 pub mod post_view;
 pub mod tag;
+pub mod theme;
 pub mod user;

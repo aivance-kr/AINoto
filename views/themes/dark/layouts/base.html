@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{{ app_name }}{% endblock %}</title>
+    <link rel="stylesheet" href="/public/css/ainoto.css">
+    <link rel="stylesheet" href="{{ theme_asset('css/style.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body hx-headers='{"X-CSRF-TOKEN": "{{ csrf_token() }}"}'>
+    <a class="skip-link" href="#main-content">본문 바로가기</a>
+    <header class="site-header">
+        <div class="container">
+            <a class="brand" href="/">{{ app_name }}</a>
+            <nav class="site-nav" aria-label="주 메뉴">
+                {% block nav %}<a href="/">홈</a>{% endblock %}
+                {% if user %}
+                <form class="inline-form" action="/logout" method="POST">{{ csrf_field() | safe }}<button type="submit" class="link-btn">로그아웃</button></form>
+                {% else %}
+                <a href="/login">로그인</a>
+                {% endif %}
+            </nav>
+        </div>
+    </header>
+
+    <main class="container" id="main-content" tabindex="-1">
+        {% if flash.success %}<div class="alert alert-success" role="status">{{ flash.success }}</div>{% endif %}
+        {% if flash.error %}<div class="alert alert-error" role="alert">{{ flash.error }}</div>{% endif %}
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+        <div class="container">{{ app_name }}</div>
+    </footer>
+    <script src="/public/js/confirm.js"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

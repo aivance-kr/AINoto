@@ -33,4 +33,6 @@ mod post_write_tests;
 mod schema_tests;
 pub mod services;
 #[cfg(test)]
+mod theme_tests;
+#[cfg(test)]
 mod upload_tests;

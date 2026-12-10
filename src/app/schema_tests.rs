@@ -94,6 +94,7 @@ async fn migrations_apply_and_roll_back() {
             "post_views",
             "posts",
             "tags",
+            "themes",
             "users",
         ];
         assert_eq!(tables(&pool).await, expected);
@@ -223,4 +224,31 @@ fn layouts_render_with_child_blocks() {
     );
     let admin = env.get_template("a.html").unwrap().render(&ctx).unwrap();
     assert!(admin.contains("운영본문") && admin.contains("noindex"));
+}
+
+#[tokio::test]
+async fn themes_seed_has_four_builtin_rows_with_default_active() {
+    with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        let slugs: Vec<(String, bool, bool)> =
+            sqlx::query_as("SELECT slug, builtin, active FROM themes ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        let names: Vec<&str> = slugs.iter().map(|r| r.0.as_str()).collect();
+        assert_eq!(names, ["default", "dark", "violet", "spring"]);
+        assert!(slugs.iter().all(|r| r.1), "시드는 모두 builtin");
+        let active: Vec<&str> = slugs.iter().filter(|r| r.2).map(|r| r.0.as_str()).collect();
+        assert_eq!(active, ["default"], "활성은 default 1행");
+        let dup = sqlx::query("INSERT INTO themes (slug, name) VALUES ('dark', 'x')")
+            .execute(&pool)
+            .await;
+        assert!(dup.is_err(), "slug UNIQUE");
+        let all = sqlx::query_as::<_, crate::app::models::theme::Theme>("SELECT * FROM themes")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(all.len(), 4, "Theme 모델 디코드");
+    })
+    .await;
 }

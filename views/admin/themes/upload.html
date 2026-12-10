@@ -1,0 +1,19 @@
+{% extends "layouts/admin.html" %}
+{% block title %}테마 업로드{% endblock %}
+{% block content %}
+<h1>테마 업로드</h1>
+<form class="form" action="/admin/themes" method="POST" enctype="multipart/form-data" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field"><label for="slug">슬러그 (영소문자·숫자·하이픈 2~40자)</label>
+        <input id="slug" type="text" name="slug" value="{{ old('slug', '') }}" required></div>
+    <div class="field"><label for="name">이름</label>
+        <input id="name" type="text" name="name" value="{{ old('name', '') }}" maxlength="80" required></div>
+    <div class="field"><label for="version">버전</label>
+        <input id="version" type="text" name="version" value="{{ old('version', '1.0.0') }}" maxlength="20" required></div>
+    <div class="field"><label for="file">테마 파일 (.zip, 5MB 이하)</label>
+        <input id="file" type="file" name="file" accept=".zip" required></div>
+    <p class="muted">views/layouts/base.html 과 public/css/style.css 가 필요합니다. 업로드한 테마는 비활성 상태로 등록됩니다.</p>
+    <button type="submit" class="btn">업로드</button>
+    <a class="btn btn-secondary" href="/admin/themes">취소</a>
+</form>
+{% endblock %}
