@@ -23,7 +23,7 @@ bash ~/AILeno/deploy/setup-ainoto.sh
 
 스크립트가 하는 일: `apps/ainoto/.env` 생성(운영 값·`JWT_SECRET` 자동 채움) → 필수 값 확인(`AUTO_MIGRATE=true` 보정) → 서비스 등록·배포(마이그레이션 적용) → 첫 운영자 시드(`ADMIN_SEED_EMAIL`/`ADMIN_SEED_PASSWORD`, 성공하면 비밀번호 삭제) → Apache vhost 반영.
 
-- 처음에는 `DATABASE_URL`, `SMTP_HOST`, `SMTP_FROM`, `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD` 가 비어 있어 안내를 출력하고 멈춥니다(종료 코드 2). `apps/ainoto/.env` 에 채우고 **같은 명령을 다시 실행**하면 이어서 진행합니다. 여러 번 실행해도 안전합니다.
+- 처음에는 `DATABASE_URL`, 메일 설정(`BREVO_API_KEY` 또는 `SMTP_HOST`, 발신 `MAIL_FROM`/`SMTP_FROM`), `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD` 가 비어 있어 안내를 출력하고 멈춥니다(종료 코드 2). `apps/ainoto/.env` 에 채우고 **같은 명령을 다시 실행**하면 이어서 진행합니다. 여러 번 실행해도 안전합니다.
 - 비밀번호 없는 sudo 가 없으면 vhost 단계에서 실행할 명령 두 줄을 출력합니다. 관리자가 그대로 실행하면 됩니다. `loginctl enable-linger` 도 같은 방식입니다.
 - 도메인·포트를 바꾸려면 `NOTO_DOMAIN`, `NOTO_PORT` 환경변수로 넘깁니다(기본 `noto.aivance.kr`, `13041`).
 
@@ -31,7 +31,7 @@ bash ~/AILeno/deploy/setup-ainoto.sh
 
 ## 수동 절차 (스크립트가 하는 일)
 
-`.env` 필수 값: `APP_ENV=production`, `APP_PORT=13041`, `DATABASE_URL`, `JWT_SECRET`(32바이트 이상), `APP_BASE_URL=https://noto.aivance.kr`, `SESSION_SECURE=true`, `TRUST_PROXY=true`, `FORCE_HTTPS=true`, `FORCE_HTTPS_HOSTS=noto.aivance.kr`, `SMTP_HOST`, `SMTP_FROM`.
+`.env` 필수 값: `APP_ENV=production`, `APP_PORT=13041`, `DATABASE_URL`, `JWT_SECRET`(32바이트 이상), `APP_BASE_URL=https://noto.aivance.kr`, `SESSION_SECURE=true`, `TRUST_PROXY=true`, `FORCE_HTTPS=true`, `FORCE_HTTPS_HOSTS=noto.aivance.kr`, `BREVO_API_KEY`(또는 `SMTP_HOST`), `MAIL_FROM`(또는 `SMTP_FROM`).
 
 ```bash
 systemctl --user link ~/AILeno/deploy/ainoto.service

@@ -1,7 +1,8 @@
-//! 메일러. 운영은 SMTP(`lettre`), 개발은 로그로만 출력하는 `LogMailer`.
+//! 메일러. 운영은 SMTP(`lettre`) 또는 Brevo API 키 방식, 개발은 로그로만 출력하는 `LogMailer`.
 //!
+//! 드라이버 선택: `MAIL_DRIVER=smtp|brevo`. 비어 있으면 `BREVO_API_KEY` → `SMTP_HOST` 순으로 자동 선택한다.
 //! 메일은 직접 보내지 않고 `SendMailJob` 으로 영속 큐에 넣어 재시도 가능하게 보낸다.
-//! `APP_ENV=production` 에서 SMTP 가 설정되지 않으면 부팅을 거부한다(`init`).
+//! `APP_ENV=production` 에서 메일 설정이 없으면 부팅을 거부한다(`init`).
 
 use crate::framework::config::{env, env_num, AppConfig};
 use lettre::{
@@ -66,14 +67,90 @@ impl SmtpSettings {
     }
 }
 
-/// 운영에서 SMTP 미설정이면 거부하기 위한 순수 검증 (테스트 가능).
-pub fn validate(is_production: bool, smtp: Option<&SmtpSettings>) -> Result<(), String> {
+const BREVO_DEFAULT_URL: &str = "https://api.brevo.com/v3/smtp/email";
+
+/// Brevo(구 Sendinblue) 트랜잭션 메일 API 설정. 키는 로그·오류 메시지에 남기지 않는다.
+#[derive(Clone)]
+pub struct BrevoSettings {
+    pub api_key: String,
+    pub from: String,
+    pub url: String,
+}
+
+impl std::fmt::Debug for BrevoSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BrevoSettings")
+            .field("api_key", &"***")
+            .field("from", &self.from)
+            .field("url", &self.url)
+            .finish()
+    }
+}
+
+/// 발송 방식 설정 (SMTP 또는 API 키).
+#[derive(Debug, Clone)]
+pub enum MailSettings {
+    Smtp(SmtpSettings),
+    Brevo(BrevoSettings),
+}
+
+impl MailSettings {
+    pub fn from_env() -> Option<Self> {
+        Self::select(
+            &env("MAIL_DRIVER", ""),
+            SmtpSettings::from_env(),
+            BrevoSettings::from_env(),
+        )
+    }
+
+    /// 순수 선택 로직 (테스트 가능). 명시한 드라이버의 설정이 없으면 None.
+    fn select(
+        driver: &str,
+        smtp: Option<SmtpSettings>,
+        brevo: Option<BrevoSettings>,
+    ) -> Option<Self> {
+        match driver.trim().to_ascii_lowercase().as_str() {
+            "smtp" => smtp.map(Self::Smtp),
+            "brevo" => brevo.map(Self::Brevo),
+            _ => brevo.map(Self::Brevo).or_else(|| smtp.map(Self::Smtp)),
+        }
+    }
+}
+
+impl BrevoSettings {
+    /// `BREVO_API_KEY` 가 비어 있으면 미설정(None). 발신 주소는 `MAIL_FROM`, 없으면 `SMTP_FROM`.
+    pub fn from_env() -> Option<Self> {
+        let api_key = env("BREVO_API_KEY", "");
+        if api_key.trim().is_empty() {
+            return None;
+        }
+        let mut from = env("MAIL_FROM", "");
+        if from.trim().is_empty() {
+            from = env("SMTP_FROM", "");
+        }
+        Some(Self {
+            api_key: api_key.trim().to_string(),
+            from,
+            url: env("BREVO_API_URL", BREVO_DEFAULT_URL),
+        })
+    }
+}
+
+/// 운영에서 메일 미설정이면 거부하기 위한 순수 검증 (테스트 가능).
+pub fn validate(is_production: bool, mail: Option<&MailSettings>) -> Result<(), String> {
     if !is_production {
         return Ok(());
     }
-    match smtp {
-        None => Err("APP_ENV=production 에서는 SMTP_HOST 설정이 필요합니다".into()),
-        Some(s) if s.from.trim().is_empty() => Err("SMTP_FROM(발신 주소)이 필요합니다".into()),
+    match mail {
+        None => {
+            Err("APP_ENV=production 에서는 BREVO_API_KEY 또는 SMTP_HOST 설정이 필요합니다".into())
+        }
+        Some(MailSettings::Smtp(s)) if s.from.trim().is_empty() => {
+            Err("SMTP_FROM(발신 주소)이 필요합니다".into())
+        }
+        Some(MailSettings::Brevo(b)) if b.from.trim().is_empty() => {
+            Err("MAIL_FROM(발신 주소)이 필요합니다".into())
+        }
         Some(_) => Ok(()),
     }
 }
@@ -160,16 +237,89 @@ impl SmtpMailer {
     }
 }
 
+/// Brevo API 키 방식 발송기 (HTTPS POST, `api-key` 헤더).
+pub struct BrevoMailer {
+    client: reqwest::Client,
+    api_key: String,
+    sender: Mailbox,
+    url: String,
+}
+
+impl BrevoMailer {
+    pub fn new(s: &BrevoSettings) -> Result<Self, String> {
+        let sender = s
+            .from
+            .parse::<Mailbox>()
+            .map_err(|e| format!("MAIL_FROM 형식 오류: {e}"))?;
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .map_err(|e| format!("HTTP 클라이언트 생성 실패: {e}"))?;
+        Ok(Self {
+            client,
+            api_key: s.api_key.clone(),
+            sender,
+            url: s.url.clone(),
+        })
+    }
+
+    /// Brevo 요청 본문. 평문 본문은 `textContent` 로 보낸다.
+    fn payload(&self, mail: &Mail) -> Result<serde_json::Value, String> {
+        let to = mail
+            .to
+            .parse::<Mailbox>()
+            .map_err(|e| format!("수신 주소 오류: {e}"))?;
+        let mut sender = serde_json::json!({ "email": self.sender.email.to_string() });
+        if let Some(name) = &self.sender.name {
+            sender["name"] = serde_json::Value::String(name.clone());
+        }
+        Ok(serde_json::json!({
+            "sender": sender,
+            "to": [{ "email": to.email.to_string() }],
+            "subject": mail.subject,
+            "textContent": mail.body,
+        }))
+    }
+
+    async fn send(&self, mail: &Mail) -> Result<(), String> {
+        let payload = self.payload(mail)?;
+        let resp = self
+            .client
+            .post(&self.url)
+            .header("api-key", &self.api_key)
+            .header("accept", "application/json")
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| format!("Brevo 요청 실패: {}", e.without_url()))?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        // 응답 본문에는 원인(code/message)만 있고 키는 없다. 길이만 제한한다.
+        let body: String = resp
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(300)
+            .collect();
+        Err(format!("Brevo 발송 실패({status}): {body}"))
+    }
+}
+
 pub enum Mailer {
     Smtp(SmtpMailer),
+    Brevo(BrevoMailer),
     Log(LogMailer),
 }
 
 impl Mailer {
-    /// SMTP 설정이 있으면 SMTP, 없으면 LogMailer (운영 미설정은 `validate` 가 먼저 거부).
-    pub fn build(is_dev: bool, smtp: Option<&SmtpSettings>) -> Result<Self, String> {
-        match smtp {
-            Some(s) => Ok(Self::Smtp(SmtpMailer::new(s)?)),
+    /// 설정이 있으면 해당 드라이버, 없으면 LogMailer (운영 미설정은 `validate` 가 먼저 거부).
+    pub fn build(is_dev: bool, mail: Option<&MailSettings>) -> Result<Self, String> {
+        match mail {
+            Some(MailSettings::Smtp(s)) => Ok(Self::Smtp(SmtpMailer::new(s)?)),
+            Some(MailSettings::Brevo(b)) => Ok(Self::Brevo(BrevoMailer::new(b)?)),
             None => Ok(Self::Log(LogMailer::new(is_dev))),
         }
     }
@@ -177,6 +327,7 @@ impl Mailer {
     pub async fn send(&self, mail: &Mail) -> Result<(), String> {
         match self {
             Self::Smtp(m) => m.send(mail).await,
+            Self::Brevo(m) => m.send(mail).await,
             Self::Log(m) => {
                 m.send(mail);
                 Ok(())
@@ -187,12 +338,12 @@ impl Mailer {
 
 static MAILER: OnceLock<Mailer> = OnceLock::new();
 
-/// 부팅 시 한 번 호출. 운영에서 SMTP 미설정/오류면 `Err` (호출 측이 종료한다).
+/// 부팅 시 한 번 호출. 운영에서 메일 미설정/오류면 `Err` (호출 측이 종료한다).
 pub fn init(config: &AppConfig) -> Result<(), String> {
     let is_production = config.app_env.eq_ignore_ascii_case("production");
-    let smtp = SmtpSettings::from_env();
-    validate(is_production, smtp.as_ref())?;
-    let mailer = Mailer::build(config.is_dev(), smtp.as_ref())?;
+    let mail = MailSettings::from_env();
+    validate(is_production, mail.as_ref())?;
+    let mailer = Mailer::build(config.is_dev(), mail.as_ref())?;
     let _ = MAILER.set(mailer);
     Ok(())
 }
@@ -217,11 +368,59 @@ mod tests {
         }
     }
 
+    fn brevo(from: &str) -> BrevoSettings {
+        BrevoSettings {
+            api_key: "xkeysib-test".into(),
+            from: from.into(),
+            url: BREVO_DEFAULT_URL.into(),
+        }
+    }
+
     #[test]
-    fn production_without_smtp_is_rejected() {
+    fn production_without_mail_is_rejected() {
+        let smtp_ok = MailSettings::Smtp(smtp("AINoto <no-reply@example.com>"));
         assert!(validate(true, None).is_err());
-        assert!(validate(true, Some(&smtp(""))).is_err());
-        assert!(validate(true, Some(&smtp("AINoto <no-reply@example.com>"))).is_ok());
+        assert!(validate(true, Some(&MailSettings::Smtp(smtp("")))).is_err());
+        assert!(validate(true, Some(&smtp_ok)).is_ok());
+        assert!(validate(true, Some(&MailSettings::Brevo(brevo("")))).is_err());
+        let brevo_ok = MailSettings::Brevo(brevo("AINoto <no-reply@example.com>"));
+        assert!(validate(true, Some(&brevo_ok)).is_ok());
+    }
+
+    #[test]
+    fn driver_selection() {
+        let pick = |d: &str, s: bool, b: bool| {
+            MailSettings::select(d, s.then(|| smtp("a@x.com")), b.then(|| brevo("a@x.com")))
+        };
+        assert!(matches!(pick("", true, true), Some(MailSettings::Brevo(_))));
+        assert!(matches!(pick("", true, false), Some(MailSettings::Smtp(_))));
+        assert!(matches!(
+            pick("smtp", true, true),
+            Some(MailSettings::Smtp(_))
+        ));
+        assert!(matches!(
+            pick(" Brevo ", true, true),
+            Some(MailSettings::Brevo(_))
+        ));
+        assert!(pick("brevo", true, false).is_none());
+        assert!(pick("", false, false).is_none());
+    }
+
+    #[test]
+    fn brevo_payload_and_debug_hides_key() {
+        let m = BrevoMailer::new(&brevo("AINoto <no-reply@example.com>")).unwrap();
+        let mail = Mail {
+            to: "a@example.com".into(),
+            subject: "s".into(),
+            body: "b".into(),
+        };
+        let p = m.payload(&mail).unwrap();
+        assert_eq!(p["sender"]["email"], "no-reply@example.com");
+        assert_eq!(p["sender"]["name"], "AINoto");
+        assert_eq!(p["to"][0]["email"], "a@example.com");
+        assert_eq!(p["textContent"], "b");
+        assert!(BrevoMailer::new(&brevo("not an address")).is_err());
+        assert!(!format!("{:?}", brevo("a@x.com")).contains("xkeysib"));
     }
 
     #[test]

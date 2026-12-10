@@ -13,7 +13,7 @@
 | 세션 | `SESSION_DRIVER=mysql`(기본) | 사용자 `user_id`, 운영자 `admin_id` 키 분리 |
 | 에디터 | TinyMCE (self-hosted, `public/vendor/tinymce/`) | 정적 파일을 저장소에 포함(CDN 미사용), 라이선스 고지 포함 |
 | HTML 정화 | `ammonia` 크레이트 (신규 의존성, `apps/ainoto/Cargo.toml`) | 직접 구현 금지 |
-| 메일 | `lettre` SMTP (신규 의존성, 앱 레벨) + `SendMailJob`(영속 큐) | 코어에 메일 기능 추가하지 않음 |
+| 메일 | `lettre` SMTP 또는 Brevo API 키(`reqwest`, 앱 레벨 의존성) + `SendMailJob`(영속 큐) | 코어에 메일 기능 추가하지 않음 |
 | 해시 | argon2(프레임워크), 토큰/IP 는 SHA-256 | `sha2` 의존성 추가 |
 | DB | MySQL, `apps/ainoto/migrations/` | UTC 저장 |
 
@@ -185,7 +185,7 @@ app.global_filter(RateLimitFilter::from_config(...)).global_filter(CsrfFilter::b
 
 ## 8. 설정 (`apps/ainoto/.env.example` 추가 키)
 
-`SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASSWORD` `SMTP_FROM` `SMTP_TLS`(starttls|tls|none) `APP_BASE_URL`(메일 링크 생성용) `VIEW_HASH_SALT` `ADMIN_SEED_EMAIL` `ADMIN_SEED_PASSWORD` `UPLOAD_IMAGE_MAX_MB`(5) `UPLOAD_FILE_MAX_MB`(10).
+`MAIL_DRIVER`(smtp|brevo, 비면 자동) `BREVO_API_KEY` `MAIL_FROM` `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASSWORD` `SMTP_FROM` `SMTP_TLS`(starttls|tls|none) `APP_BASE_URL`(메일 링크 생성용) `VIEW_HASH_SALT` `ADMIN_SEED_EMAIL` `ADMIN_SEED_PASSWORD` `UPLOAD_IMAGE_MAX_MB`(5) `UPLOAD_FILE_MAX_MB`(10).
 - 개발 환경에서 SMTP 미설정이면 **메일을 로그(tracing)에 링크만 남기는 `LogMailer`** 로 대체(운영 `APP_ENV=production` 에서 SMTP 미설정이면 기동 거부). 링크의 토큰은 개발 환경에서만 로그에 남긴다.
 - 운영: `SESSION_SECURE=true`, `TRUST_PROXY` 는 프록시 뒤에서만, 레이트 리밋/로그인 잠금은 `CACHE_DRIVER=redis`.
 
