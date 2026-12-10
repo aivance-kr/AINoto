@@ -7,7 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     html_sanitizer,
     policy::{self, Viewer},
-    view_count,
+    spam, view_count,
 };
 use crate::framework::core::{AppResult, Ctx};
 use crate::framework::db::Model;
@@ -226,7 +226,7 @@ pub async fn show(ctx: Ctx) -> AppResult {
     let comment_rows: Vec<CommentRow> = sqlx::query_as(
         "SELECT c.id, c.user_id, c.content, c.created_at, u.nickname \
          FROM comments c LEFT JOIN users u ON u.id = c.user_id \
-         WHERE c.post_id = ? AND c.deleted_at IS NULL ORDER BY c.id",
+         WHERE c.post_id = ? AND c.status = 'approved' AND c.deleted_at IS NULL ORDER BY c.id",
     )
     .bind(post.id)
     .fetch_all(&ctx.db)
@@ -242,6 +242,12 @@ pub async fn show(ctx: Ctx) -> AppResult {
         })
         .collect();
     let list_query = lq.to_query();
+    let can_comment = policy::can_comment(&board, viewer);
+    let captcha_question = if can_comment && spam::needs_captcha(&ctx, viewer).await? {
+        Some(spam::issue_captcha(&ctx).await?)
+    } else {
+        None
+    };
     ctx.view(
         "board/show.html",
         minijinja::context! {
@@ -259,7 +265,8 @@ pub async fn show(ctx: Ctx) -> AppResult {
             tags,
             attachments,
             comments,
-            can_comment => policy::can_comment(&board, viewer),
+            can_comment,
+            captcha_question,
             board,
             list_url => format!("{base}{list_query}"),
             list_query,

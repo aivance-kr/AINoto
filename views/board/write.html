@@ -31,6 +31,7 @@
         <input id="attachments" type="file" name="attachments" multiple>
         <small class="muted">최대 5개, 파일당 10MB. 허용: pdf, txt, csv, zip, 7z, 오피스 문서, hwp, 이미지{% if attachment_count %} · 현재 {{ attachment_count }}개 첨부됨{% endif %}</small>
     </div>
+    {% include "_antispam.html" %}
     <button type="submit" class="btn">{% if is_edit %}수정{% else %}등록{% endif %}</button>
     <a class="btn btn-secondary" href="{{ cancel_url }}">취소</a>
 </form>

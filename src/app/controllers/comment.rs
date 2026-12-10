@@ -1,11 +1,13 @@
 //! 댓글 작성·삭제 (이슈 #78, TRD §6.6). 작성 `can_comment`, 삭제 작성자·운영자(`can_delete_comment`).
 
+use super::auth::within_limit;
 use super::board::{load_board, NOT_FOUND_POST};
 use crate::app::models::{board::Board, comment::Comment, post::Post};
 use crate::app::services::{
     board_url::ListQuery,
     comment as svc,
     policy::{self, Viewer},
+    spam,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -43,12 +45,41 @@ pub async fn store(ctx: Ctx) -> AppResult {
     let (Viewer::Member(uid) | Viewer::Admin(uid)) = viewer else {
         return Err(policy::denied(viewer, &back));
     };
+    // 허니팟: 봇에게 알려 주지 않도록 성공한 것처럼 돌려보낸다
+    if spam::honeypot_tripped(&ctx) {
+        ctx.session
+            .set_flashdata("success", "댓글을 등록했습니다.")
+            .await?;
+        return ctx.redirect(&back);
+    }
+    if !within_limit(
+        &ctx,
+        &format!("comment:{}", ctx.ip),
+        svc::COMMENT_IP_MAX,
+        svc::COMMENT_IP_WINDOW_SECS,
+    )
+    .await
+    {
+        ctx.session
+            .set_flashdata("error", "댓글을 너무 자주 작성했습니다.")
+            .await?;
+        return ctx.redirect_back();
+    }
+    if spam::needs_captcha(&ctx, viewer).await? && !spam::verify_captcha(&ctx).await? {
+        ctx.session
+            .set_flashdata("error", "자동가입 방지 답이 올바르지 않습니다.")
+            .await?;
+        return ctx.redirect_back();
+    }
     match svc::validate(ctx.post("content").map(String::as_str).unwrap_or("")) {
         Ok(content) => {
-            svc::add_comment(&ctx.db, post.id, uid, &content).await?;
-            ctx.session
-                .set_flashdata("success", "댓글을 등록했습니다.")
-                .await?;
+            let (status, msg) = if spam::is_suspicious(&content) {
+                ("pending", "댓글은 운영자 승인 후 표시됩니다.")
+            } else {
+                ("approved", "댓글을 등록했습니다.")
+            };
+            svc::add_comment(&ctx.db, post.id, uid, &content, status).await?;
+            ctx.session.set_flashdata("success", msg).await?;
         }
         Err(msg) => ctx.session.set_flashdata("error", msg).await?,
     }

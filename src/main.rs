@@ -59,13 +59,17 @@ fn routes(app: App, _config: &AppConfig) -> App {
         // 운영자 로그인·대시보드 (이슈 #79). `/admin/login` 은 AdminFilter 가 통과시킨다
         .group("/admin", &[admin], |g| {
             use app::controllers::{
-                admin as a, admin_auth as aa, admin_board as ab, admin_member as am,
-                admin_plugin as ap, admin_theme as at, admin_trash as atr,
+                admin as a, admin_auth as aa, admin_board as ab, admin_comment as ac,
+                admin_member as am, admin_plugin as ap, admin_theme as at, admin_trash as atr,
             };
             g.get("/", a::index)
                 .get("/login", aa::login_form)
                 .post("/login", aa::login)
                 .post("/logout", aa::logout)
+                // 댓글 승인 (이슈 #122)
+                .get("/comments", ac::index)
+                .post("/comments/:id/approve", ac::approve)
+                .post("/comments/:id/reject", ac::reject)
                 // 게시판 관리 (이슈 #80). 정적 경로(/boards/new)가 `:id` 보다 우선한다
                 .get("/boards", ab::index)
                 .get("/boards/new", ab::create_form)

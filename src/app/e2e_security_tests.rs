@@ -2,7 +2,7 @@
 //! 기존 *_tests 가 다루지 않은 구간(HTTP 가입 전 과정, 인젝션 페이로드, CSRF 변형,
 //! 저장형 XSS, 권한 상승, 경로 변조)만 모았다.
 
-use crate::app::login_tests::{add_user, with_app, Client};
+use crate::app::login_tests::{add_user, solve_captcha, with_app, Client};
 use crate::app::services::email_verification as ev;
 use crate::framework::db::DbPool;
 
@@ -48,6 +48,7 @@ async fn signup_verify_login_write_edit_delete_scenario() {
     with_app(|mut c, pool| async move {
         add_board(&pool, "free").await;
         // 1) HTTP 로 가입 → pending
+        let answer = solve_captcha(&c.get("/register").await.body);
         let r = c
             .post(
                 "/register",
@@ -56,6 +57,7 @@ async fn signup_verify_login_write_edit_delete_scenario() {
                     ("password", PW),
                     ("password_confirm", PW),
                     ("nickname", "새회원"),
+                    ("captcha_answer", &answer),
                 ],
             )
             .await;
@@ -66,6 +68,12 @@ async fn signup_verify_login_write_edit_delete_scenario() {
                 .await
                 .unwrap();
         assert_eq!(status, "pending");
+        // 이 시나리오는 글쓰기가 대상이라 신규회원 캡차는 건너뛴다(comment_spam_tests 가 다룬다)
+        sqlx::query("UPDATE users SET created_at = created_at - INTERVAL 8 DAY WHERE id = ?")
+            .bind(uid)
+            .execute(&pool)
+            .await
+            .unwrap();
         // 2) 인증 전에는 로그인 불가
         let r = c
             .post("/login", &[("email", "new@test.dev"), ("password", PW)])
@@ -111,6 +119,7 @@ async fn signup_verify_login_write_edit_delete_scenario() {
 #[tokio::test]
 async fn register_ignores_role_and_status_injection() {
     with_app(|mut c, pool| async move {
+        let answer = solve_captcha(&c.get("/register").await.body);
         c.post(
             "/register",
             &[
@@ -118,6 +127,7 @@ async fn register_ignores_role_and_status_injection() {
                 ("password", PW),
                 ("password_confirm", PW),
                 ("nickname", "악당"),
+                ("captcha_answer", &answer),
                 ("role", "admin"),
                 ("status", "active"),
             ],

@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod admin_auth;
 pub mod admin_board;
+pub mod admin_comment;
 pub mod admin_member;
 pub mod admin_plugin;
 pub mod admin_theme;

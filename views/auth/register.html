@@ -24,6 +24,7 @@
         <input id="password_confirm" type="password" name="password_confirm" autocomplete="new-password" required>
         {% if errors.password_confirm %}<small class="error">{{ errors.password_confirm }}</small>{% endif %}
     </div>
+    {% include "_antispam.html" %}
     <button type="submit" class="btn">가입하기</button>
 </form>
 <p><a href="/verify-email/resend">인증 메일을 받지 못하셨나요?</a></p>

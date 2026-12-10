@@ -9,6 +9,8 @@ mod auth_tests;
 #[cfg(test)]
 mod board_tests;
 #[cfg(test)]
+mod comment_spam_tests;
+#[cfg(test)]
 mod comment_tests;
 pub mod controllers;
 pub mod database;

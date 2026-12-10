@@ -1,6 +1,6 @@
 //! 회원정보 수정·탈퇴 통합 테스트 (이슈 #73). DB 필요: schema_tests.rs 와 같은 환경변수.
 
-use crate::app::login_tests::{add_user, with_app, Client};
+use crate::app::login_tests::{add_user, solve_captcha, with_app, Client};
 use crate::app::schema_tests::{with_schema, MIGRATOR};
 use crate::app::services::account;
 use crate::framework::db::DbPool;
@@ -189,6 +189,7 @@ async fn same_email_can_register_again_after_withdraw() {
         add_user(&pool, "a@test.dev", "active").await;
         login(&mut c, "a@test.dev").await;
         c.post("/me/withdraw", &[("password", PW)]).await;
+        let answer = solve_captcha(&c.get("/register").await.body);
         let r = c
             .post(
                 "/register",
@@ -197,6 +198,7 @@ async fn same_email_can_register_again_after_withdraw() {
                     ("password", "password123"),
                     ("password_confirm", "password123"),
                     ("nickname", "재가입"),
+                    ("captcha_answer", &answer),
                 ],
             )
             .await;

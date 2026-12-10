@@ -7,7 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     policy::{self, Viewer},
     post_write::{self, PostInput},
-    upload,
+    spam, upload,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -42,7 +42,13 @@ async fn render_form(
     v: FormValues,
     error: Option<String>,
 ) -> AppResult {
-    let is_admin = matches!(policy::viewer(ctx).await, Viewer::Admin(_));
+    let viewer = policy::viewer(ctx).await;
+    let is_admin = matches!(viewer, Viewer::Admin(_));
+    let captcha_question = if spam::needs_captcha(ctx, viewer).await? {
+        Some(spam::issue_captcha(ctx).await?)
+    } else {
+        None
+    };
     let attachment_count = match post_id {
         Some(id) => upload::attachment_count(&ctx.db, id).await?,
         None => 0,
@@ -60,6 +66,7 @@ async fn render_form(
             is_notice => v.is_notice,
             is_secret => v.is_secret,
             is_admin,
+            captcha_question,
             attachment_count,
             form_error => error,
             cancel_url => format!("/b/{}{}", board.slug, lq.to_query()),
@@ -137,6 +144,8 @@ async fn save_attachments(ctx: &Ctx, post_id: i64, user_id: i64) {
     }
 }
 
+const CAPTCHA_ERROR: &str = "자동가입 방지 답이 올바르지 않습니다.";
+
 pub async fn write_form(ctx: Ctx) -> AppResult {
     let board = load_board(&ctx).await?;
     let viewer = policy::viewer(&ctx).await;
@@ -169,6 +178,25 @@ pub async fn store(ctx: Ctx) -> AppResult {
     let (Viewer::Member(uid) | Viewer::Admin(uid)) = viewer else {
         return Err(policy::denied(viewer, &action));
     };
+    // 허니팟: 봇에게 알려 주지 않도록 성공한 것처럼 돌려보낸다
+    if spam::honeypot_tripped(&ctx) {
+        ctx.session
+            .set_flashdata("success", "글을 등록했습니다.")
+            .await?;
+        return ctx.redirect(&format!("/b/{}{}", board.slug, lq.with_page(1).to_query()));
+    }
+    if spam::needs_captcha(&ctx, viewer).await? && !spam::verify_captcha(&ctx).await? {
+        return render_form(
+            &ctx,
+            &board,
+            &lq,
+            &action,
+            None,
+            form_values(&ctx),
+            Some(CAPTCHA_ERROR.into()),
+        )
+        .await;
+    }
     let input = match build_input(&ctx, matches!(viewer, Viewer::Admin(_))) {
         Ok(i) => i,
         Err((msg, v)) => return render_form(&ctx, &board, &lq, &action, None, v, Some(msg)).await,
@@ -240,6 +268,24 @@ pub async fn update(ctx: Ctx) -> AppResult {
     let action = format!("/b/{}/{}/edit{}", board.slug, post.id, lq.to_query());
     if !policy::can_edit(&post, viewer) {
         return Err(policy::denied(viewer, &action));
+    }
+    if spam::honeypot_tripped(&ctx) {
+        ctx.session
+            .set_flashdata("success", "글을 수정했습니다.")
+            .await?;
+        return ctx.redirect(&format!("/b/{}/{}{}", board.slug, post.id, lq.to_query()));
+    }
+    if spam::needs_captcha(&ctx, viewer).await? && !spam::verify_captcha(&ctx).await? {
+        return render_form(
+            &ctx,
+            &board,
+            &lq,
+            &action,
+            Some(post.id),
+            form_values(&ctx),
+            Some(CAPTCHA_ERROR.into()),
+        )
+        .await;
     }
     let input = match build_input(&ctx, matches!(viewer, Viewer::Admin(_))) {
         Ok(i) => i,

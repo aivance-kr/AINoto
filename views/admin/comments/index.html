@@ -1,0 +1,56 @@
+{% extends "layouts/admin.html" %}
+{% block title %}댓글 관리{% endblock %}
+{% block content %}
+<h1>댓글 관리</h1>
+<p>
+    {% if status == "pending" %}<strong aria-current="page">승인 대기</strong>{% else %}<a href="{{ base }}">승인 대기</a>{% endif %}
+    ·
+    {% if status == "approved" %}<strong aria-current="page">승인됨</strong>{% else %}<a href="{{ base }}?status=approved">승인됨</a>{% endif %}
+</p>
+<form class="board-search" action="{{ base }}" method="GET" role="search">
+    {% if status == "approved" %}<input type="hidden" name="status" value="approved">{% endif %}
+    <label class="sr-only" for="field">검색 대상</label>
+    <select id="field" name="field">
+        <option value="all"{% if field == "all" %} selected{% endif %}>내용+닉네임</option>
+        <option value="content"{% if field == "content" %} selected{% endif %}>내용</option>
+        <option value="nickname"{% if field == "nickname" %} selected{% endif %}>닉네임</option>
+    </select>
+    <label class="sr-only" for="q">검색어</label>
+    <input id="q" type="search" name="q" value="{{ q }}" maxlength="50" placeholder="검색어">
+    <button type="submit" class="btn">검색</button>
+    {% if has_search %}<a class="btn btn-secondary" href="{{ base }}{% if status == "approved" %}?status=approved{% endif %}">초기화</a>{% endif %}
+</form>
+<p>총 {{ total }}건</p>
+{% if comments %}
+<table class="admin-table">
+    <thead><tr><th>게시판</th><th>글 제목</th><th>작성자</th><th>내용</th><th class="col-meta">작성일</th>{% if status == "pending" %}<th>관리</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for c in comments %}
+        <tr>
+            <td>{{ c.board_name }}</td>
+            <td><a href="{{ c.post_url }}">{{ c.title }}</a></td>
+            <td>{{ c.nickname }}</td>
+            <td class="comment-body">{{ c.content }}</td>
+            <td class="col-meta">{{ c.created_at }}</td>
+            {% if status == "pending" %}
+            <td>
+                <form class="inline-form" action="{{ base }}/{{ c.id }}/approve{{ list_query }}" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-secondary">승인</button>
+                </form>
+                <form class="inline-form" action="{{ base }}/{{ c.id }}/reject{{ list_query }}" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-danger" data-confirm="거부하면 댓글이 삭제되어 되돌릴 수 없습니다. 거부할까요?">거부</button>
+                </form>
+            </td>
+            {% endif %}
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% include "board/_pager.html" %}
+{% else %}
+<p>{% if has_search %}검색 결과가 없습니다.{% elif status == "pending" %}승인 대기 중인 댓글이 없습니다.{% else %}댓글이 없습니다.{% endif %}</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}

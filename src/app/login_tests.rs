@@ -156,7 +156,8 @@ impl Client {
     }
 
     pub(super) async fn csrf(&mut self) -> String {
-        let html = self.get("/register").await.body;
+        // `/register` 는 캡차 정답을 새로 써서 쓰지 않는다
+        let html = self.get("/password/forgot").await.body;
         let marker = "name=\"_csrf_token\" value=\"";
         let s = html.find(marker).expect("CSRF 토큰 없음") + marker.len();
         html[s..s + html[s..].find('"').unwrap()].to_string()
@@ -313,9 +314,29 @@ where
     .await;
 }
 
+/// 화면의 "a + b = ?" 를 풀어 답을 돌려준다.
+pub(super) fn solve_captcha(html: &str) -> String {
+    let question = html
+        .split("자동가입 방지: ")
+        .nth(1)
+        .and_then(|s| s.split(" = ?").next())
+        .expect("캡차 없음");
+    question
+        .split(" + ")
+        .map(|n| n.trim().parse::<u32>().unwrap())
+        .sum::<u32>()
+        .to_string()
+}
+
 pub(super) async fn add_user(pool: &DbPool, email: &str, status: &str) -> i64 {
     let h = ev::hash_password("password123").unwrap();
     let id = ev::register_user(pool, email, &h, "tester").await.unwrap();
+    // 신규회원 캡차 대상이 아니게 가입일을 앞당긴다
+    sqlx::query("UPDATE users SET created_at = created_at - INTERVAL 8 DAY WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
     if status != "pending" {
         sqlx::query("UPDATE users SET status = ? WHERE id = ?")
             .bind(status)

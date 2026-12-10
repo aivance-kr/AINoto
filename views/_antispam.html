@@ -1,0 +1,12 @@
+{# 스팸 방지 입력란 (이슈 #122). 폼 안에서 include 한다. captcha_question 이 없으면 캡차는 그리지 않는다. #}
+<div style="position:absolute;left:-9999px" aria-hidden="true">
+    <label for="website">웹사이트</label>
+    <input id="website" type="text" name="website" tabindex="-1" autocomplete="off">
+</div>
+{% if captcha_question %}
+<div class="field">
+    <label for="captcha_answer">자동가입 방지: {{ captcha_question }}</label>
+    <input id="captcha_answer" type="text" name="captcha_answer" inputmode="numeric" autocomplete="off" required>
+    {% if errors.captcha_answer %}<small class="error">{{ errors.captcha_answer }}</small>{% endif %}
+</div>
+{% endif %}

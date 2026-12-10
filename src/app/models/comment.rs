@@ -9,6 +9,8 @@ pub struct Comment {
     pub post_id: i64,
     pub user_id: i64,
     pub content: String,
+    /// `approved` | `pending`(운영자 승인 대기)
+    pub status: String,
     pub created_at: DateTime<Utc>,
     /// 휴지통에 들어간 시각. `None` 이면 활성 댓글
     pub deleted_at: Option<DateTime<Utc>>,
