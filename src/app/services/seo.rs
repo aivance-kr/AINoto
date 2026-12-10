@@ -1,4 +1,4 @@
-//! 검색·공유용 `<head>` 메타 값 (이슈 #129). 순수 함수로 두고 컨트롤러는 결과를 뷰에 넘긴다.
+//! 검색·공유용 `<head>` 메타 값 (이슈 #129)·llms.txt (이슈 #131). 순수 함수로 두고 컨트롤러는 결과를 뷰에 넘긴다.
 
 use crate::app::models::{board::Board, post::Post};
 use crate::app::services::post_write::effective_description;
@@ -47,6 +47,9 @@ pub fn for_home() -> Seo {
     }
 }
 
+/// 썸네일 없는 공개 글의 OG 이미지(`public/` 아래 정적 파일, 1200×630)
+pub const DEFAULT_OG_IMAGE: &str = "/public/og-default.png";
+
 /// 게시판 목록. `query` 는 `ListQuery::to_query()` 결과(`?q=..&page=..` 또는 빈 문자열).
 /// 검색 결과 페이지는 색인 대상이 아니므로 `noindex`. 비공개 게시판도 `noindex`.
 pub fn for_board(board: &Board, query: &str, has_search: bool) -> Seo {
@@ -74,10 +77,11 @@ pub fn for_post(board: &Board, post: &Post) -> Seo {
         ),
         canonical: format!("{base}/b/{}/{}", board.slug, post.id),
         og_type: "article",
-        image: post
-            .thumbnail_file_id
-            .filter(|_| public)
-            .map(|id| format!("{base}/img/{id}")),
+        // 공개 글만 대표 이미지를 싣는다: 본문 첫 이미지, 없으면 사이트 기본 이미지(이슈 #131)
+        image: public.then(|| match post.thumbnail_file_id {
+            Some(id) => format!("{base}/img/{id}"),
+            None => format!("{base}{DEFAULT_OG_IMAGE}"),
+        }),
         published: Some(post.created_at.to_rfc3339()),
         noindex: !public,
     }
@@ -100,6 +104,10 @@ pub const FEED_TTL: u64 = 900;
 pub const SITEMAP_POST_LIMIT: i64 = 1000;
 /// RSS 항목 수
 pub const FEED_LIMIT: i64 = 50;
+/// llms.txt 캐시 키·TTL(초)·최근 글 수 (이슈 #131)
+pub const LLMS_KEY: &str = "seo:llms";
+pub const LLMS_TTL: u64 = 3600;
+pub const LLMS_POST_LIMIT: i64 = 50;
 
 /// 비회원에게 공개되는 글: 목록·열람이 모두 `all` 인 게시판의, 비밀글·휴지통이 아닌 글.
 /// `posts p JOIN boards b` 별칭을 쓴다. 예약 발행(#134)이 랜딩하면 `published_at` 조건을 여기에만 더한다.
@@ -149,6 +157,13 @@ pub struct SitemapPost {
 }
 
 #[derive(Debug, FromRow)]
+pub struct LlmsBoard {
+    pub slug: String,
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, FromRow)]
 pub struct FeedItem {
     pub id: i64,
     pub slug: String,
@@ -162,6 +177,16 @@ pub struct FeedItem {
 pub async fn sitemap_boards(pool: &DbPool) -> Result<Vec<SitemapBoard>, sqlx::Error> {
     crate::framework::dialect::query_as::<SitemapBoard>(
         "SELECT b.slug, b.updated_at FROM boards b \
+         WHERE b.perm_list = 'all' AND b.perm_read = 'all' ORDER BY b.id",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// 공개 게시판(목록·열람 `all`)의 이름·설명 (llms.txt)
+pub async fn llms_boards(pool: &DbPool) -> Result<Vec<LlmsBoard>, sqlx::Error> {
+    crate::framework::dialect::query_as::<LlmsBoard>(
+        "SELECT b.slug, b.name, b.description FROM boards b \
          WHERE b.perm_list = 'all' AND b.perm_read = 'all' ORDER BY b.id",
     )
     .fetch_all(pool)
@@ -253,9 +278,71 @@ pub fn build_feed(base: &str, site_name: &str, items: &[FeedItem]) -> String {
     x
 }
 
-/// 글 작성·수정·삭제·복원 뒤 사이트맵·RSS 캐시를 비운다. 실패해도 요청은 성공시키고 TTL 만료에 맡긴다.
+/// 줄바꿈·연속 공백을 한 칸으로 줄인다. llms.txt 는 항목마다 한 줄이어야 한다.
+fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// 제어 문자·bidi 제어·zero-width 문자는 버린다(공백류는 `one_line` 이 정리한다).
+fn is_invisible(c: char) -> bool {
+    (c.is_control() && !c.is_whitespace())
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+}
+
+/// llms.txt 한 줄에 넣을 자유 텍스트: 보이지 않는 문자 제거, 한 줄로, Markdown 링크·이스케이프 문자 무력화.
+fn md_text(s: &str) -> String {
+    let clean: String = s.chars().filter(|c| !is_invisible(*c)).collect();
+    one_line(&clean)
+        .replace('\\', "\\\\")
+        .replace('[', "\\[")
+        .replace(']', "\\]")
+}
+
+/// `llms.txt` 본문(이슈 #131). 공개 게시판과 공개 글 최신순만 담는다.
+pub fn build_llms(
+    base: &str,
+    site_name: &str,
+    description: &str,
+    boards: &[LlmsBoard],
+    items: &[FeedItem],
+) -> String {
+    let mut x = format!(
+        "# {}\n\n> {}\n\n## 게시판\n\n",
+        md_text(site_name),
+        md_text(description)
+    );
+    for b in boards {
+        let desc = b
+            .description
+            .as_deref()
+            .map(md_text)
+            .filter(|d| !d.is_empty());
+        x.push_str(&format!("- {}", md_text(&b.name)));
+        if let Some(d) = desc {
+            x.push_str(&format!(": {d}"));
+        }
+        x.push_str(&format!(" — {base}/b/{}\n", b.slug));
+    }
+    x.push_str("\n## 최근 글\n\n");
+    for i in items {
+        x.push_str(&format!(
+            "- [{}]({base}/b/{}/{})",
+            md_text(&i.title),
+            i.slug,
+            i.id
+        ));
+        let summary = md_text(&i.summary);
+        if !summary.is_empty() {
+            x.push_str(&format!(" — {summary}"));
+        }
+        x.push('\n');
+    }
+    x
+}
+
+/// 글 작성·수정·삭제·복원 뒤 사이트맵·RSS·llms.txt 캐시를 비운다. 실패해도 요청은 성공시키고 TTL 만료에 맡긴다.
 pub async fn forget_caches(ctx: &crate::framework::core::Ctx) {
-    for key in [SITEMAP_KEY, FEED_KEY] {
+    for key in [SITEMAP_KEY, FEED_KEY, LLMS_KEY] {
         if let Err(e) = ctx.cache.forget(key).await {
             tracing::warn!(key, error = %e, "SEO 캐시 무효화 실패");
         }
@@ -326,6 +413,10 @@ mod tests {
         assert!(s.canonical.starts_with("http"));
         assert_eq!(s.og_type, "article");
         assert!(s.image.unwrap().ends_with("/img/3"));
+        let mut no_thumb = post();
+        no_thumb.thumbnail_file_id = None;
+        let s = for_post(&board("all"), &no_thumb);
+        assert!(s.image.unwrap().ends_with("/public/og-default.png"));
         assert!(s.published.is_some());
         assert!(!s.noindex);
     }
@@ -399,5 +490,46 @@ mod tests {
         assert!(f.contains("<title>&lt;t&gt;</title>"));
         assert!(f.contains("<guid>http://x.dev/b/news/5</guid>"));
         assert!(f.contains(" GMT</pubDate>"));
+    }
+
+    #[test]
+    fn md_text_neutralizes_links_escapes_and_invisible_chars() {
+        assert_eq!(md_text("a\u{202E}b\u{200B}c\u{0}d"), "abcd");
+        assert_eq!(md_text(r"x\]"), r"x\\\]");
+        assert_eq!(md_text("[a](http://e.x)"), r"\[a\](http://e.x)");
+    }
+
+    #[test]
+    fn llms_lists_boards_and_posts_one_line_each() {
+        let t = Utc::now();
+        let x = build_llms(
+            "http://x.dev",
+            "사이트",
+            "소개\n문장",
+            &[
+                LlmsBoard {
+                    slug: "news".into(),
+                    name: "공지".into(),
+                    description: Some("공지\n사항".into()),
+                },
+                LlmsBoard {
+                    slug: "free".into(),
+                    name: "자유".into(),
+                    description: None,
+                },
+            ],
+            &[FeedItem {
+                id: 5,
+                slug: "news".into(),
+                board_name: "공지".into(),
+                title: "[긴급] 제목".into(),
+                summary: "요약\n두줄".into(),
+                created_at: t,
+            }],
+        );
+        assert!(x.starts_with("# 사이트\n\n> 소개 문장\n"));
+        assert!(x.contains("- 공지: 공지 사항 — http://x.dev/b/news\n"));
+        assert!(x.contains("- 자유 — http://x.dev/b/free\n"));
+        assert!(x.contains("- [\\[긴급\\] 제목](http://x.dev/b/news/5) — 요약 두줄\n"));
     }
 }

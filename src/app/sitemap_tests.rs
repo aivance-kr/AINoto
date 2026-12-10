@@ -134,3 +134,84 @@ async fn feed_is_capped_at_50_and_cache_is_busted_on_write() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn llms_txt_has_only_public_boards_and_posts() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        add_board(&pool, "open", "all", "all").await;
+        add_board(&pool, "members", "all", "member").await;
+        add_board(&pool, "hidden", "member", "member").await;
+        crate::framework::dialect::query(
+            "UPDATE boards SET description = '공개 게시판 소개' WHERE slug = 'open'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let ok = add_post(&pool, u, "open", "공개글", "").await;
+        add_post(&pool, u, "open", "비밀글", "secret").await;
+        let trashed = add_post(&pool, u, "open", "삭제글", "").await;
+        crate::framework::dialect::query(
+            "UPDATE posts SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?",
+        )
+        .bind(trashed)
+        .execute(&pool)
+        .await
+        .unwrap();
+        add_post(&pool, u, "members", "회원글", "").await;
+        add_post(&pool, u, "hidden", "숨김글", "").await;
+
+        let r = c.get("/llms.txt").await;
+        assert_eq!(r.status, 200);
+        assert!(r
+            .content_type
+            .as_deref()
+            .unwrap()
+            .starts_with("text/plain; charset=utf-8"));
+        assert!(r
+            .body
+            .contains("open-게시판: 공개 게시판 소개 — http://127.0.0.1:3000/b/open"));
+        assert!(r.body.contains(&format!(
+            "[공개글](http://127.0.0.1:3000/b/open/{ok}) — 요약"
+        )));
+        for t in ["비밀글", "삭제글", "회원글", "숨김글", "members", "hidden"] {
+            assert!(!r.body.contains(t), "{t} 노출");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn llms_txt_caps_posts_and_cache_is_busted_on_write() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        add_board(&pool, "open", "all", "all").await;
+        for i in 0..52 {
+            add_post(&pool, u, "open", &format!("글{i}"), "").await;
+        }
+        let body = c.get("/llms.txt").await.body;
+        assert_eq!(body.matches("](http://").count(), 50);
+
+        add_post(&pool, u, "open", "새글", "").await;
+        assert!(!c.get("/llms.txt").await.body.contains("새글"));
+
+        let mut w = c.fresh();
+        let r = w
+            .post(
+                "/login",
+                &[("email", "a@test.dev"), ("password", "password123")],
+            )
+            .await;
+        assert_eq!(r.location(), Some("/"));
+        let r = w
+            .post(
+                "/b/open/write",
+                &[("title", "작성글"), ("content", "<p>내용입니다</p>")],
+            )
+            .await;
+        assert!(r.location().is_some(), "작성 실패: {}", r.body);
+        let body = c.get("/llms.txt").await.body;
+        assert!(body.contains("작성글") && body.contains("새글"));
+    })
+    .await;
+}
