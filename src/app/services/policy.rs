@@ -69,6 +69,23 @@ pub fn can_edit(post: &Post, viewer: Viewer) -> bool {
     }
 }
 
+/// 비밀글 열람 규칙. 비밀글은 운영자 또는 작성자 본인만 본다.
+pub fn can_read_secret(is_secret: bool, author_id: i64, viewer: Viewer) -> bool {
+    if !is_secret {
+        return true;
+    }
+    match viewer {
+        Viewer::Admin(_) => true,
+        Viewer::Member(id) => author_id == id,
+        Viewer::Guest => false,
+    }
+}
+
+/// 글 단위 열람 판정. 게시판 `can_read` 를 통과한 뒤에 추가로 확인한다.
+pub fn can_read_post(post: &Post, viewer: Viewer) -> bool {
+    can_read_secret(post.is_secret, post.user_id, viewer)
+}
+
 /// 댓글 삭제: 운영자 또는 댓글 작성자 본인.
 pub fn can_delete_comment(comment_user_id: i64, viewer: Viewer) -> bool {
     match viewer {
@@ -176,6 +193,7 @@ mod tests {
             view_count: 0,
             comment_count: 0,
             is_notice: false,
+            is_secret: false,
             created_at: now,
             updated_at: now,
         }
@@ -235,6 +253,21 @@ mod tests {
         assert!(can_edit(&p, Viewer::Admin(9)));
         // 작성자 id 0 과 비회원이 우연히 같아 보여도 비회원은 불가
         assert!(!can_edit(&post(0), Viewer::Guest));
+    }
+
+    #[test]
+    fn secret_post_is_readable_by_author_or_admin_only() {
+        let mut p = post(1);
+        for v in VIEWERS {
+            assert!(can_read_post(&p, v), "일반글 {v:?}");
+        }
+        p.is_secret = true;
+        assert!(!can_read_post(&p, Viewer::Guest));
+        assert!(can_read_post(&p, Viewer::Member(1)));
+        assert!(!can_read_post(&p, Viewer::Member(2)));
+        assert!(can_read_post(&p, Viewer::Admin(9)));
+        p.user_id = 0;
+        assert!(!can_read_post(&p, Viewer::Guest));
     }
 
     #[test]

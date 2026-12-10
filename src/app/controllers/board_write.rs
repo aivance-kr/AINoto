@@ -18,6 +18,7 @@ struct FormValues {
     content: String,
     tags: String,
     is_notice: bool,
+    is_secret: bool,
 }
 
 async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
@@ -57,6 +58,7 @@ async fn render_form(
             content => v.content,
             tags => v.tags,
             is_notice => v.is_notice,
+            is_secret => v.is_secret,
             is_admin,
             attachment_count,
             form_error => error,
@@ -72,6 +74,7 @@ fn form_values(ctx: &Ctx) -> FormValues {
         content: get("content"),
         tags: get("tags"),
         is_notice: ctx.post("is_notice").is_some(),
+        is_secret: ctx.post("is_secret").is_some(),
     }
 }
 
@@ -84,10 +87,13 @@ fn build_input(ctx: &Ctx, is_admin: bool) -> Result<PostInput, (String, FormValu
         content: get("content").to_string(),
         tags: get("tags").to_string(),
         is_notice: ctx.post("is_notice").is_some(),
+        is_secret: ctx.post("is_secret").is_some(),
     };
     let tags = post_write::parse_tags(get("tags")).map_err(|e| (e, values()))?;
     let mut input =
         PostInput::build(get("title"), get("content"), tags).map_err(|e| (e, values()))?;
+    // 비밀글은 운영자 전용이 아니다. 호출 전에 `can_write`/`can_edit` 를 통과한 사용자면 설정한다.
+    input.is_secret = Some(ctx.post("is_secret").is_some());
     if is_admin {
         input.is_notice = Some(ctx.post("is_notice").is_some());
     }
@@ -144,6 +150,7 @@ pub async fn write_form(ctx: Ctx) -> AppResult {
         content: String::new(),
         tags: String::new(),
         is_notice: false,
+        is_secret: false,
     };
     render_form(&ctx, &board, &lq, &action, None, empty, None).await
 }
@@ -217,6 +224,7 @@ pub async fn edit_form(ctx: Ctx) -> AppResult {
         content: post.content.clone(),
         tags: tags.join(", "),
         is_notice: post.is_notice,
+        is_secret: post.is_secret,
     };
     render_form(&ctx, &board, &lq, &action, Some(post.id), v, None).await
 }

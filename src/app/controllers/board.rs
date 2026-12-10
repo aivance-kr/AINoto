@@ -86,10 +86,10 @@ pub async fn index(ctx: Ctx) -> AppResult {
     }
 
     let per_page = u32::try_from(board.per_page).unwrap_or(20).clamp(1, 100);
-    let (posts, total) = board_search::search(&ctx.db, board.id, &lq, per_page).await?;
+    let (posts, total) = board_search::search(&ctx.db, board.id, &lq, per_page, viewer).await?;
     // 공지는 검색이 아닌 1페이지에서만 상단에 고정한다
     let notices = if lq.page == 1 && !lq.has_search() {
-        board_search::notices(&ctx.db, board.id).await?
+        board_search::notices(&ctx.db, board.id, viewer).await?
     } else {
         Vec::new()
     };
@@ -169,6 +169,12 @@ pub async fn show(ctx: Ctx) -> AppResult {
         .await?
         .filter(|p| p.board_id == board.id)
         .ok_or(NOT_FOUND_POST)?;
+    if !policy::can_read_post(&post, viewer) {
+        return Err(policy::denied(
+            viewer,
+            &format!("{base}/{id}{}", lq.to_query()),
+        ));
+    }
 
     // 조회수는 실패해도 화면을 막지 않는다
     let mut views = post.view_count;

@@ -3,7 +3,7 @@
 //! - `wasm`: 운영자가 올린 .wasm. 파일은 비공개 저장소(`storage/plugins/`)에 두고 DB 에는 메타만 둔다.
 
 use crate::app::models::{board::Board, plugin::Plugin};
-use crate::app::services::board_search::seoul_datetime;
+use crate::app::services::board_search::{secret_filter, seoul_datetime};
 use crate::app::services::board_url::{escape_like, ListQuery};
 use crate::app::services::policy::{self, Viewer};
 use crate::framework::db::DbPool;
@@ -251,7 +251,7 @@ pub struct LatestPost {
     pub date: String,
 }
 
-/// 열람자가 읽을 수 있는 게시판의 최신 글. 권한 판정은 `policy::can_read` 로만 한다.
+/// 열람자가 읽을 수 있는 게시판의 최신 글. 게시판 판정은 `policy::can_read`, 비밀글은 `secret_filter`.
 pub async fn latest_posts(
     pool: &DbPool,
     viewer: Viewer,
@@ -269,13 +269,17 @@ pub async fn latest_posts(
         return Ok(Vec::new());
     }
     let marks = vec!["?"; ids.len()].join(",");
+    let (secret, owner) = secret_filter(viewer);
     let sql = format!(
         "SELECT p.id, p.title, b.slug AS board_slug, b.name AS board_name, p.created_at \
          FROM posts p JOIN boards b ON b.id = p.board_id \
-         WHERE p.board_id IN ({marks}) ORDER BY p.id DESC LIMIT ?"
+         WHERE p.board_id IN ({marks}){secret} ORDER BY p.id DESC LIMIT ?"
     );
     let mut q = sqlx::query_as::<_, LatestPost>(&sql);
     for id in &ids {
+        q = q.bind(id);
+    }
+    if let Some(id) = owner {
         q = q.bind(id);
     }
     let mut rows = q.bind(limit).fetch_all(pool).await?;

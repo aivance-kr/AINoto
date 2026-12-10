@@ -34,7 +34,10 @@ pub async fn store(ctx: Ctx) -> AppResult {
     let lq = ListQuery::from_ctx(&ctx);
     let back = format!("/b/{}/{}{}#comments", board.slug, post.id, lq.to_query());
     // 읽을 수 없는 글에는 댓글도 달 수 없다
-    if !policy::can_read(&board, viewer) || !policy::can_comment(&board, viewer) {
+    if !policy::can_read(&board, viewer)
+        || !policy::can_read_post(&post, viewer)
+        || !policy::can_comment(&board, viewer)
+    {
         return Err(policy::denied(viewer, &back));
     }
     let (Viewer::Member(uid) | Viewer::Admin(uid)) = viewer else {
@@ -58,6 +61,9 @@ pub async fn delete(ctx: Ctx) -> AppResult {
     let viewer = policy::viewer(&ctx).await;
     let lq = ListQuery::from_ctx(&ctx);
     let back = format!("/b/{}/{}{}#comments", board.slug, post.id, lq.to_query());
+    if !policy::can_read_post(&post, viewer) {
+        return Err(policy::denied(viewer, &back));
+    }
     let cid = parse_id(&ctx, "cid").ok_or(NOT_FOUND_COMMENT)?;
     let comment = Comment::find(&ctx.db, cid)
         .await?

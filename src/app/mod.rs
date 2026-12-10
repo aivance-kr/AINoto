@@ -31,6 +31,8 @@ mod plugin_tests;
 mod post_write_tests;
 #[cfg(test)]
 mod schema_tests;
+#[cfg(test)]
+mod secret_tests;
 pub mod services;
 #[cfg(test)]
 mod theme_tests;

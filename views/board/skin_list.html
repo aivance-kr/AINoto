@@ -20,7 +20,7 @@
     {% endfor %}
     {% for p in posts %}
         <tr>
-            <td><a href="{{ base }}/{{ p.id }}{{ list_query }}">{{ p.title }}</a>{% if p.comment_count > 0 %} <span class="muted">[{{ p.comment_count }}]</span>{% endif %}</td>
+            <td>{% if p.locked %}<span class="muted">🔒 {{ p.title }}</span>{% else %}<a href="{{ base }}/{{ p.id }}{{ list_query }}">{{ p.title }}</a>{% endif %}{% if p.comment_count > 0 %} <span class="muted">[{{ p.comment_count }}]</span>{% endif %}</td>
             <td class="col-meta">{{ p.nickname }}</td>
             <td class="col-meta">{{ p.created_at }}</td>
             <td class="col-num">{{ p.view_count }}</td>

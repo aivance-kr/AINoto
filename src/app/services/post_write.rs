@@ -104,6 +104,8 @@ pub struct PostInput {
     pub tags: Vec<String>,
     /// 공지 지정. `None` 이면 수정 시 기존 값을 유지하고 새 글은 일반 글이다(운영자만 `Some` 을 넣는다).
     pub is_notice: Option<bool>,
+    /// 비밀글 지정. `None` 이면 수정 시 기존 값을 유지하고 새 글은 공개 글이다.
+    pub is_secret: Option<bool>,
 }
 
 impl PostInput {
@@ -126,6 +128,7 @@ impl PostInput {
             content,
             tags,
             is_notice: None,
+            is_secret: None,
         })
     }
 }
@@ -219,8 +222,8 @@ pub async fn create_post(
 ) -> Result<i64, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let id = sqlx::query(
-        "INSERT INTO posts (board_id, user_id, title, content, summary, is_notice) \
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO posts (board_id, user_id, title, content, summary, is_notice, is_secret) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(board_id)
     .bind(user_id)
@@ -228,6 +231,7 @@ pub async fn create_post(
     .bind(&input.content)
     .bind(make_summary(&input.content))
     .bind(input.is_notice.unwrap_or(false))
+    .bind(input.is_secret.unwrap_or(false))
     .execute(&mut *tx)
     .await?
     .last_insert_id() as i64;
@@ -253,13 +257,14 @@ pub async fn update_post(
     let thumb = link_images(&mut tx, post_id, owner_id, &input.content).await?;
     sqlx::query(
         "UPDATE posts SET title = ?, content = ?, summary = ?, thumbnail_file_id = ?, \
-         is_notice = COALESCE(?, is_notice) WHERE id = ?",
+         is_notice = COALESCE(?, is_notice), is_secret = COALESCE(?, is_secret) WHERE id = ?",
     )
     .bind(&input.title)
     .bind(&input.content)
     .bind(make_summary(&input.content))
     .bind(thumb)
     .bind(input.is_notice)
+    .bind(input.is_secret)
     .bind(post_id)
     .execute(&mut *tx)
     .await?;

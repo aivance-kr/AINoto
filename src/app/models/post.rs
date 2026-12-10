@@ -17,6 +17,8 @@ pub struct Post {
     pub comment_count: i32,
     /// 공지글(목록 1페이지 상단 고정)
     pub is_notice: bool,
+    /// 비밀글(작성자·운영자만 열람)
+    pub is_secret: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

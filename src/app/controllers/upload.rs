@@ -87,7 +87,7 @@ fn not_found() -> AppError {
     AppError::Status(StatusCode::NOT_FOUND, "파일을 찾을 수 없습니다.".into())
 }
 
-/// 파일이 속한 글의 게시판 `can_read` 를 요구한다. 글에 연결되지 않은 파일은 올린 사람(과 운영자)만.
+/// 파일이 속한 글의 게시판 `can_read` 와 글의 `can_read_post`(비밀글)를 요구한다. 글에 연결되지 않은 파일은 올린 사람(과 운영자)만.
 /// 거부 시 비로그인은 로그인으로, 회원은 403 (`current` 는 로그인 후 복귀 경로).
 async fn authorize(ctx: &Ctx, file: &File, current: &str) -> Result<(), AppError> {
     let viewer = policy::viewer(ctx).await;
@@ -97,7 +97,7 @@ async fn authorize(ctx: &Ctx, file: &File, current: &str) -> Result<(), AppError
             let board = Board::find(&ctx.db, post.board_id)
                 .await?
                 .ok_or_else(not_found)?;
-            if !policy::can_read(&board, viewer) {
+            if !policy::can_read(&board, viewer) || !policy::can_read_post(&post, viewer) {
                 return Err(policy::denied(viewer, current));
             }
         }
@@ -111,7 +111,7 @@ async fn authorize(ctx: &Ctx, file: &File, current: &str) -> Result<(), AppError
 }
 
 /// `GET /img/:id` — 본문 이미지. `can_read` 통과 시 inline 으로 내려준다(이슈 #101).
-/// 공개(`all`) 게시판 이미지만 공유 캐시를 허용하고, 나머지는 `private, no-store`.
+/// 공개(`all`) 게시판의 비밀글이 아닌 이미지만 공유 캐시를 허용하고, 나머지는 `private, no-store`.
 pub async fn image_show(ctx: Ctx) -> AppResult {
     let id: i64 = ctx
         .param("id")
@@ -131,7 +131,7 @@ pub async fn image_show(ctx: Ctx) -> AppResult {
         Some(pid) => match Post::find(&ctx.db, pid).await? {
             Some(p) => Board::find(&ctx.db, p.board_id)
                 .await?
-                .is_some_and(|b| b.perm_read == "all"),
+                .is_some_and(|b| b.perm_read == "all" && !p.is_secret),
             None => false,
         },
         None => false,

@@ -19,7 +19,7 @@
     <article class="post-card">
         {% if p.thumbnail %}<a class="post-card-thumb" href="{{ base }}/{{ p.id }}{{ list_query }}" tabindex="-1" aria-hidden="true"><img src="{{ p.thumbnail }}" alt="" loading="lazy"></a>{% endif %}
         <div class="post-card-body">
-            <h2><a href="{{ base }}/{{ p.id }}{{ list_query }}">{{ p.title }}</a></h2>
+            <h2>{% if p.locked %}<span class="muted">🔒 {{ p.title }}</span>{% else %}<a href="{{ base }}/{{ p.id }}{{ list_query }}">{{ p.title }}</a>{% endif %}</h2>
             {% if p.summary %}<p>{{ p.summary }}</p>{% endif %}
             <p class="muted">{{ p.nickname }} · {{ p.created_at }} · 조회 {{ p.view_count }}{% if p.comment_count > 0 %} · 댓글 {{ p.comment_count }}{% endif %}</p>
         </div>
