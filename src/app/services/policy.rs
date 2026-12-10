@@ -175,6 +175,7 @@ mod tests {
             thumbnail_file_id: None,
             view_count: 0,
             comment_count: 0,
+            is_notice: false,
             created_at: now,
             updated_at: now,
         }

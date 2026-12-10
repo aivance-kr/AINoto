@@ -87,6 +87,12 @@ pub async fn index(ctx: Ctx) -> AppResult {
 
     let per_page = u32::try_from(board.per_page).unwrap_or(20).clamp(1, 100);
     let (posts, total) = board_search::search(&ctx.db, board.id, &lq, per_page).await?;
+    // 공지는 검색이 아닌 1페이지에서만 상단에 고정한다
+    let notices = if lq.page == 1 && !lq.has_search() {
+        board_search::notices(&ctx.db, board.id).await?
+    } else {
+        Vec::new()
+    };
     let total_pages = u32::try_from(total).unwrap_or(u32::MAX).div_ceil(per_page);
     let pages = page_links(&base, &lq, total_pages);
     let prev_url = (lq.page > 1).then(|| format!("{base}{}", lq.with_page(lq.page - 1).to_query()));
@@ -101,6 +107,7 @@ pub async fn index(ctx: Ctx) -> AppResult {
             can_write => policy::can_write(&board, viewer),
             board,
             posts,
+            notices,
             total,
             total_pages,
             pages,

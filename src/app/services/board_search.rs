@@ -6,6 +6,12 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use sqlx::{FromRow, MySqlPool};
 
+/// 목록 항목 공통 SELECT … JOIN (뒤에 WHERE 를 붙인다)
+const SELECT_ITEM: &str = "SELECT p.id, p.title, p.summary, IF(f.path LIKE 'storage/%', CONCAT('/img/', f.id), f.path) AS thumbnail, p.view_count, p.comment_count, \
+     p.created_at, COALESCE(u.nickname, '') AS nickname \
+     FROM posts p LEFT JOIN users u ON u.id = p.user_id \
+     LEFT JOIN files f ON f.id = p.thumbnail_file_id";
+
 #[derive(Debug, FromRow)]
 struct Row {
     id: i64,
@@ -64,7 +70,11 @@ pub async fn search(
     q: &ListQuery,
     per_page: u32,
 ) -> Result<(Vec<PostItem>, i64), sqlx::Error> {
-    let (cond, n) = filter(q);
+    let (mut cond, n) = filter(q);
+    if !q.has_search() {
+        // 공지는 1페이지 상단 고정 영역(`notices`)에서 따로 보여 주므로 일반 목록에서 뺀다.
+        cond.push_str(" AND p.is_notice = 0");
+    }
     let pattern = format!("%{}%", escape_like(&q.q));
 
     let count_sql = format!("SELECT COUNT(*) FROM posts p WHERE p.board_id = ?{cond}");
@@ -75,21 +85,32 @@ pub async fn search(
     let total = cq.fetch_one(pool).await?;
 
     let offset = u64::from(q.page - 1) * u64::from(per_page);
-    let sql = format!(
-        "SELECT p.id, p.title, p.summary, IF(f.path LIKE 'storage/%', CONCAT('/img/', f.id), f.path) AS thumbnail, p.view_count, p.comment_count, \
-         p.created_at, COALESCE(u.nickname, '') AS nickname \
-         FROM posts p LEFT JOIN users u ON u.id = p.user_id \
-         LEFT JOIN files f ON f.id = p.thumbnail_file_id \
-         WHERE p.board_id = ?{cond} ORDER BY p.id DESC LIMIT ? OFFSET ?"
-    );
+    let sql =
+        format!("{SELECT_ITEM} WHERE p.board_id = ?{cond} ORDER BY p.id DESC LIMIT ? OFFSET ?");
     let mut lq = sqlx::query_as::<_, Row>(&sql).bind(board_id);
     for _ in 0..n {
         lq = lq.bind(&pattern);
     }
     let rows = lq.bind(per_page).bind(offset).fetch_all(pool).await?;
-    let items = rows
-        .into_iter()
-        .map(|r| PostItem {
+    Ok((rows.into_iter().map(PostItem::from).collect(), total))
+}
+
+/// 게시판의 공지글(최신순, 최대 `MAX_NOTICES` 개). 목록 1페이지(검색 아님)에서만 쓴다.
+pub async fn notices(pool: &MySqlPool, board_id: i64) -> Result<Vec<PostItem>, sqlx::Error> {
+    let sql = format!(
+        "{SELECT_ITEM} WHERE p.board_id = ? AND p.is_notice = 1 ORDER BY p.id DESC LIMIT ?"
+    );
+    let rows = sqlx::query_as::<_, Row>(&sql)
+        .bind(board_id)
+        .bind(super::post_write::MAX_NOTICES)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().map(PostItem::from).collect())
+}
+
+impl From<Row> for PostItem {
+    fn from(r: Row) -> Self {
+        PostItem {
             id: r.id,
             title: r.title,
             summary: r.summary,
@@ -98,7 +119,6 @@ pub async fn search(
             comment_count: r.comment_count,
             created_at: seoul_datetime(r.created_at, "%Y-%m-%d"),
             nickname: r.nickname,
-        })
-        .collect();
-    Ok((items, total))
+        }
+    }
 }

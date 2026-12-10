@@ -17,6 +17,7 @@ struct FormValues {
     title: String,
     content: String,
     tags: String,
+    is_notice: bool,
 }
 
 async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
@@ -40,6 +41,7 @@ async fn render_form(
     v: FormValues,
     error: Option<String>,
 ) -> AppResult {
+    let is_admin = matches!(policy::viewer(ctx).await, Viewer::Admin(_));
     let attachment_count = match post_id {
         Some(id) => upload::attachment_count(&ctx.db, id).await?,
         None => 0,
@@ -54,6 +56,8 @@ async fn render_form(
             title => v.title,
             content => v.content,
             tags => v.tags,
+            is_notice => v.is_notice,
+            is_admin,
             attachment_count,
             form_error => error,
             cancel_url => format!("/b/{}{}", board.slug, lq.to_query()),
@@ -67,19 +71,45 @@ fn form_values(ctx: &Ctx) -> FormValues {
         title: get("title"),
         content: get("content"),
         tags: get("tags"),
+        is_notice: ctx.post("is_notice").is_some(),
     }
 }
 
 /// 폼 입력 → 저장할 값. 실패하면 사용자에게 보일 메시지.
-fn build_input(ctx: &Ctx) -> Result<PostInput, (String, FormValues)> {
+/// 공지 체크박스는 운영자 입력만 반영한다(`is_admin`). 그 외에는 `None` 으로 기존 값을 유지한다.
+fn build_input(ctx: &Ctx, is_admin: bool) -> Result<PostInput, (String, FormValues)> {
     let get = |k: &str| ctx.post(k).map(String::as_str).unwrap_or("");
     let values = || FormValues {
         title: get("title").to_string(),
         content: get("content").to_string(),
         tags: get("tags").to_string(),
+        is_notice: ctx.post("is_notice").is_some(),
     };
     let tags = post_write::parse_tags(get("tags")).map_err(|e| (e, values()))?;
-    PostInput::build(get("title"), get("content"), tags).map_err(|e| (e, values()))
+    let mut input =
+        PostInput::build(get("title"), get("content"), tags).map_err(|e| (e, values()))?;
+    if is_admin {
+        input.is_notice = Some(ctx.post("is_notice").is_some());
+    }
+    Ok(input)
+}
+
+/// 공지 지정 요청이 게시판당 한도를 넘으면 사용자에게 보일 메시지
+async fn notice_limit_error(
+    ctx: &Ctx,
+    board: &Board,
+    exclude_post_id: Option<i64>,
+    input: &PostInput,
+) -> Result<Option<String>, AppError> {
+    if input.is_notice == Some(true)
+        && post_write::notice_limit_reached(&ctx.db, board.id, exclude_post_id).await?
+    {
+        return Ok(Some(format!(
+            "공지글은 게시판당 최대 {}개까지 지정할 수 있습니다.",
+            post_write::MAX_NOTICES
+        )));
+    }
+    Ok(None)
 }
 
 /// 폼의 첨부파일 목록(빈 입력은 프레임워크가 걸러 준다)
@@ -113,6 +143,7 @@ pub async fn write_form(ctx: Ctx) -> AppResult {
         title: String::new(),
         content: String::new(),
         tags: String::new(),
+        is_notice: false,
     };
     render_form(&ctx, &board, &lq, &action, None, empty, None).await
 }
@@ -128,10 +159,22 @@ pub async fn store(ctx: Ctx) -> AppResult {
     let (Viewer::Member(uid) | Viewer::Admin(uid)) = viewer else {
         return Err(policy::denied(viewer, &action));
     };
-    let input = match build_input(&ctx) {
+    let input = match build_input(&ctx, matches!(viewer, Viewer::Admin(_))) {
         Ok(i) => i,
         Err((msg, v)) => return render_form(&ctx, &board, &lq, &action, None, v, Some(msg)).await,
     };
+    if let Some(msg) = notice_limit_error(&ctx, &board, None, &input).await? {
+        return render_form(
+            &ctx,
+            &board,
+            &lq,
+            &action,
+            None,
+            form_values(&ctx),
+            Some(msg),
+        )
+        .await;
+    }
     if let Err(msg) = upload::validate_attachments(&uploaded(&ctx), 0) {
         return render_form(
             &ctx,
@@ -173,6 +216,7 @@ pub async fn edit_form(ctx: Ctx) -> AppResult {
         title: post.title.clone(),
         content: post.content.clone(),
         tags: tags.join(", "),
+        is_notice: post.is_notice,
     };
     render_form(&ctx, &board, &lq, &action, Some(post.id), v, None).await
 }
@@ -186,12 +230,24 @@ pub async fn update(ctx: Ctx) -> AppResult {
     if !policy::can_edit(&post, viewer) {
         return Err(policy::denied(viewer, &action));
     }
-    let input = match build_input(&ctx) {
+    let input = match build_input(&ctx, matches!(viewer, Viewer::Admin(_))) {
         Ok(i) => i,
         Err((msg, v)) => {
             return render_form(&ctx, &board, &lq, &action, Some(post.id), v, Some(msg)).await
         }
     };
+    if let Some(msg) = notice_limit_error(&ctx, &board, Some(post.id), &input).await? {
+        return render_form(
+            &ctx,
+            &board,
+            &lq,
+            &action,
+            Some(post.id),
+            form_values(&ctx),
+            Some(msg),
+        )
+        .await;
+    }
     let existing = upload::attachment_count(&ctx.db, post.id).await?;
     if let Err(msg) = upload::validate_attachments(&uploaded(&ctx), existing) {
         return render_form(

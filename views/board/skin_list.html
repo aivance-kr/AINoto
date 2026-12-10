@@ -6,10 +6,18 @@
 {% if board.description %}<p class="muted">{{ board.description }}</p>{% endif %}
 {% include "board/_search.html" %}
 <p class="muted">{% if has_search %}검색 결과 {% else %}전체 {% endif %}{{ total }}건</p>
-{% if posts %}
+{% if posts or notices %}
 <table class="board-table">
     <thead><tr><th>제목</th><th class="col-meta">작성자</th><th class="col-meta">작성일</th><th class="col-num">조회</th></tr></thead>
     <tbody>
+    {% for p in notices %}
+        <tr class="notice-row" data-notice>
+            <td><span class="badge-notice">공지</span> <a href="{{ base }}/{{ p.id }}{{ list_query }}"><strong>{{ p.title }}</strong></a>{% if p.comment_count > 0 %} <span class="muted">[{{ p.comment_count }}]</span>{% endif %}</td>
+            <td class="col-meta">{{ p.nickname }}</td>
+            <td class="col-meta">{{ p.created_at }}</td>
+            <td class="col-num">{{ p.view_count }}</td>
+        </tr>
+    {% endfor %}
     {% for p in posts %}
         <tr>
             <td><a href="{{ base }}/{{ p.id }}{{ list_query }}">{{ p.title }}</a>{% if p.comment_count > 0 %} <span class="muted">[{{ p.comment_count }}]</span>{% endif %}</td>

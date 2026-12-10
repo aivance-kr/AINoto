@@ -101,6 +101,8 @@ pub struct PostInput {
     pub title: String,
     pub content: String,
     pub tags: Vec<String>,
+    /// 공지 지정. `None` 이면 수정 시 기존 값을 유지하고 새 글은 일반 글이다(운영자만 `Some` 을 넣는다).
+    pub is_notice: Option<bool>,
 }
 
 impl PostInput {
@@ -122,6 +124,7 @@ impl PostInput {
             title,
             content,
             tags,
+            is_notice: None,
         })
     }
 }
@@ -187,6 +190,25 @@ async fn replace_tags(
     Ok(())
 }
 
+/// 게시판당 공지글 최대 개수
+pub const MAX_NOTICES: i64 = 5;
+
+/// 공지를 하나 더 지정할 수 없으면 true. 수정 중인 글(`exclude_post_id`)은 센 개수에서 뺀다.
+pub async fn notice_limit_reached(
+    pool: &MySqlPool,
+    board_id: i64,
+    exclude_post_id: Option<i64>,
+) -> Result<bool, sqlx::Error> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM posts WHERE board_id = ? AND is_notice = 1 AND id <> ?",
+    )
+    .bind(board_id)
+    .bind(exclude_post_id.unwrap_or(0))
+    .fetch_one(pool)
+    .await?;
+    Ok(n >= MAX_NOTICES)
+}
+
 /// 새 글 저장(글 + 태그 + 이미지 연결을 한 트랜잭션으로). 새 글 id 를 돌려준다.
 pub async fn create_post(
     pool: &MySqlPool,
@@ -196,13 +218,15 @@ pub async fn create_post(
 ) -> Result<i64, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let id = sqlx::query(
-        "INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO posts (board_id, user_id, title, content, summary, is_notice) \
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(board_id)
     .bind(user_id)
     .bind(&input.title)
     .bind(&input.content)
     .bind(make_summary(&input.content))
+    .bind(input.is_notice.unwrap_or(false))
     .execute(&mut *tx)
     .await?
     .last_insert_id() as i64;
@@ -227,12 +251,14 @@ pub async fn update_post(
     let mut tx = pool.begin().await?;
     let thumb = link_images(&mut tx, post_id, owner_id, &input.content).await?;
     sqlx::query(
-        "UPDATE posts SET title = ?, content = ?, summary = ?, thumbnail_file_id = ? WHERE id = ?",
+        "UPDATE posts SET title = ?, content = ?, summary = ?, thumbnail_file_id = ?, \
+         is_notice = COALESCE(?, is_notice) WHERE id = ?",
     )
     .bind(&input.title)
     .bind(&input.content)
     .bind(make_summary(&input.content))
     .bind(thumb)
+    .bind(input.is_notice)
     .bind(post_id)
     .execute(&mut *tx)
     .await?;
