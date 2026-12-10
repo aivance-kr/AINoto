@@ -1,8 +1,8 @@
 use crate::app::services::theme::apply_active;
 use crate::framework::core::{AppSession, BoxedFilter, Filter};
+use crate::framework::db::DbPool;
 use async_trait::async_trait;
 use axum::{extract::Request, response::Response};
-use sqlx::MySqlPool;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,12 +39,12 @@ fn try_claim(last: &AtomicI64, now: i64) -> bool {
 /// 요청마다(최대 5초에 한 번) 활성 테마를 DB 에서 다시 읽어 오버레이에 반영하는 전역 필터.
 /// 실패해도 요청을 막지 않고 경고만 남긴다.
 pub struct ThemeSyncFilter {
-    db: MySqlPool,
+    db: DbPool,
 }
 
 impl ThemeSyncFilter {
     /// `ThemeSyncFilter::with_db(app.db_handle())` 로 바인딩한다.
-    pub fn with_db(db: MySqlPool) -> BoxedFilter {
+    pub fn with_db(db: DbPool) -> BoxedFilter {
         Arc::new(Self { db })
     }
 }

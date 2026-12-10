@@ -1,6 +1,6 @@
 //! 운영자 게시판 삭제 (이슈 #80).
 
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 /// 삭제 확인 화면에 보여 줄 게시판별 연쇄 삭제 대상 건수.
 #[derive(Debug, Default, serde::Serialize, sqlx::FromRow)]
@@ -10,7 +10,7 @@ pub struct BoardCounts {
     pub files: i64,
 }
 
-pub async fn counts(pool: &MySqlPool, board_id: i64) -> Result<BoardCounts, sqlx::Error> {
+pub async fn counts(pool: &DbPool, board_id: i64) -> Result<BoardCounts, sqlx::Error> {
     sqlx::query_as(
         "SELECT \
            (SELECT COUNT(*) FROM posts WHERE board_id = ?) AS posts, \
@@ -27,7 +27,7 @@ pub async fn counts(pool: &MySqlPool, board_id: i64) -> Result<BoardCounts, sqlx
 /// 게시판 삭제. `posts`·`comments`·`post_tags`·`post_views` 는 FK 캐스케이드,
 /// `files` 는 FK 가 없어 행을 직접 지운다. 트랜잭션 커밋 뒤에 디스크 파일을 지운다
 /// (실패해도 삭제는 유지, 남은 파일은 수동 정리 대상). 지운 게시판이 있었으면 true.
-pub async fn delete_board(pool: &MySqlPool, board_id: i64) -> Result<bool, sqlx::Error> {
+pub async fn delete_board(pool: &DbPool, board_id: i64) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let paths: Vec<String> = sqlx::query_scalar(
         "SELECT f.path FROM files f JOIN posts p ON p.id = f.post_id WHERE p.board_id = ?",

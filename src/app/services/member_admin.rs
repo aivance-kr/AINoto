@@ -4,9 +4,11 @@
 use crate::app::services::account::withdraw_user_tx;
 use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::board_url::{escape_like, ListQuery};
+use crate::framework::db::Db;
+use crate::framework::db::DbPool;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use sqlx::{FromRow, MySqlPool};
+use sqlx::FromRow;
 
 /// 회원 목록 검색 대상: `all`(이메일+닉네임) | `email` | `nickname`
 pub fn normalize_field(field: Option<&str>) -> &'static str {
@@ -55,7 +57,7 @@ fn filter(q: &ListQuery) -> (&'static str, usize) {
 
 /// 한 페이지 분량과 전체 건수(탈퇴 회원 포함). 최신 가입 순.
 pub async fn list(
-    pool: &MySqlPool,
+    pool: &DbPool,
     q: &ListQuery,
     per_page: u32,
 ) -> Result<(Vec<MemberItem>, i64), sqlx::Error> {
@@ -109,7 +111,7 @@ pub enum Outcome {
 
 /// 대상이 활성 운영자이고 다른 활성 운영자가 없으면 `true`(잠금 포함).
 async fn is_last_active_admin(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    tx: &mut sqlx::Transaction<'_, Db>,
     user_id: i64,
     role: &str,
     status: &str,
@@ -129,7 +131,7 @@ async fn is_last_active_admin(
 
 /// 대상 행을 잠그고 (role, status) 를 읽는다.
 async fn lock_target(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    tx: &mut sqlx::Transaction<'_, Db>,
     user_id: i64,
 ) -> Result<Option<(String, String)>, sqlx::Error> {
     sqlx::query_as("SELECT role, status FROM users WHERE id = ? FOR UPDATE")
@@ -141,7 +143,7 @@ async fn lock_target(
 /// 닉네임·역할·상태를 수정한다. 값 검증(`role`∈member|admin, `status`∈pending|active)은 호출자 몫.
 /// 대기→활성 전환 시 이메일 인증 시각이 비어 있으면 지금으로 채운다.
 pub async fn update(
-    pool: &MySqlPool,
+    pool: &DbPool,
     user_id: i64,
     nickname: &str,
     role: &str,
@@ -176,7 +178,7 @@ pub async fn update(
 }
 
 /// 강제 탈퇴: #73 의 익명화(`withdraw_user_tx`)를 재사용한다.
-pub async fn force_withdraw(pool: &MySqlPool, user_id: i64) -> Result<Outcome, sqlx::Error> {
+pub async fn force_withdraw(pool: &DbPool, user_id: i64) -> Result<Outcome, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let Some((role, status)) = lock_target(&mut tx, user_id).await? else {
         return Ok(Outcome::NotFound);

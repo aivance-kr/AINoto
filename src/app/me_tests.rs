@@ -3,7 +3,7 @@
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::app::schema_tests::{with_schema, MIGRATOR};
 use crate::app::services::account;
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
 const FAIL: &str = "이메일 또는 비밀번호가 일치하지 않습니다.";
@@ -15,7 +15,7 @@ async fn login(c: &mut Client, email: &str) {
     assert_eq!(r.location(), Some("/"), "로그인 실패");
 }
 
-async fn row(pool: &MySqlPool, id: i64) -> (String, String, String, String, bool) {
+async fn row(pool: &DbPool, id: i64) -> (String, String, String, String, bool) {
     sqlx::query_as(
         "SELECT email, nickname, status, password_hash, withdrawn_at IS NOT NULL FROM users WHERE id = ?",
     )

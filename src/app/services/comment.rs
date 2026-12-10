@@ -1,6 +1,6 @@
 //! 댓글 추가·삭제 (이슈 #78, TRD §6.6). `posts.comment_count` 는 같은 트랜잭션에서 증감한다.
 
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 /// 댓글 최대 길이(글자 수). 컬럼은 `VARCHAR(2000)`.
 pub const MAX_LEN: usize = 2000;
@@ -19,7 +19,7 @@ pub fn validate(raw: &str) -> Result<String, &'static str> {
 
 /// 댓글 저장 + `comment_count` +1
 pub async fn add_comment(
-    pool: &MySqlPool,
+    pool: &DbPool,
     post_id: i64,
     user_id: i64,
     content: &str,
@@ -42,7 +42,7 @@ pub async fn add_comment(
 
 /// 댓글 삭제 + `comment_count` -1. 실제로 지워졌을 때만 감소한다(중복 삭제 방어).
 pub async fn delete_comment(
-    pool: &MySqlPool,
+    pool: &DbPool,
     post_id: i64,
     comment_id: i64,
 ) -> Result<bool, sqlx::Error> {

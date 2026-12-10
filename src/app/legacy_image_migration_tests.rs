@@ -3,12 +3,12 @@
 
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::app::services::legacy_image_migration::run;
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 use std::path::Path;
 
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1, 2, 3, 4];
 
-async fn add_private_post(pool: &MySqlPool, user_id: i64, content: &str) -> i64 {
+async fn add_private_post(pool: &DbPool, user_id: i64, content: &str) -> i64 {
     let board = sqlx::query(
         "INSERT INTO boards (slug, name, per_page, perm_write, perm_read) VALUES (?, '비공개', 2, 'member', 'member')",
     )
@@ -27,7 +27,7 @@ async fn add_private_post(pool: &MySqlPool, user_id: i64, content: &str) -> i64 
         .last_insert_id() as i64
 }
 
-async fn add_legacy_image(pool: &MySqlPool, user_id: i64, post_id: Option<i64>, path: &str) -> i64 {
+async fn add_legacy_image(pool: &DbPool, user_id: i64, post_id: Option<i64>, path: &str) -> i64 {
     sqlx::query(
         "INSERT INTO files (post_id, user_id, kind, original_name, path, mime, size) \
          VALUES (?, ?, 'image', 'a.png', ?, 'image/png', 8)",
@@ -51,7 +51,7 @@ fn rm(rel: &str) {
     let _ = std::fs::remove_file(rel);
 }
 
-async fn path_of(pool: &MySqlPool, id: i64) -> String {
+async fn path_of(pool: &DbPool, id: i64) -> String {
     sqlx::query_scalar("SELECT path FROM files WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
@@ -59,7 +59,7 @@ async fn path_of(pool: &MySqlPool, id: i64) -> String {
         .unwrap()
 }
 
-async fn content_of(pool: &MySqlPool, id: i64) -> String {
+async fn content_of(pool: &DbPool, id: i64) -> String {
     sqlx::query_scalar("SELECT content FROM posts WHERE id = ?")
         .bind(id)
         .fetch_one(pool)

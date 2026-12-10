@@ -4,8 +4,8 @@
 //! - 활성 테마는 항상 정확히 1개. 적용은 `aileno::theme::set_overlay` 로 재시작 없이 바뀐다.
 
 use crate::app::models::theme::Theme;
+use crate::framework::db::DbPool;
 use aileno::theme::{set_overlay, ThemeOverlay};
-use sqlx::MySqlPool;
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -220,7 +220,7 @@ fn remove_dirs(slug: &str) {
 /// 임시 디렉터리에 쓰고 DB 행(비활성)을 넣은 뒤 rename 으로 확정한다.
 /// slug 중복이면 `SlugTaken`, 디스크에 잔여물을 남기지 않는다.
 pub async fn install(
-    pool: &MySqlPool,
+    pool: &DbPool,
     slug: &str,
     name: &str,
     version: &str,
@@ -287,13 +287,13 @@ pub async fn install(
     Ok(Install::Created(id))
 }
 
-pub async fn list(pool: &MySqlPool) -> Result<Vec<Theme>, sqlx::Error> {
+pub async fn list(pool: &DbPool) -> Result<Vec<Theme>, sqlx::Error> {
     sqlx::query_as("SELECT * FROM themes ORDER BY builtin DESC, id ASC")
         .fetch_all(pool)
         .await
 }
 
-pub async fn find(pool: &MySqlPool, id: u64) -> Result<Option<Theme>, sqlx::Error> {
+pub async fn find(pool: &DbPool, id: u64) -> Result<Option<Theme>, sqlx::Error> {
     sqlx::query_as("SELECT * FROM themes WHERE id = ?")
         .bind(id)
         .fetch_optional(pool)
@@ -301,7 +301,7 @@ pub async fn find(pool: &MySqlPool, id: u64) -> Result<Option<Theme>, sqlx::Erro
 }
 
 /// 활성 테마를 바꾼다(항상 정확히 1개). 행이 없으면 `false`. 커밋 후 오버레이에 반영한다.
-pub async fn activate(pool: &MySqlPool, id: u64) -> Result<bool, sqlx::Error> {
+pub async fn activate(pool: &DbPool, id: u64) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
     // 대상 행을 잠가 동시 삭제와의 경합을 막는다(없으면 롤백되어 변경 없음)
     let locked: Option<u64> = sqlx::query_scalar("SELECT id FROM themes WHERE id = ? FOR UPDATE")
@@ -339,7 +339,7 @@ pub enum DeleteOutcome {
 }
 
 /// 내장·활성 테마는 지울 수 없다. 삭제하면 두 디렉터리도 지운다.
-pub async fn delete(pool: &MySqlPool, id: u64) -> Result<DeleteOutcome, sqlx::Error> {
+pub async fn delete(pool: &DbPool, id: u64) -> Result<DeleteOutcome, sqlx::Error> {
     let Some(t) = find(pool, id).await? else {
         return Ok(DeleteOutcome::NotFound);
     };
@@ -364,7 +364,7 @@ pub async fn delete(pool: &MySqlPool, id: u64) -> Result<DeleteOutcome, sqlx::Er
 }
 
 /// DB 의 활성 행을 읽어 오버레이를 설정한다. 문제가 있으면 경고 로그 후 기본(오버레이 없음)으로 폴백한다.
-pub async fn apply_active(pool: &MySqlPool) -> Result<(), sqlx::Error> {
+pub async fn apply_active(pool: &DbPool) -> Result<(), sqlx::Error> {
     let active: Option<Theme> = sqlx::query_as("SELECT * FROM themes WHERE active = 1 LIMIT 1")
         .fetch_optional(pool)
         .await?;

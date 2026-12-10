@@ -5,11 +5,13 @@
 //! 운영 환경(`APP_ENV=production`)에서는 실행을 거부한다.
 
 use crate::framework::core::AppError;
+use crate::framework::db::Db;
+use crate::framework::db::DbPool;
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
     Argon2,
 };
-use sqlx::{MySqlPool, QueryBuilder};
+use sqlx::QueryBuilder;
 
 const ADMIN_COUNT: usize = 2;
 const MEMBER_COUNT: usize = 5;
@@ -71,7 +73,7 @@ fn db_err(what: &str, e: sqlx::Error) -> AppError {
     AppError::msg(format!("{what} 실패: {e}"))
 }
 
-pub async fn run(db: &MySqlPool) -> Result<(), AppError> {
+pub async fn run(db: &DbPool) -> Result<(), AppError> {
     if std::env::var("APP_ENV").is_ok_and(|v| v == "production") {
         return Err(AppError::msg(
             "운영 환경에서는 TestSeeder 를 실행할 수 없습니다",
@@ -134,7 +136,7 @@ pub async fn run(db: &MySqlPool) -> Result<(), AppError> {
     let mut n = existing + 1;
     while n <= POST_COUNT {
         let end = (n + BATCH as i64 - 1).min(POST_COUNT);
-        let mut qb: QueryBuilder<sqlx::MySql> = QueryBuilder::new(
+        let mut qb: QueryBuilder<Db> = QueryBuilder::new(
             "INSERT INTO posts (board_id, user_id, title, content, summary, created_at) ",
         );
         qb.push_values(n..=end, |mut row, i| {

@@ -1,11 +1,11 @@
 //! 운영자 게시판 관리 통합 테스트 (이슈 #80). DB 필요: login_tests.rs 와 같은 환경.
 
 use crate::app::login_tests::{add_user, with_app, Client};
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
 
-async fn login_admin(c: &mut Client, pool: &MySqlPool) -> i64 {
+async fn login_admin(c: &mut Client, pool: &DbPool) -> i64 {
     let id = add_user(pool, "root@test.dev", "active").await;
     sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
@@ -36,7 +36,7 @@ fn form<'a>(slug: &'a str, name: &'a str) -> Vec<(&'a str, &'a str)> {
     ]
 }
 
-async fn count(pool: &MySqlPool, sql: &str) -> i64 {
+async fn count(pool: &DbPool, sql: &str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 
@@ -189,7 +189,7 @@ async fn enum_and_range_values_are_validated() {
     .await;
 }
 
-async fn seed_board_with_content(pool: &MySqlPool, slug: &str, uid: i64) -> (i64, Vec<String>) {
+async fn seed_board_with_content(pool: &DbPool, slug: &str, uid: i64) -> (i64, Vec<String>) {
     let bid = sqlx::query("INSERT INTO boards (slug, name) VALUES (?, '삭제대상')")
         .bind(slug)
         .execute(pool)

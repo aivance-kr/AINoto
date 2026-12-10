@@ -5,10 +5,11 @@
 //! 응답은 CI4 와 같은 `{success, data, message|meta}` 형태로 맞춘다(벤치 비교용).
 
 use crate::framework::core::{AppResult, Ctx};
+use crate::framework::db::DbPool;
 use axum::{http::StatusCode, response::IntoResponse};
 use serde::Serialize;
 use serde_json::json;
-use sqlx::{FromRow, MySqlPool};
+use sqlx::FromRow;
 use std::collections::BTreeMap;
 
 /// PHP `serialize()` 로 저장된 그룹 목록(`a:1:{i:0;s:1:"1";}`)에서 값(그룹 idx)만 꺼낸다.
@@ -187,7 +188,7 @@ fn fail(_ctx: &Ctx, status: StatusCode, message: &str) -> AppResult {
 }
 
 /// 슬러그로 게시판 + 권한 맵 조회 (CI4 `BbsModel::getByBbsId`).
-async fn find_board(db: &MySqlPool, slug: &str) -> Result<Option<Board>, sqlx::Error> {
+async fn find_board(db: &DbPool, slug: &str) -> Result<Option<Board>, sqlx::Error> {
     let row: Option<BoardRow> = sqlx::query_as(
         "SELECT b.idx, b.bbs_id, sn.value AS bbs_name FROM tb_bbs b \
          LEFT JOIN tb_bbs_setting sn ON sn.bbs_idx = b.idx AND sn.parameter = 'bbs_name' \
@@ -436,7 +437,7 @@ pub async fn article_show(ctx: Ctx) -> AppResult {
     ok(&ctx, data)
 }
 
-async fn load_comments(db: &MySqlPool, article_idx: u32) -> Result<Vec<CommentRow>, sqlx::Error> {
+async fn load_comments(db: &DbPool, article_idx: u32) -> Result<Vec<CommentRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT c.idx, c.user_idx, c.comment, c.vote_count, c.timestamp_insert, c.timestamp_update, \
                 c.is_deleted, u.nickname \

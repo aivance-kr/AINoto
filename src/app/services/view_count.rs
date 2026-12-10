@@ -1,8 +1,8 @@
 //! 조회수: IP 해시 1일 1회 (TRD §6.3). 원문 IP 는 저장하지 않는다.
 
+use crate::framework::db::DbPool;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use sha2::{Digest, Sha256};
-use sqlx::MySqlPool;
 use std::fmt::Write;
 
 /// 개발 기본값. production 에서는 이 값을 거부한다.
@@ -37,7 +37,7 @@ pub fn check_salt(is_production: bool, salt: &str) -> Result<(), String> {
 
 /// 이 IP 의 오늘 첫 조회면 조회수를 1 올리고 `true`.
 pub async fn record_view(
-    pool: &MySqlPool,
+    pool: &DbPool,
     post_id: i64,
     ip: &str,
     salt: &str,
@@ -62,7 +62,7 @@ pub async fn record_view(
 }
 
 /// 2일 이전 기록 삭제(중복 방지는 당일 기준이라 시간대 여유만 남긴다). 삭제 건수를 돌려준다.
-pub async fn purge_old(pool: &MySqlPool, today: NaiveDate) -> Result<u64, sqlx::Error> {
+pub async fn purge_old(pool: &DbPool, today: NaiveDate) -> Result<u64, sqlx::Error> {
     Ok(sqlx::query("DELETE FROM post_views WHERE view_date < ?")
         .bind(today - Duration::days(2))
         .execute(pool)

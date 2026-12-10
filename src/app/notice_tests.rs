@@ -1,7 +1,7 @@
 //! 공지글(상단 고정) 통합 테스트 (이슈 #119). DB 필요: schema_tests.rs 와 같은 환경변수.
 
 use crate::app::login_tests::{add_user, with_app, Client};
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
 
@@ -12,7 +12,7 @@ async fn login(c: &mut Client, email: &str) {
     assert_eq!(r.location(), Some("/"), "로그인 실패");
 }
 
-async fn add_board(pool: &MySqlPool, skin: &str) -> i64 {
+async fn add_board(pool: &DbPool, skin: &str) -> i64 {
     sqlx::query("INSERT INTO boards (slug, name, per_page, perm_write, skin) VALUES ('free', '자유', 2, 'member', ?)")
         .bind(skin)
         .execute(pool)
@@ -21,7 +21,7 @@ async fn add_board(pool: &MySqlPool, skin: &str) -> i64 {
         .last_insert_id() as i64
 }
 
-async fn make_admin(pool: &MySqlPool, id: i64) {
+async fn make_admin(pool: &DbPool, id: i64) {
     sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
@@ -29,7 +29,7 @@ async fn make_admin(pool: &MySqlPool, id: i64) {
         .unwrap();
 }
 
-async fn add_post(pool: &MySqlPool, board_id: i64, user_id: i64, title: &str, notice: bool) -> i64 {
+async fn add_post(pool: &DbPool, board_id: i64, user_id: i64, title: &str, notice: bool) -> i64 {
     sqlx::query("INSERT INTO posts (board_id, user_id, title, content, summary, is_notice) VALUES (?, ?, ?, '<p>c</p>', 'c', ?)")
         .bind(board_id)
         .bind(user_id)
@@ -41,7 +41,7 @@ async fn add_post(pool: &MySqlPool, board_id: i64, user_id: i64, title: &str, no
         .last_insert_id() as i64
 }
 
-async fn is_notice(pool: &MySqlPool, id: i64) -> bool {
+async fn is_notice(pool: &DbPool, id: i64) -> bool {
     sqlx::query_scalar("SELECT is_notice FROM posts WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
@@ -49,7 +49,7 @@ async fn is_notice(pool: &MySqlPool, id: i64) -> bool {
         .unwrap()
 }
 
-async fn post_count(pool: &MySqlPool) -> i64 {
+async fn post_count(pool: &DbPool) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM posts")
         .fetch_one(pool)
         .await

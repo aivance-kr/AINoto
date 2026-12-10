@@ -2,7 +2,7 @@
 //! 디스크에 쓴 파일은 테스트가 직접 지운다(상대 경로 `public/uploads`, `storage/attachments`).
 
 use crate::app::login_tests::{add_user, with_app, Client};
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1, 2, 3, 4];
@@ -14,7 +14,7 @@ async fn login(c: &mut Client, email: &str) {
     assert_eq!(r.location(), Some("/"), "로그인 실패");
 }
 
-async fn add_board(pool: &MySqlPool, slug: &str, perm_read: &str) -> i64 {
+async fn add_board(pool: &DbPool, slug: &str, perm_read: &str) -> i64 {
     sqlx::query(
         "INSERT INTO boards (slug, name, per_page, perm_write, perm_read) VALUES (?, ?, 2, 'member', ?)",
     )
@@ -27,14 +27,14 @@ async fn add_board(pool: &MySqlPool, slug: &str, perm_read: &str) -> i64 {
     .last_insert_id() as i64
 }
 
-async fn last_post_id(pool: &MySqlPool) -> i64 {
+async fn last_post_id(pool: &DbPool) -> i64 {
     sqlx::query_scalar("SELECT MAX(id) FROM posts")
         .fetch_one(pool)
         .await
         .unwrap()
 }
 
-async fn files_of(pool: &MySqlPool) -> Vec<(i64, String, Option<i64>)> {
+async fn files_of(pool: &DbPool) -> Vec<(i64, String, Option<i64>)> {
     sqlx::query_as("SELECT id, path, post_id FROM files ORDER BY id")
         .fetch_all(pool)
         .await

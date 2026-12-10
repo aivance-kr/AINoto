@@ -2,9 +2,10 @@
 //! 모든 값은 바인딩하고, LIKE 패턴은 `escape_like` 후 `ESCAPE '\\'` 로 비교한다.
 
 use crate::app::services::board_url::{escape_like, ListQuery};
+use crate::framework::db::DbPool;
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
-use sqlx::{FromRow, MySqlPool};
+use sqlx::FromRow;
 
 /// 목록 항목 공통 SELECT … JOIN (뒤에 WHERE 를 붙인다)
 const SELECT_ITEM: &str = "SELECT p.id, p.title, p.summary, IF(f.path LIKE 'storage/%', CONCAT('/img/', f.id), f.path) AS thumbnail, p.view_count, p.comment_count, \
@@ -65,7 +66,7 @@ fn filter(q: &ListQuery) -> (String, usize) {
 
 /// 한 페이지 분량과 전체 건수. `page` 는 호출 전에 전체 페이지 수로 보정하지 않으므로 빈 목록이 될 수 있다.
 pub async fn search(
-    pool: &MySqlPool,
+    pool: &DbPool,
     board_id: i64,
     q: &ListQuery,
     per_page: u32,
@@ -96,7 +97,7 @@ pub async fn search(
 }
 
 /// 게시판의 공지글(최신순, 최대 `MAX_NOTICES` 개). 목록 1페이지(검색 아님)에서만 쓴다.
-pub async fn notices(pool: &MySqlPool, board_id: i64) -> Result<Vec<PostItem>, sqlx::Error> {
+pub async fn notices(pool: &DbPool, board_id: i64) -> Result<Vec<PostItem>, sqlx::Error> {
     let sql = format!(
         "{SELECT_ITEM} WHERE p.board_id = ? AND p.is_notice = 1 ORDER BY p.id DESC LIMIT ?"
     );

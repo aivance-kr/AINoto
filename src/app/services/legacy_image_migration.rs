@@ -5,7 +5,7 @@
 //! 중간에 죽어도 `/img/<id>` 는 레거시 경로 행도 서빙하므로 깨지지 않고, 재실행하면 이어서 끝난다.
 
 use crate::app::services::upload as up;
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 /// 실행 결과 집계
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub struct Report {
 }
 
 /// 레거시 이미지 행(`files.path` 가 `public/uploads/` 아래)을 모두 이전한다.
-pub async fn run(pool: &MySqlPool) -> Result<Report, sqlx::Error> {
+pub async fn run(pool: &DbPool) -> Result<Report, sqlx::Error> {
     let rows: Vec<(i64, String)> = sqlx::query_as(
         "SELECT id, path FROM files WHERE kind = 'image' \
          AND (path LIKE 'public/uploads/%' OR path LIKE '/public/uploads/%') ORDER BY id",
@@ -52,7 +52,7 @@ enum Outcome {
     Missing,
 }
 
-async fn migrate_one(pool: &MySqlPool, id: i64, path: &str) -> Result<Outcome, sqlx::Error> {
+async fn migrate_one(pool: &DbPool, id: i64, path: &str) -> Result<Outcome, sqlx::Error> {
     let old_disk = up::disk_path(path);
     let name = path.rsplit('/').next().unwrap_or_default();
     let new_rel = format!("{}{name}", up::IMAGE_PREFIX);

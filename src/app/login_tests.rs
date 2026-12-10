@@ -4,6 +4,7 @@
 use crate::app::filters::auth_filter::AuthFilter;
 use crate::app::schema_tests::{with_schema, MIGRATOR};
 use crate::app::services::{auth::percent_encode, email_verification as ev};
+use crate::framework::db::DbPool;
 use crate::framework::{
     config::AppConfig,
     core::{App, AppResult, Ctx},
@@ -13,7 +14,6 @@ use axum::{
     http::{header, Method, Request, StatusCode},
     Router,
 };
-use sqlx::MySqlPool;
 use std::collections::BTreeMap;
 use tower::ServiceExt;
 
@@ -276,7 +276,7 @@ static APP_LOCK: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
 /// 임시 스키마 + 앱 라우터를 만들어 `body` 를 실행한다. 읽기 락을 잡아 테마 테스트(쓰기 락)와 겹치지 않는다.
 pub(super) async fn with_app<F, Fut>(body: F)
 where
-    F: FnOnce(Client, MySqlPool) -> Fut + Send + 'static,
+    F: FnOnce(Client, DbPool) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let _lock = APP_LOCK.read().await;
@@ -286,7 +286,7 @@ where
 /// `with_app` 과 같지만 쓰기 락으로 다른 모든 앱 테스트와 겹치지 않게 단독 실행한다(전역 오버레이를 바꾸는 테스트용).
 pub(super) async fn with_app_exclusive<F, Fut>(body: F)
 where
-    F: FnOnce(Client, MySqlPool) -> Fut + Send + 'static,
+    F: FnOnce(Client, DbPool) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let _lock = APP_LOCK.write().await;
@@ -295,7 +295,7 @@ where
 
 async fn run_app<F, Fut>(body: F)
 where
-    F: FnOnce(Client, MySqlPool) -> Fut + Send + 'static,
+    F: FnOnce(Client, DbPool) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     with_schema(|pool| async move {
@@ -313,7 +313,7 @@ where
     .await;
 }
 
-pub(super) async fn add_user(pool: &MySqlPool, email: &str, status: &str) -> i64 {
+pub(super) async fn add_user(pool: &DbPool, email: &str, status: &str) -> i64 {
     let h = ev::hash_password("password123").unwrap();
     let id = ev::register_user(pool, email, &h, "tester").await.unwrap();
     if status != "pending" {

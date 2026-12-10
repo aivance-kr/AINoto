@@ -2,7 +2,8 @@
 //! 입력 가공(태그 파싱·요약·이미지 참조 추출)은 순수 함수로, DB 반영은 트랜잭션 함수로 둔다.
 
 use crate::app::services::html_sanitizer;
-use sqlx::{MySql, MySqlPool, Transaction};
+use crate::framework::db::{Db, DbPool};
+use sqlx::Transaction;
 
 pub const MAX_TAGS: usize = 10;
 pub const MAX_TAG_CHARS: usize = 20;
@@ -132,7 +133,7 @@ impl PostInput {
 /// 본문이 참조한 내 업로드 이미지를 이 글에 연결하고, 첫 이미지의 id 를 돌려준다(썸네일).
 /// 남의 파일·이미 다른 글에 연결된 파일은 건드리지 않는다.
 async fn link_images(
-    tx: &mut Transaction<'_, MySql>,
+    tx: &mut Transaction<'_, Db>,
     post_id: i64,
     user_id: i64,
     content: &str,
@@ -166,7 +167,7 @@ async fn link_images(
 
 /// `tags` upsert 후 `post_tags` 를 통째로 교체한다.
 async fn replace_tags(
-    tx: &mut Transaction<'_, MySql>,
+    tx: &mut Transaction<'_, Db>,
     post_id: i64,
     tags: &[String],
 ) -> Result<(), sqlx::Error> {
@@ -195,7 +196,7 @@ pub const MAX_NOTICES: i64 = 5;
 
 /// 공지를 하나 더 지정할 수 없으면 true. 수정 중인 글(`exclude_post_id`)은 센 개수에서 뺀다.
 pub async fn notice_limit_reached(
-    pool: &MySqlPool,
+    pool: &DbPool,
     board_id: i64,
     exclude_post_id: Option<i64>,
 ) -> Result<bool, sqlx::Error> {
@@ -211,7 +212,7 @@ pub async fn notice_limit_reached(
 
 /// 새 글 저장(글 + 태그 + 이미지 연결을 한 트랜잭션으로). 새 글 id 를 돌려준다.
 pub async fn create_post(
-    pool: &MySqlPool,
+    pool: &DbPool,
     board_id: i64,
     user_id: i64,
     input: &PostInput,
@@ -243,7 +244,7 @@ pub async fn create_post(
 
 /// 글 수정. 이미지 연결은 작성자(`owner_id`) 파일만 대상으로 한다.
 pub async fn update_post(
-    pool: &MySqlPool,
+    pool: &DbPool,
     post_id: i64,
     owner_id: i64,
     input: &PostInput,
@@ -269,7 +270,7 @@ pub async fn update_post(
 
 /// 글 삭제. `post_tags`·`comments` 는 FK 캐스케이드, `files` 는 FK 가 없어 행을 직접 지운다.
 /// 트랜잭션을 커밋한 뒤에 디스크 파일을 지운다(실패해도 글 삭제는 유지, 남은 파일은 수동 정리 대상).
-pub async fn delete_post(pool: &MySqlPool, post_id: i64) -> Result<(), sqlx::Error> {
+pub async fn delete_post(pool: &DbPool, post_id: i64) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM files WHERE post_id = ?")
         .bind(post_id)

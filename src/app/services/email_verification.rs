@@ -1,6 +1,7 @@
 //! 회원가입·이메일 인증 도메인 로직 (TRD §5.1).
 //! 토큰 원문은 메일에만 담고 DB 에는 SHA-256 해시(hex)만 저장한다. 24시간·1회용.
 
+use crate::framework::db::DbPool;
 use argon2::{
     password_hash::{
         rand_core::{OsRng, RngCore},
@@ -10,7 +11,6 @@ use argon2::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use sha2::{Digest, Sha256};
-use sqlx::MySqlPool;
 
 /// 인증 토큰 유효 시간(시간)
 pub const TOKEN_TTL_HOURS: u32 = 24;
@@ -48,7 +48,7 @@ pub fn normalize_email(email: &str) -> String {
 
 /// `pending` 사용자를 만든다. 이메일 UNIQUE 위반(1062)은 `EmailTaken`.
 pub async fn register_user(
-    pool: &MySqlPool,
+    pool: &DbPool,
     email: &str,
     password_hash: &str,
     nickname: &str,
@@ -72,7 +72,7 @@ pub async fn register_user(
 }
 
 /// 이전 미사용 인증 토큰을 무효화하고 새 토큰을 발급한다. 원문을 돌려준다(메일용).
-pub async fn issue_verify_token(pool: &MySqlPool, user_id: i64) -> Result<String, sqlx::Error> {
+pub async fn issue_verify_token(pool: &DbPool, user_id: i64) -> Result<String, sqlx::Error> {
     let raw = generate_token();
     let mut tx = pool.begin().await?;
     sqlx::query(
@@ -97,7 +97,7 @@ pub async fn issue_verify_token(pool: &MySqlPool, user_id: i64) -> Result<String
 
 /// 토큰을 소비하고 사용자를 활성화한다. 만료·재사용·변조·이미 활성 계정이면 `false`.
 /// 토큰 UPDATE 와 사용자 UPDATE 가 한 트랜잭션이라 동시 요청에도 한 번만 성공한다.
-pub async fn verify_email(pool: &MySqlPool, raw: &str) -> Result<bool, sqlx::Error> {
+pub async fn verify_email(pool: &DbPool, raw: &str) -> Result<bool, sqlx::Error> {
     // 형식 검사로 쓸데없는 DB 조회를 줄인다 (32바이트 → base64url 43자)
     if raw.len() != 43 {
         return Ok(false);
@@ -136,7 +136,7 @@ pub async fn verify_email(pool: &MySqlPool, raw: &str) -> Result<bool, sqlx::Err
 
 /// 재발송: 해당 이메일의 `pending` 사용자가 있으면 새 토큰 원문을, 없으면 `None`.
 /// 호출자는 결과와 무관하게 같은 응답을 내야 한다(계정 존재 비노출).
-pub async fn resend_token(pool: &MySqlPool, email: &str) -> Result<Option<String>, sqlx::Error> {
+pub async fn resend_token(pool: &DbPool, email: &str) -> Result<Option<String>, sqlx::Error> {
     let row: Option<(i64,)> =
         sqlx::query_as("SELECT id FROM users WHERE email = ? AND status = 'pending'")
             .bind(email)

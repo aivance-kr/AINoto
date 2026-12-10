@@ -4,7 +4,7 @@
 
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::app::services::email_verification as ev;
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
 
@@ -15,7 +15,7 @@ async fn login(c: &mut Client, email: &str) {
     assert_eq!(r.location(), Some("/"), "로그인 실패");
 }
 
-async fn add_board(pool: &MySqlPool, slug: &str) -> i64 {
+async fn add_board(pool: &DbPool, slug: &str) -> i64 {
     sqlx::query("INSERT INTO boards (slug, name, per_page, perm_write) VALUES (?, ?, 10, 'member')")
         .bind(slug)
         .bind(format!("게시판-{slug}"))
@@ -25,7 +25,7 @@ async fn add_board(pool: &MySqlPool, slug: &str) -> i64 {
         .last_insert_id() as i64
 }
 
-async fn add_post(pool: &MySqlPool, board_id: i64, user_id: i64, title: &str) -> i64 {
+async fn add_post(pool: &DbPool, board_id: i64, user_id: i64, title: &str) -> i64 {
     sqlx::query(
         "INSERT INTO posts (board_id, user_id, title, content, summary) \
          VALUES (?, ?, ?, '<p>본문</p>', '본문')",
@@ -39,7 +39,7 @@ async fn add_post(pool: &MySqlPool, board_id: i64, user_id: i64, title: &str) ->
     .last_insert_id() as i64
 }
 
-async fn count(pool: &MySqlPool, sql: &str) -> i64 {
+async fn count(pool: &DbPool, sql: &str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 

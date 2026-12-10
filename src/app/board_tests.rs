@@ -2,16 +2,10 @@
 
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::app::services::view_count;
+use crate::framework::db::DbPool;
 use chrono::NaiveDate;
-use sqlx::MySqlPool;
 
-async fn add_board(
-    pool: &MySqlPool,
-    slug: &str,
-    skin: &str,
-    perm_list: &str,
-    perm_read: &str,
-) -> i64 {
+async fn add_board(pool: &DbPool, slug: &str, skin: &str, perm_list: &str, perm_read: &str) -> i64 {
     sqlx::query("INSERT INTO boards (slug, name, skin, per_page, perm_list, perm_read) VALUES (?, ?, ?, 2, ?, ?)")
         .bind(slug)
         .bind(format!("게시판-{slug}"))
@@ -24,13 +18,7 @@ async fn add_board(
         .last_insert_id() as i64
 }
 
-async fn add_post(
-    pool: &MySqlPool,
-    board_id: i64,
-    user_id: i64,
-    title: &str,
-    content: &str,
-) -> i64 {
+async fn add_post(pool: &DbPool, board_id: i64, user_id: i64, title: &str, content: &str) -> i64 {
     sqlx::query(
         "INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, ?, ?, ?)",
     )
@@ -45,7 +33,7 @@ async fn add_post(
     .last_insert_id() as i64
 }
 
-async fn add_tag(pool: &MySqlPool, post_id: i64, name: &str) {
+async fn add_tag(pool: &DbPool, post_id: i64, name: &str) {
     sqlx::query("INSERT IGNORE INTO tags (name) VALUES (?)")
         .bind(name)
         .execute(pool)
@@ -59,7 +47,7 @@ async fn add_tag(pool: &MySqlPool, post_id: i64, name: &str) {
         .unwrap();
 }
 
-async fn views(pool: &MySqlPool, post_id: i64) -> i32 {
+async fn views(pool: &DbPool, post_id: i64) -> i32 {
     sqlx::query_scalar("SELECT view_count FROM posts WHERE id = ?")
         .bind(post_id)
         .fetch_one(pool)

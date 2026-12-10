@@ -2,12 +2,12 @@
 
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::framework::config::AppConfig;
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
 const FAIL: &str = "이메일 또는 비밀번호가 일치하지 않습니다.";
 
-async fn add_admin(pool: &MySqlPool, email: &str, status: &str) -> i64 {
+async fn add_admin(pool: &DbPool, email: &str, status: &str) -> i64 {
     let id = add_user(pool, email, status).await;
     sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)

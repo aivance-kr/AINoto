@@ -1,7 +1,7 @@
 //! 글쓰기·수정·삭제 통합 테스트 (이슈 #76). DB 필요: schema_tests.rs 와 같은 환경변수.
 
 use crate::app::login_tests::{add_user, with_app, Client};
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
 
@@ -12,7 +12,7 @@ async fn login(c: &mut Client, email: &str) {
     assert_eq!(r.location(), Some("/"), "로그인 실패");
 }
 
-async fn add_board(pool: &MySqlPool, slug: &str, perm_write: &str) -> i64 {
+async fn add_board(pool: &DbPool, slug: &str, perm_write: &str) -> i64 {
     sqlx::query("INSERT INTO boards (slug, name, per_page, perm_write) VALUES (?, ?, 2, ?)")
         .bind(slug)
         .bind(format!("게시판-{slug}"))
@@ -23,7 +23,7 @@ async fn add_board(pool: &MySqlPool, slug: &str, perm_write: &str) -> i64 {
         .last_insert_id() as i64
 }
 
-async fn make_admin(pool: &MySqlPool, id: i64) {
+async fn make_admin(pool: &DbPool, id: i64) {
     sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
@@ -31,7 +31,7 @@ async fn make_admin(pool: &MySqlPool, id: i64) {
         .unwrap();
 }
 
-async fn post_row(pool: &MySqlPool, id: i64) -> Option<(String, String, String)> {
+async fn post_row(pool: &DbPool, id: i64) -> Option<(String, String, String)> {
     sqlx::query_as("SELECT title, content, summary FROM posts WHERE id = ?")
         .bind(id)
         .fetch_optional(pool)
@@ -39,7 +39,7 @@ async fn post_row(pool: &MySqlPool, id: i64) -> Option<(String, String, String)>
         .unwrap()
 }
 
-async fn tags_of(pool: &MySqlPool, post_id: i64) -> Vec<String> {
+async fn tags_of(pool: &DbPool, post_id: i64) -> Vec<String> {
     sqlx::query_scalar(
         "SELECT t.name FROM post_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = ? ORDER BY t.name",
     )
@@ -49,7 +49,7 @@ async fn tags_of(pool: &MySqlPool, post_id: i64) -> Vec<String> {
     .unwrap()
 }
 
-async fn last_post_id(pool: &MySqlPool) -> i64 {
+async fn last_post_id(pool: &DbPool) -> i64 {
     sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM posts")
         .fetch_one(pool)
         .await

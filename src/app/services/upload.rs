@@ -6,8 +6,8 @@
 //!   `can_read` 확인 후에만 내려준다. (#101 이전 업로드는 `public/uploads/board/img/` 에 남아 있다 — 레거시)
 //! - 첨부파일: `storage/attachments/` (정적 서빙 밖). `GET /files/:id` 가 `can_read` 확인 후에만 내려준다.
 
+use crate::framework::db::DbPool;
 use crate::framework::upload::UploadedFile;
-use sqlx::MySqlPool;
 use std::path::PathBuf;
 
 pub const MAX_ATTACHMENTS: usize = 5;
@@ -88,7 +88,7 @@ pub fn upload_rate_per_min() -> i64 {
 }
 
 /// 사용자의 미연결 이미지 `(개수, 총 바이트)`
-pub async fn orphan_usage(pool: &MySqlPool, user_id: i64) -> Result<(i64, i64), sqlx::Error> {
+pub async fn orphan_usage(pool: &DbPool, user_id: i64) -> Result<(i64, i64), sqlx::Error> {
     let (n, total): (i64, i64) = sqlx::query_as(
         "SELECT COUNT(*), CAST(COALESCE(SUM(size), 0) AS SIGNED) FROM files \
          WHERE user_id = ? AND kind = 'image' AND post_id IS NULL",
@@ -228,7 +228,7 @@ pub fn image_mime(ext: &str) -> Option<&'static str> {
 }
 
 /// 본문 이미지를 비공개 저장소(`storage/images/`)에 쓰고 `files` 행을 만든다(post_id NULL). 행 id 를 돌려준다.
-pub async fn save_image(pool: &MySqlPool, user_id: i64, f: &UploadedFile) -> Result<i64, String> {
+pub async fn save_image(pool: &DbPool, user_id: i64, f: &UploadedFile) -> Result<i64, String> {
     let ext = f.extension();
     let rel = format!("{IMAGE_PREFIX}{}.{ext}", uuid::Uuid::new_v4());
     let disk = disk_path(&rel).ok_or("저장 경로 오류")?;
@@ -260,7 +260,7 @@ pub async fn save_image(pool: &MySqlPool, user_id: i64, f: &UploadedFile) -> Res
 
 /// 첨부파일을 비공개 저장소에 쓰고 `files` 행을 만든다. 만든 행의 id 와 저장 경로를 돌려준다.
 pub async fn save_attachment(
-    pool: &MySqlPool,
+    pool: &DbPool,
     post_id: i64,
     user_id: i64,
     f: &UploadedFile,
@@ -296,7 +296,7 @@ pub async fn save_attachment(
 }
 
 /// 글에 붙은 첨부 수
-pub async fn attachment_count(pool: &MySqlPool, post_id: i64) -> Result<usize, sqlx::Error> {
+pub async fn attachment_count(pool: &DbPool, post_id: i64) -> Result<usize, sqlx::Error> {
     let n: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE post_id = ? AND kind = 'attachment'")
             .bind(post_id)
@@ -306,7 +306,7 @@ pub async fn attachment_count(pool: &MySqlPool, post_id: i64) -> Result<usize, s
 }
 
 /// 글에 연결되지 않은 채 `ORPHAN_HOURS` 가 지난 파일을 디스크·DB 에서 지운다. 지운 행 수를 돌려준다.
-pub async fn purge_orphan_files(pool: &MySqlPool) -> Result<u64, sqlx::Error> {
+pub async fn purge_orphan_files(pool: &DbPool) -> Result<u64, sqlx::Error> {
     let rows: Vec<(i64, String)> = sqlx::query_as(
         "SELECT id, path FROM files WHERE post_id IS NULL \
          AND created_at < (NOW() - INTERVAL ? HOUR)",

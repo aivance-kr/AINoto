@@ -3,11 +3,11 @@
 //! 이미 같은 이메일이 있으면 아무것도 바꾸지 않는다(멱등).
 
 use crate::framework::core::AppError;
+use crate::framework::db::DbPool;
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
     Argon2,
 };
-use sqlx::MySqlPool;
 
 const MIN_PASSWORD: usize = 8;
 const MAX_PASSWORD: usize = 72;
@@ -37,7 +37,7 @@ fn hash_password(password: &str) -> Result<String, String> {
         .map_err(|e| format!("비밀번호 해시 실패: {e}"))
 }
 
-pub async fn run(db: &MySqlPool) -> Result<(), AppError> {
+pub async fn run(db: &DbPool) -> Result<(), AppError> {
     let email = std::env::var("ADMIN_SEED_EMAIL").unwrap_or_default();
     let password = std::env::var("ADMIN_SEED_PASSWORD").unwrap_or_default();
     let email = email.trim();

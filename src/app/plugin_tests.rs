@@ -1,12 +1,12 @@
 //! 플러그인 관리·홈 슬롯 통합 테스트 (이슈 #115). DB 필요: login_tests.rs 와 같은 환경.
 
 use crate::app::login_tests::{add_user, with_app, Client};
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
 const WASM: &[u8] = b"\0asm\x01\0\0\0";
 
-async fn login_admin(c: &mut Client, pool: &MySqlPool) {
+async fn login_admin(c: &mut Client, pool: &DbPool) {
     let id = add_user(pool, "root@test.dev", "active").await;
     sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
@@ -22,11 +22,11 @@ async fn login_admin(c: &mut Client, pool: &MySqlPool) {
     assert_eq!(r.location(), Some("/admin"));
 }
 
-async fn count(pool: &MySqlPool, sql: &str) -> i64 {
+async fn count(pool: &DbPool, sql: &str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 
-async fn add_board_post(pool: &MySqlPool, slug: &str, perm_read: &str, title: &str) {
+async fn add_board_post(pool: &DbPool, slug: &str, perm_read: &str, title: &str) {
     let uid: i64 = sqlx::query_scalar("SELECT id FROM users LIMIT 1")
         .fetch_optional(pool)
         .await

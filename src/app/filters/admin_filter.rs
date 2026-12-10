@@ -1,12 +1,12 @@
 use crate::app::services::policy::{viewer_from_row, Viewer};
 use crate::framework::core::{AppSession, BoxedFilter, Filter};
+use crate::framework::db::DbPool;
 use async_trait::async_trait;
 use axum::{
     extract::{OriginalUri, Request},
     http::{header::HeaderValue, StatusCode},
     response::{IntoResponse, Redirect, Response},
 };
-use sqlx::MySqlPool;
 use std::sync::Arc;
 
 /// 운영자 로그인 경로. 필터가 걸린 `/admin` 그룹 안에 있지만 비로그인도 들어올 수 있다.
@@ -18,12 +18,12 @@ const NOINDEX: &str = "noindex, nofollow";
 /// 강등·탈퇴된 계정의 운영자 세션은 `admin_id` 만 지운다(사용자 로그인은 유지).
 /// DB 오류는 통과시키지 않는다(fail-closed). 모든 응답에 `X-Robots-Tag: noindex` 를 붙인다.
 pub struct AdminFilter {
-    db: MySqlPool,
+    db: DbPool,
 }
 
 impl AdminFilter {
     /// `AdminFilter::with_db(app.db_handle())` 로 바인딩한다.
-    pub fn with_db(db: MySqlPool) -> BoxedFilter {
+    pub fn with_db(db: DbPool) -> BoxedFilter {
         Arc::new(Self { db })
     }
 }

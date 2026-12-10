@@ -3,8 +3,8 @@
 
 use crate::app::login_tests::{add_user, with_app_exclusive as with_app, Client, Res};
 use crate::app::services::theme::{self as svc, THEME_ASSET_DIR, THEME_DIR};
+use crate::framework::db::DbPool;
 use aileno::theme::set_overlay;
-use sqlx::MySqlPool;
 use std::io::Write;
 use std::path::Path;
 use zip::write::SimpleFileOptions;
@@ -63,7 +63,7 @@ fn good_zip() -> Vec<u8> {
     ])
 }
 
-async fn login_admin(c: &mut Client, pool: &MySqlPool) {
+async fn login_admin(c: &mut Client, pool: &DbPool) {
     let id = add_user(pool, "root@test.dev", "active").await;
     sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
@@ -79,7 +79,7 @@ async fn login_admin(c: &mut Client, pool: &MySqlPool) {
     assert_eq!(r.location(), Some("/admin"));
 }
 
-async fn count(pool: &MySqlPool, sql: &str) -> i64 {
+async fn count(pool: &DbPool, sql: &str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 
@@ -104,7 +104,7 @@ async fn assert_rejected(c: &mut Client, r: Res, msg: &str) {
     );
 }
 
-async fn theme_id(pool: &MySqlPool, slug: &str) -> u64 {
+async fn theme_id(pool: &DbPool, slug: &str) -> u64 {
     sqlx::query_scalar("SELECT id FROM themes WHERE slug = ?")
         .bind(slug)
         .fetch_one(pool)

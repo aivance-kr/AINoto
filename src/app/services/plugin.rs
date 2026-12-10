@@ -6,9 +6,10 @@ use crate::app::models::{board::Board, plugin::Plugin};
 use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::board_url::{escape_like, ListQuery};
 use crate::app::services::policy::{self, Viewer};
+use crate::framework::db::DbPool;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use sqlx::{FromRow, MySqlPool};
+use sqlx::FromRow;
 use std::collections::BTreeMap;
 
 pub const SLOTS: [&str; 3] = ["home_top", "home_main", "home_bottom"];
@@ -103,7 +104,7 @@ fn filter(q: &ListQuery) -> (&'static str, usize) {
 
 /// 한 페이지 분량과 전체 건수. 최근 등록 순.
 pub async fn list(
-    pool: &MySqlPool,
+    pool: &DbPool,
     q: &ListQuery,
     per_page: u32,
 ) -> Result<(Vec<PluginItem>, i64), sqlx::Error> {
@@ -148,7 +149,7 @@ pub async fn list(
     Ok((items, total))
 }
 
-async fn exists(pool: &MySqlPool, id: i64) -> Result<bool, sqlx::Error> {
+async fn exists(pool: &DbPool, id: i64) -> Result<bool, sqlx::Error> {
     let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM plugins WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
@@ -157,7 +158,7 @@ async fn exists(pool: &MySqlPool, id: i64) -> Result<bool, sqlx::Error> {
 }
 
 /// 사용/중지. 행이 없으면 `false`.
-pub async fn set_enabled(pool: &MySqlPool, id: i64, enabled: bool) -> Result<bool, sqlx::Error> {
+pub async fn set_enabled(pool: &DbPool, id: i64, enabled: bool) -> Result<bool, sqlx::Error> {
     let r = sqlx::query("UPDATE plugins SET enabled = ? WHERE id = ?")
         .bind(enabled)
         .bind(id)
@@ -171,7 +172,7 @@ pub async fn set_enabled(pool: &MySqlPool, id: i64, enabled: bool) -> Result<boo
 }
 
 /// 적용 위치 변경. 슬롯 값 검증은 여기서도 한다(fail-closed).
-pub async fn set_slot(pool: &MySqlPool, id: i64, slot: &str) -> Result<bool, sqlx::Error> {
+pub async fn set_slot(pool: &DbPool, id: i64, slot: &str) -> Result<bool, sqlx::Error> {
     if !is_valid_slot(slot) {
         return Ok(false);
     }
@@ -195,7 +196,7 @@ pub enum Upload {
 /// 업로드한 wasm 을 등록한다(기본은 사용 안 함). 파일은 호출자가 검증·저장한 뒤 경로를 넘긴다.
 #[allow(clippy::too_many_arguments)]
 pub async fn create_wasm(
-    pool: &MySqlPool,
+    pool: &DbPool,
     slug: &str,
     name: &str,
     description: &str,
@@ -252,7 +253,7 @@ pub struct LatestPost {
 
 /// 열람자가 읽을 수 있는 게시판의 최신 글. 권한 판정은 `policy::can_read` 로만 한다.
 pub async fn latest_posts(
-    pool: &MySqlPool,
+    pool: &DbPool,
     viewer: Viewer,
     limit: u64,
 ) -> Result<Vec<LatestPost>, sqlx::Error> {
@@ -321,7 +322,7 @@ async fn render_wasm(p: &Plugin) -> Option<String> {
 
 /// 사용 중인 플러그인을 슬롯별로 렌더한다. 한 플러그인이 실패해도 홈은 뜬다(경고 로그만).
 pub async fn render_slots(
-    pool: &MySqlPool,
+    pool: &DbPool,
     viewer: Viewer,
 ) -> Result<BTreeMap<&'static str, Vec<Fragment>>, sqlx::Error> {
     let mut out: BTreeMap<&'static str, Vec<Fragment>> =

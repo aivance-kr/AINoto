@@ -1,11 +1,11 @@
 //! 운영자 회원 관리 통합 테스트 (이슈 #81). DB 필요: login_tests.rs 와 같은 환경.
 
 use crate::app::login_tests::{add_user, with_app, Client};
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
 
-async fn make_admin(pool: &MySqlPool, email: &str) -> i64 {
+async fn make_admin(pool: &DbPool, email: &str) -> i64 {
     let id = add_user(pool, email, "active").await;
     sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
@@ -23,13 +23,13 @@ async fn login_admin(c: &mut Client, email: &str) {
 }
 
 /// 로그인한 운영자 하나(root@test.dev)와 그 id.
-async fn setup_admin(c: &mut Client, pool: &MySqlPool) -> i64 {
+async fn setup_admin(c: &mut Client, pool: &DbPool) -> i64 {
     let id = make_admin(pool, "root@test.dev").await;
     login_admin(c, "root@test.dev").await;
     id
 }
 
-async fn bulk_users(pool: &MySqlPool, n: i64, prefix: &str) {
+async fn bulk_users(pool: &DbPool, n: i64, prefix: &str) {
     for i in 0..n {
         sqlx::query(
             "INSERT INTO users (email, password_hash, nickname, role, status) \
@@ -43,7 +43,7 @@ async fn bulk_users(pool: &MySqlPool, n: i64, prefix: &str) {
     }
 }
 
-async fn col(pool: &MySqlPool, id: i64, column: &str) -> String {
+async fn col(pool: &DbPool, id: i64, column: &str) -> String {
     sqlx::query_scalar(&format!("SELECT {column} FROM users WHERE id = ?"))
         .bind(id)
         .fetch_one(pool)

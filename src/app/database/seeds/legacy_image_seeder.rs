@@ -3,9 +3,9 @@
 
 use crate::app::services::legacy_image_migration;
 use crate::framework::core::AppError;
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
-pub async fn run(db: &MySqlPool) -> Result<(), AppError> {
+pub async fn run(db: &DbPool) -> Result<(), AppError> {
     let r = legacy_image_migration::run(db).await?;
     tracing::info!(
         moved = r.moved,

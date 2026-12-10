@@ -2,7 +2,8 @@
 //! 토큰 원문은 메일에만 담고 DB 에는 SHA-256 해시만 저장한다. 1시간·1회용.
 
 use super::email_verification::{generate_token, hash_token};
-use sqlx::MySqlPool;
+use crate::framework::db::Db;
+use crate::framework::db::DbPool;
 
 /// 재설정 토큰 유효 시간(시간)
 pub const RESET_TTL_HOURS: u32 = 1;
@@ -19,7 +20,7 @@ pub struct ResetTarget {
 }
 
 /// 이전 미사용 재설정 토큰을 무효화하고 새 토큰을 발급한다. 원문을 돌려준다(메일용).
-pub async fn issue_reset_token(pool: &MySqlPool, user_id: i64) -> Result<String, sqlx::Error> {
+pub async fn issue_reset_token(pool: &DbPool, user_id: i64) -> Result<String, sqlx::Error> {
     let raw = generate_token();
     let mut tx = pool.begin().await?;
     invalidate_reset_tokens(&mut tx, user_id).await?;
@@ -37,7 +38,7 @@ pub async fn issue_reset_token(pool: &MySqlPool, user_id: i64) -> Result<String,
 }
 
 async fn invalidate_reset_tokens(
-    tx: &mut sqlx::Transaction<'_, sqlx::MySql>,
+    tx: &mut sqlx::Transaction<'_, Db>,
     user_id: i64,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -52,10 +53,7 @@ async fn invalidate_reset_tokens(
 
 /// `active` 사용자를 이메일로 찾는다(토큰은 발급하지 않음).
 /// 콜레이션상 같은 주소로 취급되는 변형도 같은 행에 매칭되므로, 제한 키는 이 결과의 `id` 로 잡는다.
-pub async fn find_active(
-    pool: &MySqlPool,
-    email: &str,
-) -> Result<Option<ResetTarget>, sqlx::Error> {
+pub async fn find_active(pool: &DbPool, email: &str) -> Result<Option<ResetTarget>, sqlx::Error> {
     let row: Option<(i64, String, String)> = sqlx::query_as(
         "SELECT id, nickname, email FROM users WHERE email = ? AND status = 'active'",
     )
@@ -70,7 +68,7 @@ pub async fn find_active(
 }
 
 /// 토큰이 지금 쓸 수 있는 상태인지 본다(소비하지 않음 — 메일 링크 스캐너가 토큰을 태우지 않도록 GET 에서 사용).
-pub async fn token_usable(pool: &MySqlPool, raw: &str) -> Result<bool, sqlx::Error> {
+pub async fn token_usable(pool: &DbPool, raw: &str) -> Result<bool, sqlx::Error> {
     if raw.len() != TOKEN_LEN {
         return Ok(false);
     }
@@ -88,7 +86,7 @@ pub async fn token_usable(pool: &MySqlPool, raw: &str) -> Result<bool, sqlx::Err
 /// 토큰·비밀번호·나머지 토큰 무효화가 한 트랜잭션이라 동시 요청에도 한 번만 성공한다.
 /// `password_hash` 는 트랜잭션 밖에서 미리 만든 argon2 해시.
 pub async fn reset_password(
-    pool: &MySqlPool,
+    pool: &DbPool,
     raw: &str,
     password_hash: &str,
 ) -> Result<bool, sqlx::Error> {

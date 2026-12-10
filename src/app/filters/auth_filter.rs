@@ -1,13 +1,13 @@
 use crate::app::services::auth::{login_url, safe_next};
 use crate::app::services::policy::{viewer_from_row, Viewer};
 use crate::framework::core::{AppSession, BoxedFilter, Filter};
+use crate::framework::db::DbPool;
 use async_trait::async_trait;
 use axum::{
     extract::{OriginalUri, Request},
     http::{Method, StatusCode},
     response::{IntoResponse, Redirect, Response},
 };
-use sqlx::MySqlPool;
 use std::sync::Arc;
 
 /// 로그인 필수 필터. 미로그인 시 `/login?next=<현재 경로+쿼리>` 로 보낸다.
@@ -15,12 +15,12 @@ use std::sync::Arc;
 /// 세션의 `user_id` 만 믿지 않고 매 요청 DB 에서 `status = 'active'` 를 확인한다.
 /// 탈퇴·정지·삭제된 계정의 세션은 파기한다. DB 오류는 통과시키지 않는다(fail-closed).
 pub struct AuthFilter {
-    db: MySqlPool,
+    db: DbPool,
 }
 
 impl AuthFilter {
     /// `AuthFilter::with_db(app.db_handle())` 로 바인딩한다.
-    pub fn with_db(db: MySqlPool) -> BoxedFilter {
+    pub fn with_db(db: DbPool) -> BoxedFilter {
         Arc::new(Self { db })
     }
 }

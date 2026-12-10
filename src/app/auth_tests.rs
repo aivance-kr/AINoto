@@ -2,7 +2,7 @@
 
 use crate::app::schema_tests::{with_schema, MIGRATOR};
 use crate::app::services::email_verification as ev;
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 #[test]
 fn token_is_random_urlsafe_and_hash_is_sha256_hex() {
@@ -32,12 +32,12 @@ fn verify_mail_contains_link_without_double_slash() {
     assert!(body.contains("http://x.test/verify-email?token=TOKEN"));
 }
 
-async fn new_user(pool: &MySqlPool, email: &str) -> i64 {
+async fn new_user(pool: &DbPool, email: &str) -> i64 {
     let h = ev::hash_password("password123").unwrap();
     ev::register_user(pool, email, &h, "tester").await.unwrap()
 }
 
-async fn status(pool: &MySqlPool, id: i64) -> String {
+async fn status(pool: &DbPool, id: i64) -> String {
     sqlx::query_scalar("SELECT status FROM users WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
@@ -166,7 +166,7 @@ async fn resend_invalidates_old_token_and_hides_unknown_or_active_accounts() {
 
 use crate::app::services::password_reset as pr;
 
-async fn activate(pool: &MySqlPool, id: i64) {
+async fn activate(pool: &DbPool, id: i64) {
     sqlx::query("UPDATE users SET status = 'active' WHERE id = ?")
         .bind(id)
         .execute(pool)
@@ -174,7 +174,7 @@ async fn activate(pool: &MySqlPool, id: i64) {
         .unwrap();
 }
 
-async fn password_hash_of(pool: &MySqlPool, id: i64) -> String {
+async fn password_hash_of(pool: &DbPool, id: i64) -> String {
     sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
         .bind(id)
         .fetch_one(pool)

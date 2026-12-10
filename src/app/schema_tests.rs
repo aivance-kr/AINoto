@@ -4,11 +4,11 @@
 //! 테스트마다 임시 스키마를 만들었다가 지운다.
 
 use crate::app::{database::seeds::admin_seeder, models::*};
+use crate::framework::db::DbPool;
 use crate::framework::db::Model;
 use sqlx::{
     migrate::Migrator,
     mysql::{MySqlConnectOptions, MySqlPoolOptions},
-    MySqlPool,
 };
 use std::str::FromStr;
 
@@ -17,7 +17,7 @@ pub(crate) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 /// 임시 스키마에서 `body` 를 실행하고 항상 스키마를 정리한다. 설정이 없으면 건너뛴다.
 pub(crate) async fn with_schema<F, Fut>(body: F)
 where
-    F: FnOnce(MySqlPool) -> Fut,
+    F: FnOnce(DbPool) -> Fut,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let Ok(url) = std::env::var("TEST_DATABASE_URL") else {
@@ -35,7 +35,7 @@ where
         "TEST_DATABASE_URL 의 DB 이름은 '_test' 로 끝나야 합니다: '{base}'"
     );
     let schema = format!("{base}_{}", uuid_like());
-    let admin = MySqlPool::connect_with(options.clone()).await.unwrap();
+    let admin = DbPool::connect_with(options.clone()).await.unwrap();
     sqlx::query(&format!("CREATE DATABASE `{schema}` CHARACTER SET utf8mb4"))
         .execute(&admin)
         .await
@@ -69,7 +69,7 @@ fn uuid_like() -> String {
     format!("{:x}{:x}{:x}", n, std::process::id(), seq)
 }
 
-async fn tables(pool: &MySqlPool) -> Vec<String> {
+async fn tables(pool: &DbPool) -> Vec<String> {
     let rows: Vec<(String,)> = sqlx::query_as(
         "SELECT CAST(TABLE_NAME AS CHAR) FROM information_schema.TABLES \
          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> '_sqlx_migrations' ORDER BY TABLE_NAME",

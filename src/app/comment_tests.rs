@@ -1,7 +1,7 @@
 //! 댓글 통합 테스트 (이슈 #78, PRD B-09 / TRD §6.6). DB 필요: schema_tests.rs 와 같은 환경변수.
 
 use crate::app::login_tests::{add_user, with_app, Client};
-use sqlx::MySqlPool;
+use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
 
@@ -12,7 +12,7 @@ async fn login(c: &mut Client, email: &str) {
     assert_eq!(r.location(), Some("/"), "로그인 실패");
 }
 
-async fn add_board(pool: &MySqlPool, slug: &str, perm_comment: &str) -> i64 {
+async fn add_board(pool: &DbPool, slug: &str, perm_comment: &str) -> i64 {
     sqlx::query("INSERT INTO boards (slug, name, per_page, perm_comment) VALUES (?, ?, 10, ?)")
         .bind(slug)
         .bind(format!("게시판-{slug}"))
@@ -23,7 +23,7 @@ async fn add_board(pool: &MySqlPool, slug: &str, perm_comment: &str) -> i64 {
         .last_insert_id() as i64
 }
 
-async fn make_admin(pool: &MySqlPool, id: i64) {
+async fn make_admin(pool: &DbPool, id: i64) {
     sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
@@ -31,7 +31,7 @@ async fn make_admin(pool: &MySqlPool, id: i64) {
         .unwrap();
 }
 
-async fn add_post(pool: &MySqlPool, board_id: i64, user_id: i64) -> i64 {
+async fn add_post(pool: &DbPool, board_id: i64, user_id: i64) -> i64 {
     sqlx::query(
         "INSERT INTO posts (board_id, user_id, title, content, summary) \
          VALUES (?, ?, '제목', '<p>본문</p>', '본문')",
@@ -44,7 +44,7 @@ async fn add_post(pool: &MySqlPool, board_id: i64, user_id: i64) -> i64 {
     .last_insert_id() as i64
 }
 
-async fn add_comment(pool: &MySqlPool, post_id: i64, user_id: i64, content: &str) -> i64 {
+async fn add_comment(pool: &DbPool, post_id: i64, user_id: i64, content: &str) -> i64 {
     sqlx::query("INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, ?)")
         .bind(post_id)
         .bind(user_id)
@@ -55,7 +55,7 @@ async fn add_comment(pool: &MySqlPool, post_id: i64, user_id: i64, content: &str
         .last_insert_id() as i64
 }
 
-async fn comment_count(pool: &MySqlPool, post_id: i64) -> i32 {
+async fn comment_count(pool: &DbPool, post_id: i64) -> i32 {
     sqlx::query_scalar("SELECT comment_count FROM posts WHERE id = ?")
         .bind(post_id)
         .fetch_one(pool)
@@ -63,7 +63,7 @@ async fn comment_count(pool: &MySqlPool, post_id: i64) -> i32 {
         .unwrap()
 }
 
-async fn rows(pool: &MySqlPool, post_id: i64) -> i64 {
+async fn rows(pool: &DbPool, post_id: i64) -> i64 {
     sqlx::query_scalar("SELECT COUNT(*) FROM comments WHERE post_id = ?")
         .bind(post_id)
         .fetch_one(pool)
