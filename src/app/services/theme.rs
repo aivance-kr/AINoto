@@ -21,6 +21,26 @@ const PUBLIC_EXTS: [&str; 9] = [
     "css", "png", "jpg", "jpeg", "gif", "webp", "woff", "woff2", "ttf",
 ];
 const REQUIRED: [&str; 2] = ["views/layouts/base.html", "public/css/style.css"];
+/// 스팸 방지 입력란(이슈 #122). 테마가 대체할 수 없고, 아래 화면을 바꾸면 반드시 include 해야 한다
+const ANTISPAM: &str = "_antispam.html";
+const ANTISPAM_FORMS: [&str; 3] = ["auth/register.html", "board/show.html", "board/write.html"];
+
+/// 주석을 뺀 템플릿에 `{% include "_antispam.html" %}` 태그가 있는지
+fn includes_antispam(src: &str) -> bool {
+    let mut code = String::new();
+    let mut rest = src;
+    while let Some((before, after)) = rest.split_once("{#") {
+        code.push_str(before);
+        rest = after.split_once("#}").map_or("", |(_, tail)| tail);
+    }
+    code.push_str(rest);
+    code.split("{%").skip(1).any(|tag| {
+        let tag = tag.split("%}").next().unwrap_or("");
+        let tag = tag.trim_start_matches(['-', '+']).trim_start();
+        tag.starts_with("include")
+            && (tag.contains(&format!("\"{ANTISPAM}\"")) || tag.contains(&format!("'{ANTISPAM}'")))
+    })
+}
 
 /// 검증을 통과한 ZIP 내용. 경로는 `views/`·`public/` 접두사를 뗀 상대 경로.
 #[derive(Debug, Default)]
@@ -82,6 +102,12 @@ pub fn validate_zip(bytes: &[u8]) -> Result<ThemeFiles, String> {
                 "관리자 템플릿은 테마에 포함할 수 없습니다(적용되지 않음): {raw}"
             ));
         }
+        // 대소문자를 구분하지 않는 파일시스템에서도 덮어쓰지 못하게 소문자로 비교한다
+        if name.to_lowercase() == format!("views/{ANTISPAM}") {
+            return Err(format!(
+                "스팸 방지 입력란은 테마가 대체할 수 없습니다: {raw}"
+            ));
+        }
         // 대소문자만 다른 이름도 중복으로 본다(대소문자 구분 없는 파일시스템 대비)
         if !seen.insert(name.to_lowercase()) {
             return Err(format!("중복된 파일입니다: {raw}"));
@@ -115,6 +141,14 @@ pub fn validate_zip(bytes: &[u8]) -> Result<ThemeFiles, String> {
             return Err(format!(
                 "압축을 푼 전체 크기는 {}MB 이하여야 합니다.",
                 MAX_TOTAL_BYTES >> 20
+            ));
+        }
+        if is_view
+            && ANTISPAM_FORMS.contains(&rel.to_lowercase().as_str())
+            && !includes_antispam(&String::from_utf8_lossy(&buf))
+        {
+            return Err(format!(
+                "{raw} 의 폼 안에 {{% include \"{ANTISPAM}\" %}} 가 필요합니다(스팸 방지)."
             ));
         }
         let rel = rel.to_string();
@@ -437,6 +471,43 @@ mod tests {
         let f = validate_zip(&build(&minimal())).unwrap();
         assert_eq!(f.views[0].0, "layouts/base.html");
         assert_eq!(f.public[0].0, "css/style.css");
+    }
+
+    #[test]
+    fn form_templates_must_include_antispam() {
+        let ok: [&str; 2] = [
+            "<form>{% include \"_antispam.html\" %}</form>",
+            "<form>{%- include '_antispam.html' -%}</form>",
+        ];
+        let bad: [&str; 3] = [
+            "<form></form>",
+            "<form>{# {% include \"_antispam.html\" %} #}</form>",
+            "<form>_antispam.html</form>",
+        ];
+        for name in [
+            "views/auth/register.html",
+            "views/board/show.html",
+            "views/board/write.html",
+            "views/Board/Write.html",
+        ] {
+            for src in ok {
+                assert!(
+                    validate_zip(&build(&with((name, src.as_bytes())))).is_ok(),
+                    "{name} {src}"
+                );
+            }
+            for src in bad {
+                let e = validate_zip(&build(&with((name, src.as_bytes())))).unwrap_err();
+                assert!(e.contains("_antispam.html"), "{name} {src}: {e}");
+            }
+        }
+        // 폼이 없는 화면은 대상이 아니다
+        assert!(validate_zip(&build(&with(("views/home/index.html", b"<p></p>")))).is_ok());
+    }
+
+    #[test]
+    fn antispam_partial_cannot_be_replaced() {
+        assert!(validate_zip(&build(&with(("views/_antispam.html", b"")))).is_err());
     }
 
     #[test]

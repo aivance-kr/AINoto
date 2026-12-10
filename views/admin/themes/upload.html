@@ -13,6 +13,7 @@
     <div class="field"><label for="file">테마 파일 (.zip, 5MB 이하)</label>
         <input id="file" type="file" name="file" accept=".zip" required></div>
     <p class="muted">views/layouts/base.html 과 public/css/style.css 가 필요합니다. 업로드한 테마는 비활성 상태로 등록됩니다.</p>
+        <p class="muted">auth/register.html · board/show.html · board/write.html 을 바꾸면 폼 안에 {% raw %}{% include "_antispam.html" %}{% endraw %} 가 필요합니다.</p>
     <button type="submit" class="btn">업로드</button>
     <a class="btn btn-secondary" href="/admin/themes">취소</a>
 </form>
