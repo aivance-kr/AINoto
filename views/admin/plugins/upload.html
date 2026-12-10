@@ -1,0 +1,25 @@
+{% extends "layouts/admin.html" %}
+{% block title %}플러그인 업로드{% endblock %}
+{% block content %}
+<h1>플러그인 업로드</h1>
+<form class="form" action="/admin/plugins" method="POST" enctype="multipart/form-data" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field"><label for="slug">슬러그 (영소문자·숫자·하이픈 2~40자)</label>
+        <input id="slug" type="text" name="slug" value="{{ old('slug', '') }}" required></div>
+    <div class="field"><label for="name">이름</label>
+        <input id="name" type="text" name="name" value="{{ old('name', '') }}" maxlength="80" required></div>
+    <div class="field"><label for="description">설명</label>
+        <input id="description" type="text" name="description" value="{{ old('description', '') }}" maxlength="255"></div>
+    <div class="field"><label for="version">버전</label>
+        <input id="version" type="text" name="version" value="{{ old('version', '1.0.0') }}" maxlength="20" required></div>
+    <div class="field"><label for="slot">적용 위치</label>
+        <select id="slot" name="slot">
+            {% for s in slots %}<option value="{{ s.value }}"{% if s.value == old('slot', 'home_main') %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
+        </select></div>
+    <div class="field"><label for="file">플러그인 파일 (.wasm, 2MB 이하)</label>
+        <input id="file" type="file" name="file" accept=".wasm" required></div>
+    <p class="muted">업로드한 플러그인은 사용 중지 상태로 등록됩니다. 운영자가 검토 후 직접 사용으로 전환하세요.</p>
+    <button type="submit" class="btn">업로드</button>
+    <a class="btn btn-secondary" href="/admin/plugins">취소</a>
+</form>
+{% endblock %}

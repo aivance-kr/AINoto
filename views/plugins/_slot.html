@@ -1,0 +1,4 @@
+{% for f in frags %}
+{% if f.kind == "latest_posts" %}{% include "plugins/_latest_posts.html" %}
+{% elif f.kind == "html" %}<section class="plugin plugin-html"><h2>{{ f.name }}</h2>{{ f.html | safe }}</section>{% endif %}
+{% endfor %}

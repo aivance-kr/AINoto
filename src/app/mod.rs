@@ -24,6 +24,8 @@ mod login_tests;
 mod me_tests;
 pub mod models;
 #[cfg(test)]
+mod plugin_tests;
+#[cfg(test)]
 mod post_write_tests;
 #[cfg(test)]
 mod schema_tests;

@@ -55,6 +55,7 @@ fn routes(app: App, _config: &AppConfig) -> App {
         .group("/admin", &[admin], |g| {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_board as ab, admin_member as am,
+                admin_plugin as ap,
             };
             g.get("/", a::index)
                 .get("/login", aa::login_form)
@@ -75,6 +76,14 @@ fn routes(app: App, _config: &AppConfig) -> App {
                 .post("/members/:id", am::update)
                 .get("/members/:id/withdraw", am::withdraw_form)
                 .post("/members/:id/withdraw", am::withdraw)
+                // 플러그인 관리 (이슈 #115). 정적 경로(/plugins/new)가 `:id` 보다 우선한다
+                .get("/plugins", ap::index)
+                .get("/plugins/new", ap::upload_form)
+                .post("/plugins", ap::upload)
+                .get("/plugins/:id", ap::show)
+                .post("/plugins/:id/enable", ap::enable)
+                .post("/plugins/:id/disable", ap::disable)
+                .post("/plugins/:id/slot", ap::update_slot)
         })
         // 게시판 목록·상세 (이슈 #75). 정적 경로(/b/:slug/write 등)가 `:id` 보다 우선한다
         .get("/b/:slug", app::controllers::board::index)
@@ -127,6 +136,12 @@ async fn main() {
         {
             tracing::error!(error = %e, "조회수 salt 설정 오류");
             std::process::exit(1);
+        }
+        // 업로드된 Wasm 플러그인 로드(feature 가 꺼져 있으면 내장 플러그인만). routes() 는 부수효과 금지라 여기서 한다
+        #[cfg(feature = "wasm")]
+        // 잘못된 .wasm 이 올라와 있어도 사이트는 떠야 하므로 부팅을 막지 않는다(내장 플러그인만 동작)
+        if let Err(e) = app::services::plugin::init_widgets() {
+            tracing::error!(error = %e, "Wasm 플러그인 초기화 실패: Wasm 플러그인 없이 시작");
         }
         let app = match App::from_config(config).await {
             Ok(app) => app,

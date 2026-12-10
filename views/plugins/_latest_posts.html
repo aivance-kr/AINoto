@@ -1,0 +1,12 @@
+<section class="plugin plugin-latest-posts">
+    <h2>{{ f.name }}</h2>
+    {% if f.posts %}
+    <ul>
+        {% for p in f.posts %}
+        <li><a href="/b/{{ p.board_slug }}/{{ p.id }}">{{ p.title }}</a> <span class="muted">{{ p.board_name }} · {{ p.date }}</span></li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">표시할 글이 없습니다.</p>
+    {% endif %}
+</section>

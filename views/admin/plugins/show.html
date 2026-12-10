@@ -1,0 +1,34 @@
+{% extends "layouts/admin.html" %}
+{% block title %}플러그인 상세{% endblock %}
+{% block content %}
+<h1>{{ p.name }}</h1>
+<dl class="detail">
+    <dt>슬러그</dt><dd>{{ p.slug }}</dd>
+    <dt>버전</dt><dd>{{ p.version }}</dd>
+    <dt>종류</dt><dd>{% if p.kind == "wasm" %}Wasm{% else %}내장 ({{ p.builtin_key }}){% endif %}</dd>
+    <dt>설명</dt><dd>{{ p.description }}</dd>
+    <dt>상태</dt><dd>{% if p.enabled %}사용 중{% else %}중지{% endif %}</dd>
+    <dt>적용 위치</dt><dd>{{ p.slot_label }}</dd>
+    {% if p.kind == "wasm" %}
+    <dt>파일 크기</dt><dd>{{ p.wasm_size }} 바이트</dd>
+    <dt>SHA-256</dt><dd><code>{{ p.wasm_hash }}</code></dd>
+    {% endif %}
+    <dt>등록일</dt><dd>{{ p.created_at }}</dd>
+    <dt>수정일</dt><dd>{{ p.updated_at }}</dd>
+</dl>
+<form class="form" action="/admin/plugins/{{ p.id }}/{% if p.enabled %}disable{% else %}enable{% endif %}{{ list_query }}" method="POST">
+    {{ csrf_field() | safe }}
+    <button type="submit" class="btn">{% if p.enabled %}사용 중지{% else %}사용{% endif %}</button>
+</form>
+<form class="form" action="/admin/plugins/{{ p.id }}/slot{{ list_query }}" method="POST">
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="slot">적용 위치</label>
+        <select id="slot" name="slot">
+            {% for s in slots %}<option value="{{ s.value }}"{% if s.value == p.slot %} selected{% endif %}>{{ s.label }}</option>{% endfor %}
+        </select>
+    </div>
+    <button type="submit" class="btn">위치 변경</button>
+</form>
+<p><a class="btn btn-secondary" href="/admin/plugins{{ list_query }}">목록</a></p>
+{% endblock %}

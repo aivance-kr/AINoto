@@ -2,6 +2,7 @@
 {% block title %}홈 · {{ app_name }}{% endblock %}
 {% block content %}
 <h1>{{ app_name }}</h1>
+{% set frags = slots.home_top %}{% include "plugins/_slot.html" %}
 <h2>게시판</h2>
 {% if boards %}
 <ul>
@@ -12,4 +13,6 @@
 {% else %}
 <p class="empty">표시할 게시판이 없습니다.</p>
 {% endif %}
+{% set frags = slots.home_main %}{% include "plugins/_slot.html" %}
+{% set frags = slots.home_bottom %}{% include "plugins/_slot.html" %}
 {% endblock %}
