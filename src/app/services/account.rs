@@ -3,6 +3,7 @@
 
 use crate::framework::db::Db;
 use crate::framework::db::DbPool;
+use crate::framework::dialect::UTC_NOW;
 
 /// 탈퇴 회원 닉네임(익명화 값)
 pub const WITHDRAWN_NICKNAME: &str = "탈퇴한 회원";
@@ -13,11 +14,13 @@ pub async fn update_nickname(
     user_id: i64,
     nickname: &str,
 ) -> Result<bool, sqlx::Error> {
-    let r = sqlx::query("UPDATE users SET nickname = ? WHERE id = ? AND status = 'active'")
-        .bind(nickname)
-        .bind(user_id)
-        .execute(pool)
-        .await?;
+    let r = crate::framework::dialect::query(
+        "UPDATE users SET nickname = ? WHERE id = ? AND status = 'active'",
+    )
+    .bind(nickname)
+    .bind(user_id)
+    .execute(pool)
+    .await?;
     Ok(r.rows_affected() > 0)
 }
 
@@ -27,11 +30,13 @@ pub async fn set_password_hash(
     user_id: i64,
     hash: &str,
 ) -> Result<bool, sqlx::Error> {
-    let r = sqlx::query("UPDATE users SET password_hash = ? WHERE id = ? AND status = 'active'")
-        .bind(hash)
-        .bind(user_id)
-        .execute(pool)
-        .await?;
+    let r = crate::framework::dialect::query(
+        "UPDATE users SET password_hash = ? WHERE id = ? AND status = 'active'",
+    )
+    .bind(hash)
+    .bind(user_id)
+    .execute(pool)
+    .await?;
     Ok(r.rows_affected() > 0)
 }
 
@@ -53,11 +58,11 @@ pub async fn withdraw_user_tx(
     tx: &mut sqlx::Transaction<'_, Db>,
     user_id: i64,
 ) -> Result<bool, sqlx::Error> {
-    let r = sqlx::query(
+    let r = crate::framework::dialect::query(&format!(
         "UPDATE users SET status = 'withdrawn', email = CONCAT('withdrawn-', id, '@invalid'), \
-         nickname = ?, password_hash = '', withdrawn_at = UTC_TIMESTAMP() \
-         WHERE id = ? AND status <> 'withdrawn'",
-    )
+         nickname = ?, password_hash = '', withdrawn_at = {UTC_NOW} \
+         WHERE id = ? AND status <> 'withdrawn'"
+    ))
     .bind(WITHDRAWN_NICKNAME)
     .bind(user_id)
     .execute(&mut **tx)
@@ -65,7 +70,7 @@ pub async fn withdraw_user_tx(
     if r.rows_affected() == 0 {
         return Ok(false);
     }
-    sqlx::query("DELETE FROM email_tokens WHERE user_id = ?")
+    crate::framework::dialect::query("DELETE FROM email_tokens WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut **tx)
         .await?;

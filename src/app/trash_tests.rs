@@ -4,6 +4,7 @@
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::app::services::{board_admin, trash_admin};
 use crate::framework::db::DbPool;
+use crate::framework::dialect::{interval, SIGNED, UTC_NOW};
 use axum::http::StatusCode;
 
 const PW: &str = "password123";
@@ -35,23 +36,23 @@ async fn setup(pool: &DbPool) -> (i64, i64) {
     let author = add_user(pool, AUTHOR, "active").await;
     add_user(pool, OTHER, "active").await;
     let admin = add_user(pool, ADMIN, "active").await;
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(admin)
         .execute(pool)
         .await
         .unwrap();
-    let board = sqlx::query(
+    let board = crate::framework::dialect::insert_id(
         "INSERT INTO boards (slug, name, per_page, perm_write) VALUES ('free', '자유', 20, 'member')",
     )
-    .execute(pool)
+    .fetch(pool)
     .await
     .unwrap()
-    .last_insert_id() as i64;
+     as i64;
     (board, author)
 }
 
 async fn add_post(pool: &DbPool, board: i64, user: i64, title: &str, notice: bool) -> i64 {
-    sqlx::query(
+    crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary, is_notice) \
          VALUES (?, ?, ?, '<p>본문</p>', '본문', ?)",
     )
@@ -59,26 +60,28 @@ async fn add_post(pool: &DbPool, board: i64, user: i64, title: &str, notice: boo
     .bind(user)
     .bind(title)
     .bind(notice)
-    .execute(pool)
+    .fetch(pool)
     .await
-    .unwrap()
-    .last_insert_id() as i64
+    .unwrap() as i64
 }
 
 async fn add_comment(pool: &DbPool, post: i64, user: i64, content: &str) -> i64 {
-    let id = sqlx::query("INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, ?)")
-        .bind(post)
-        .bind(user)
-        .bind(content)
-        .execute(pool)
-        .await
-        .unwrap()
-        .last_insert_id() as i64;
-    sqlx::query("UPDATE posts SET comment_count = comment_count + 1 WHERE id = ?")
-        .bind(post)
-        .execute(pool)
-        .await
-        .unwrap();
+    let id = crate::framework::dialect::insert_id(
+        "INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, ?)",
+    )
+    .bind(post)
+    .bind(user)
+    .bind(content)
+    .fetch(pool)
+    .await
+    .unwrap() as i64;
+    crate::framework::dialect::query(
+        "UPDATE posts SET comment_count = comment_count + 1 WHERE id = ?",
+    )
+    .bind(post)
+    .execute(pool)
+    .await
+    .unwrap();
     id
 }
 
@@ -93,7 +96,7 @@ async fn add_file(pool: &DbPool, post: i64, user: i64, kind: &str) -> (i64, std:
     let disk = crate::app::services::upload::disk_path(&rel).expect("업로드 경로");
     std::fs::create_dir_all(disk.parent().unwrap()).unwrap();
     std::fs::write(&disk, PNG).unwrap();
-    let id = sqlx::query(
+    let id = crate::framework::dialect::insert_id(
         "INSERT INTO files (post_id, user_id, kind, path, original_name, mime, size) \
          VALUES (?, ?, ?, ?, 'a.png', 'image/png', 8)",
     )
@@ -101,21 +104,23 @@ async fn add_file(pool: &DbPool, post: i64, user: i64, kind: &str) -> (i64, std:
     .bind(user)
     .bind(kind)
     .bind(&rel)
-    .execute(pool)
+    .fetch(pool)
     .await
-    .unwrap()
-    .last_insert_id() as i64;
+    .unwrap() as i64;
     (id, disk)
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    crate::framework::dialect::query_scalar(sql)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 async fn comment_count(pool: &DbPool, post: i64) -> i64 {
     count(
         pool,
-        &format!("SELECT CAST(comment_count AS SIGNED) FROM posts WHERE id = {post}"),
+        &format!("SELECT CAST(comment_count AS {SIGNED}) FROM posts WHERE id = {post}"),
     )
     .await
 }
@@ -204,10 +209,12 @@ async fn trashed_notices_do_not_count_toward_limit() {
         for i in 0..5 {
             add_post(&pool, board, author, &format!("공지{i}"), true).await;
         }
-        sqlx::query("UPDATE posts SET deleted_at = UTC_TIMESTAMP() LIMIT 1")
-            .execute(&pool)
-            .await
-            .unwrap();
+        crate::framework::dialect::query(&format!(
+            "UPDATE posts SET deleted_at = {UTC_NOW} WHERE id = (SELECT MIN(id) FROM (SELECT id FROM posts) AS one)"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
         let mut admin = as_user(&c, ADMIN).await;
         let r = admin
             .post(
@@ -311,7 +318,7 @@ async fn trash_list_paginates_and_keeps_type() {
         for i in 0..21 {
             add_comment(&pool, id, author, &format!("버린댓글{i:02}")).await;
         }
-        sqlx::query("UPDATE comments SET deleted_at = UTC_TIMESTAMP()")
+        crate::framework::dialect::query(&format!("UPDATE comments SET deleted_at = {UTC_NOW}"))
             .execute(&pool)
             .await
             .unwrap();
@@ -336,11 +343,11 @@ async fn only_admin_can_use_trash() {
         let (board, author) = setup(&pool).await;
         let id = add_post(&pool, board, author, "글", false).await;
         let cid = add_comment(&pool, id, author, "댓글").await;
-        sqlx::query("UPDATE posts SET deleted_at = UTC_TIMESTAMP()")
+        crate::framework::dialect::query(&format!("UPDATE posts SET deleted_at = {UTC_NOW}"))
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("UPDATE comments SET deleted_at = UTC_TIMESTAMP()")
+        crate::framework::dialect::query(&format!("UPDATE comments SET deleted_at = {UTC_NOW}"))
             .execute(&pool)
             .await
             .unwrap();
@@ -378,8 +385,9 @@ async fn purge_removes_only_items_older_than_30_days() {
             ("comments", keep_c, 29),
             ("comments", old_c, 31),
         ] {
-            sqlx::query(&format!(
-                "UPDATE {table} SET deleted_at = UTC_TIMESTAMP() - INTERVAL {days} DAY WHERE id = ?"
+            crate::framework::dialect::query(&format!(
+                "UPDATE {table} SET deleted_at = {UTC_NOW} - {} WHERE id = ?",
+                interval(&days.to_string(), "DAY")
             ))
             .bind(id)
             .execute(&pool)
@@ -403,7 +411,7 @@ async fn board_delete_is_hard_delete_including_trash() {
         let (board, author) = setup(&pool).await;
         let id = add_post(&pool, board, author, "버린글", false).await;
         add_comment(&pool, id, author, "댓글").await;
-        sqlx::query("UPDATE posts SET deleted_at = UTC_TIMESTAMP()")
+        crate::framework::dialect::query(&format!("UPDATE posts SET deleted_at = {UTC_NOW}"))
             .execute(&pool)
             .await
             .unwrap();

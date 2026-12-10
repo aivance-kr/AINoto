@@ -11,7 +11,7 @@ pub struct BoardCounts {
 }
 
 pub async fn counts(pool: &DbPool, board_id: i64) -> Result<BoardCounts, sqlx::Error> {
-    sqlx::query_as(
+    crate::framework::dialect::query_as(
         "SELECT \
            (SELECT COUNT(*) FROM posts WHERE board_id = ? AND deleted_at IS NULL) AS posts, \
            (SELECT COUNT(*) FROM comments c JOIN posts p ON p.id = c.post_id WHERE p.board_id = ?) AS comments, \
@@ -29,17 +29,19 @@ pub async fn counts(pool: &DbPool, board_id: i64) -> Result<BoardCounts, sqlx::E
 /// (실패해도 삭제는 유지, 남은 파일은 수동 정리 대상). 지운 게시판이 있었으면 true.
 pub async fn delete_board(pool: &DbPool, board_id: i64) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let paths: Vec<String> = sqlx::query_scalar(
+    let paths: Vec<String> = crate::framework::dialect::query_scalar(
         "SELECT f.path FROM files f JOIN posts p ON p.id = f.post_id WHERE p.board_id = ?",
     )
     .bind(board_id)
     .fetch_all(&mut *tx)
     .await?;
-    sqlx::query("DELETE f FROM files f JOIN posts p ON p.id = f.post_id WHERE p.board_id = ?")
-        .bind(board_id)
-        .execute(&mut *tx)
-        .await?;
-    let deleted = sqlx::query("DELETE FROM boards WHERE id = ?")
+    crate::framework::dialect::query(
+        "DELETE FROM files WHERE post_id IN (SELECT id FROM posts WHERE board_id = ?)",
+    )
+    .bind(board_id)
+    .execute(&mut *tx)
+    .await?;
+    let deleted = crate::framework::dialect::query("DELETE FROM boards WHERE id = ?")
         .bind(board_id)
         .execute(&mut *tx)
         .await?

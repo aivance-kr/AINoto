@@ -6,6 +6,7 @@ use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::board_url::{escape_like, ListQuery};
 use crate::framework::db::Db;
 use crate::framework::db::DbPool;
+use crate::framework::dialect::UTC_NOW;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::FromRow;
@@ -46,10 +47,10 @@ fn filter(q: &ListQuery) -> (&'static str, usize) {
         return ("", 0);
     }
     match q.field {
-        "email" => (" WHERE email LIKE ? ESCAPE '\\\\'", 1),
-        "nickname" => (" WHERE nickname LIKE ? ESCAPE '\\\\'", 1),
+        "email" => (" WHERE lower(email) LIKE lower(?) ESCAPE '!'", 1),
+        "nickname" => (" WHERE lower(nickname) LIKE lower(?) ESCAPE '!'", 1),
         _ => (
-            " WHERE (email LIKE ? ESCAPE '\\\\' OR nickname LIKE ? ESCAPE '\\\\')",
+            " WHERE (lower(email) LIKE lower(?) ESCAPE '!' OR lower(nickname) LIKE lower(?) ESCAPE '!')",
             2,
         ),
     }
@@ -65,7 +66,7 @@ pub async fn list(
     let pattern = format!("%{}%", escape_like(&q.q));
 
     let count_sql = format!("SELECT COUNT(*) FROM users{cond}");
-    let mut cq = sqlx::query_scalar::<_, i64>(&count_sql);
+    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql);
     for _ in 0..n {
         cq = cq.bind(&pattern);
     }
@@ -75,14 +76,14 @@ pub async fn list(
         "SELECT id, email, nickname, role, status, created_at FROM users{cond} \
          ORDER BY id DESC LIMIT ? OFFSET ?"
     );
-    let mut rq = sqlx::query_as::<_, Row>(&sql);
+    let mut rq = crate::framework::dialect::query_as::<Row>(&sql);
     for _ in 0..n {
         rq = rq.bind(&pattern);
     }
     let offset = u64::from(q.page - 1) * u64::from(per_page);
     let rows = rq
-        .bind(u64::from(per_page))
-        .bind(offset)
+        .bind(i64::from(per_page))
+        .bind(offset as i64)
         .fetch_all(pool)
         .await?;
     let items = rows
@@ -119,7 +120,7 @@ async fn is_last_active_admin(
     if role != "admin" || status != "active" {
         return Ok(false);
     }
-    let other: Option<i64> = sqlx::query_scalar(
+    let other: Option<i64> = crate::framework::dialect::query_scalar(
         "SELECT id FROM users WHERE role = 'admin' AND status = 'active' AND id <> ? \
          LIMIT 1 FOR UPDATE",
     )
@@ -134,7 +135,7 @@ async fn lock_target(
     tx: &mut sqlx::Transaction<'_, Db>,
     user_id: i64,
 ) -> Result<Option<(String, String)>, sqlx::Error> {
-    sqlx::query_as("SELECT role, status FROM users WHERE id = ? FOR UPDATE")
+    crate::framework::dialect::query_as("SELECT role, status FROM users WHERE id = ? FOR UPDATE")
         .bind(user_id)
         .fetch_optional(&mut **tx)
         .await
@@ -161,10 +162,10 @@ pub async fn update(
     {
         return Ok(Outcome::LastAdmin);
     }
-    sqlx::query(
-        "UPDATE users SET nickname = ?, role = ?, status = ?, \
-         email_verified_at = IF(? = 'active', COALESCE(email_verified_at, UTC_TIMESTAMP()), email_verified_at) \
-         WHERE id = ?",
+    crate::framework::dialect::query(
+        &format!("UPDATE users SET nickname = ?, role = ?, status = ?, \
+         email_verified_at = CASE WHEN ? = 'active' THEN COALESCE(email_verified_at, {UTC_NOW}) ELSE email_verified_at END \
+         WHERE id = ?"),
     )
     .bind(nickname)
     .bind(role)

@@ -5,6 +5,7 @@ use crate::app::models::board::Board;
 use crate::app::services::board_admin;
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
+use crate::framework::db_value::DbValue;
 use axum::http::StatusCode;
 use serde::Serialize;
 
@@ -74,7 +75,7 @@ struct Row {
 }
 
 pub async fn index(ctx: Ctx) -> AppResult {
-    let rows: Vec<Row> = sqlx::query_as(
+    let rows: Vec<Row> = crate::framework::dialect::query_as(
         "SELECT b.*, (SELECT COUNT(*) FROM posts p WHERE p.board_id = b.id) AS post_count \
          FROM boards b ORDER BY b.id",
     )
@@ -115,7 +116,7 @@ async fn reject(ctx: &Ctx, msg: &str) -> AppResult {
 async fn validate(
     ctx: &Ctx,
     slug_rule: &str,
-) -> Result<Result<Vec<(&'static str, String)>, String>, AppError> {
+) -> Result<Result<Vec<(&'static str, DbValue)>, String>, AppError> {
     ctx.validate_or_back(&[
         ("slug=슬러그", slug_rule),
         ("name=이름", "required|max_length[80]"),
@@ -144,31 +145,42 @@ async fn validate(
         }
     };
     Ok(Ok(vec![
-        ("slug", slug),
-        ("name", get("name")),
-        ("description", get("description")),
-        ("skin", get("skin")),
-        ("per_page", per_page.to_string()),
-        ("perm_list", get("perm_list")),
-        ("perm_read", get("perm_read")),
-        ("perm_write", get("perm_write")),
-        ("perm_comment", get("perm_comment")),
+        ("slug", slug.into()),
+        ("name", get("name").into()),
+        ("description", get("description").into()),
+        ("skin", get("skin").into()),
+        ("per_page", per_page.into()),
+        ("perm_list", get("perm_list").into()),
+        ("perm_read", get("perm_read").into()),
+        ("perm_write", get("perm_write").into()),
+        ("perm_comment", get("perm_comment").into()),
     ]))
 }
 
-fn as_pairs<'a>(v: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a String)> {
-    v.iter().map(|(k, s)| (*k, s)).collect()
+/// 검증된 값 목록의 첫 항목(슬러그) 문자열.
+fn slug_of<'a>(v: &'a [(&'static str, DbValue)]) -> &'a str {
+    match v.first() {
+        Some((_, DbValue::Text(s))) => s,
+        _ => "",
+    }
+}
+
+fn as_pairs(v: &[(&'static str, DbValue)]) -> Vec<(&'static str, DbValue)> {
+    v.to_vec()
 }
 
 /// 쓰기 실패가 사전 검증 뒤 동시 생성 경쟁(슬러그 UNIQUE 위반)인지 확인한다.
 async fn slug_taken(ctx: &Ctx, slug: &str, except_id: i64) -> bool {
-    sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM boards WHERE slug = ? AND id <> ?")
-        .bind(slug)
-        .bind(except_id)
-        .fetch_one(&ctx.db)
-        .await
-        .map(|n| n > 0)
-        .unwrap_or(false)
+    crate::framework::dialect::query_scalar::<i64>(&format!(
+        "SELECT COUNT(*) FROM boards WHERE {} AND id <> ?",
+        crate::framework::dialect::eq_ci("slug")
+    ))
+    .bind(slug)
+    .bind(except_id)
+    .fetch_one(&ctx.db)
+    .await
+    .map(|n| n > 0)
+    .unwrap_or(false)
 }
 
 pub async fn store(ctx: Ctx) -> AppResult {
@@ -177,7 +189,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
         Err(msg) => return reject(&ctx, &msg).await,
     };
     if let Err(e) = Board::insert(&ctx.db, &as_pairs(&vals)).await {
-        if slug_taken(&ctx, &vals[0].1, 0).await {
+        if slug_taken(&ctx, slug_of(&vals), 0).await {
             return reject(&ctx, "이미 사용 중인 슬러그입니다.").await;
         }
         return Err(e);
@@ -196,7 +208,7 @@ pub async fn update(ctx: Ctx) -> AppResult {
         Err(msg) => return reject(&ctx, &msg).await,
     };
     if let Err(e) = Board::update(&ctx.db, b.id, &as_pairs(&vals)).await {
-        if slug_taken(&ctx, &vals[0].1, b.id).await {
+        if slug_taken(&ctx, slug_of(&vals), b.id).await {
             return reject(&ctx, "이미 사용 중인 슬러그입니다.").await;
         }
         return Err(e);

@@ -3,7 +3,7 @@
 //! - 업로드 테마: 뷰는 비공개 저장소(`storage/themes/<slug>/views`), 정적 파일은 `public/uploads/themes/<slug>`.
 //! - 활성 테마는 항상 정확히 1개. 적용은 `aileno::theme::set_overlay` 로 재시작 없이 바뀐다.
 
-use crate::app::models::theme::Theme;
+use crate::app::models::theme::{Theme, ThemeId};
 use crate::framework::db::DbPool;
 use aileno::theme::{set_overlay, ThemeOverlay};
 use std::collections::HashSet;
@@ -188,7 +188,7 @@ fn safe_slug(slug: &str) -> bool {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Install {
-    Created(u64),
+    Created(ThemeId),
     SlugTaken,
 }
 
@@ -282,19 +282,19 @@ pub async fn install(
         return Err(e.into());
     }
 
-    let res = sqlx::query(
+    let res = crate::framework::dialect::insert_id(
         "INSERT INTO themes (slug, name, version, builtin, active, hash, size) \
-         VALUES (?, ?, ?, 0, 0, ?, ?)",
+         VALUES (?, ?, ?, FALSE, FALSE, ?, ?)",
     )
     .bind(slug)
     .bind(name)
     .bind(version)
     .bind(hash)
     .bind(size)
-    .execute(pool)
+    .fetch(pool)
     .await;
     let id = match res {
-        Ok(r) => r.last_insert_id(),
+        Ok(r) => r as ThemeId,
         Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
             cleanup_tmp();
             return Ok(Install::SlugTaken);
@@ -312,7 +312,7 @@ pub async fn install(
     if let Err(e) = moved {
         cleanup_tmp();
         remove_dirs(slug);
-        let _ = sqlx::query("DELETE FROM themes WHERE id = ?")
+        let _ = crate::framework::dialect::query("DELETE FROM themes WHERE id = ?")
             .bind(id)
             .execute(pool)
             .await;
@@ -322,33 +322,34 @@ pub async fn install(
 }
 
 pub async fn list(pool: &DbPool) -> Result<Vec<Theme>, sqlx::Error> {
-    sqlx::query_as("SELECT * FROM themes ORDER BY builtin DESC, id ASC")
+    crate::framework::dialect::query_as("SELECT * FROM themes ORDER BY builtin DESC, id ASC")
         .fetch_all(pool)
         .await
 }
 
-pub async fn find(pool: &DbPool, id: u64) -> Result<Option<Theme>, sqlx::Error> {
-    sqlx::query_as("SELECT * FROM themes WHERE id = ?")
+pub async fn find(pool: &DbPool, id: ThemeId) -> Result<Option<Theme>, sqlx::Error> {
+    crate::framework::dialect::query_as("SELECT * FROM themes WHERE id = ?")
         .bind(id)
         .fetch_optional(pool)
         .await
 }
 
 /// 활성 테마를 바꾼다(항상 정확히 1개). 행이 없으면 `false`. 커밋 후 오버레이에 반영한다.
-pub async fn activate(pool: &DbPool, id: u64) -> Result<bool, sqlx::Error> {
+pub async fn activate(pool: &DbPool, id: ThemeId) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
     // 대상 행을 잠가 동시 삭제와의 경합을 막는다(없으면 롤백되어 변경 없음)
-    let locked: Option<u64> = sqlx::query_scalar("SELECT id FROM themes WHERE id = ? FOR UPDATE")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let locked: Option<ThemeId> =
+        crate::framework::dialect::query_scalar("SELECT id FROM themes WHERE id = ? FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
     if locked.is_none() {
         return Ok(false);
     }
-    sqlx::query("UPDATE themes SET active = 0")
+    crate::framework::dialect::query("UPDATE themes SET active = FALSE")
         .execute(&mut *tx)
         .await?;
-    let r = sqlx::query("UPDATE themes SET active = 1 WHERE id = ?")
+    let r = crate::framework::dialect::query("UPDATE themes SET active = TRUE WHERE id = ?")
         .bind(id)
         .execute(&mut *tx)
         .await?;
@@ -373,7 +374,7 @@ pub enum DeleteOutcome {
 }
 
 /// 내장·활성 테마는 지울 수 없다. 삭제하면 두 디렉터리도 지운다.
-pub async fn delete(pool: &DbPool, id: u64) -> Result<DeleteOutcome, sqlx::Error> {
+pub async fn delete(pool: &DbPool, id: ThemeId) -> Result<DeleteOutcome, sqlx::Error> {
     let Some(t) = find(pool, id).await? else {
         return Ok(DeleteOutcome::NotFound);
     };
@@ -384,10 +385,12 @@ pub async fn delete(pool: &DbPool, id: u64) -> Result<DeleteOutcome, sqlx::Error
         return Ok(DeleteOutcome::Active);
     }
     // active 조건을 걸어 활성화와의 경합에서도 활성 행이 지워지지 않게 한다
-    let r = sqlx::query("DELETE FROM themes WHERE id = ? AND builtin = 0 AND active = 0")
-        .bind(id)
-        .execute(pool)
-        .await?;
+    let r = crate::framework::dialect::query(
+        "DELETE FROM themes WHERE id = ? AND builtin = FALSE AND active = FALSE",
+    )
+    .bind(id)
+    .execute(pool)
+    .await?;
     if r.rows_affected() == 0 {
         return Ok(DeleteOutcome::Active);
     }
@@ -399,9 +402,10 @@ pub async fn delete(pool: &DbPool, id: u64) -> Result<DeleteOutcome, sqlx::Error
 
 /// DB 의 활성 행을 읽어 오버레이를 설정한다. 문제가 있으면 경고 로그 후 기본(오버레이 없음)으로 폴백한다.
 pub async fn apply_active(pool: &DbPool) -> Result<(), sqlx::Error> {
-    let active: Option<Theme> = sqlx::query_as("SELECT * FROM themes WHERE active = 1 LIMIT 1")
-        .fetch_optional(pool)
-        .await?;
+    let active: Option<Theme> =
+        crate::framework::dialect::query_as("SELECT * FROM themes WHERE active = TRUE LIMIT 1")
+            .fetch_optional(pool)
+            .await?;
     let Some(t) = active else {
         tracing::warn!("활성 테마 행이 없어 기본 테마로 폴백");
         set_overlay(None);

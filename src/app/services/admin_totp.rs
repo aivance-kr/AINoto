@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use totp_lite::{totp_custom, Sha1, DEFAULT_STEP};
 
 use crate::framework::db::DbPool;
+use crate::framework::dialect::UTC_NOW;
 
 const ISSUER: &str = "AINoto";
 const DIGITS: u32 = 6;
@@ -167,7 +168,7 @@ pub struct TotpRow {
 }
 
 pub async fn find(pool: &DbPool, user_id: i64) -> Result<Option<TotpRow>, String> {
-    let row: Option<(String, String, bool)> = sqlx::query_as(
+    let row: Option<(String, String, bool)> = crate::framework::dialect::query_as(
         "SELECT secret_encrypted, nonce, enabled_at IS NOT NULL FROM admin_totp WHERE user_id = ?",
     )
     .bind(user_id)
@@ -183,7 +184,7 @@ pub async fn find(pool: &DbPool, user_id: i64) -> Result<Option<TotpRow>, String
 
 /// 로그인에 TOTP 를 요구하는지(활성화된 행이 있는지). 복호화는 하지 않는다.
 pub async fn is_enabled(pool: &DbPool, user_id: i64) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar::<_, i64>(
+    crate::framework::dialect::query_scalar::<i64>(
         "SELECT COUNT(*) FROM admin_totp WHERE user_id = ? AND enabled_at IS NOT NULL",
     )
     .bind(user_id)
@@ -195,9 +196,11 @@ pub async fn is_enabled(pool: &DbPool, user_id: i64) -> Result<bool, sqlx::Error
 /// 등록 중 시크릿을 새로 저장한다(이미 있으면 덮어쓰지 않는다 → 새로고침해도 QR 이 같다).
 pub async fn create_pending(pool: &DbPool, user_id: i64, secret: &str) -> Result<(), String> {
     let (ct, nonce) = encrypt_secret(secret, &key()?)?;
-    sqlx::query(
-        "INSERT IGNORE INTO admin_totp (user_id, secret_encrypted, nonce) VALUES (?, ?, ?)",
-    )
+    crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
+        "admin_totp",
+        "user_id, secret_encrypted, nonce",
+        "?, ?, ?",
+    ))
     .bind(user_id)
     .bind(ct)
     .bind(nonce)
@@ -210,10 +213,12 @@ pub async fn create_pending(pool: &DbPool, user_id: i64, secret: &str) -> Result
 /// 활성화하고 복구 코드를 새로 발급한다(평문 반환). 한 트랜잭션.
 pub async fn enable(pool: &DbPool, user_id: i64) -> Result<Vec<String>, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    sqlx::query("UPDATE admin_totp SET enabled_at = UTC_TIMESTAMP() WHERE user_id = ?")
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
+    crate::framework::dialect::query(&format!(
+        "UPDATE admin_totp SET enabled_at = {UTC_NOW} WHERE user_id = ?"
+    ))
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
     let codes = replace_recovery_codes(&mut tx, user_id).await?;
     tx.commit().await?;
     Ok(codes)
@@ -230,17 +235,19 @@ async fn replace_recovery_codes(
     tx: &mut sqlx::Transaction<'_, crate::framework::db::Db>,
     user_id: i64,
 ) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query("DELETE FROM admin_recovery_codes WHERE user_id = ?")
+    crate::framework::dialect::query("DELETE FROM admin_recovery_codes WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut **tx)
         .await?;
     let codes = generate_recovery_codes();
     for c in &codes {
-        sqlx::query("INSERT INTO admin_recovery_codes (user_id, code_hash) VALUES (?, ?)")
-            .bind(user_id)
-            .bind(hash_recovery_code(c))
-            .execute(&mut **tx)
-            .await?;
+        crate::framework::dialect::query(
+            "INSERT INTO admin_recovery_codes (user_id, code_hash) VALUES (?, ?)",
+        )
+        .bind(user_id)
+        .bind(hash_recovery_code(c))
+        .execute(&mut **tx)
+        .await?;
     }
     Ok(codes)
 }
@@ -255,10 +262,10 @@ pub async fn consume_recovery(
     if code.len() != 12 || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Ok(false);
     }
-    let n = sqlx::query(
-        "UPDATE admin_recovery_codes SET used_at = UTC_TIMESTAMP() \
-         WHERE user_id = ? AND code_hash = ? AND used_at IS NULL",
-    )
+    let n = crate::framework::dialect::query(&format!(
+        "UPDATE admin_recovery_codes SET used_at = {UTC_NOW} \
+         WHERE user_id = ? AND code_hash = ? AND used_at IS NULL"
+    ))
     .bind(user_id)
     .bind(hash_recovery_code(&code))
     .execute(pool)
@@ -268,7 +275,7 @@ pub async fn consume_recovery(
 }
 
 pub async fn remaining_recovery(pool: &DbPool, user_id: i64) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar(
+    crate::framework::dialect::query_scalar(
         "SELECT COUNT(*) FROM admin_recovery_codes WHERE user_id = ? AND used_at IS NULL",
     )
     .bind(user_id)
@@ -279,11 +286,11 @@ pub async fn remaining_recovery(pool: &DbPool, user_id: i64) -> Result<i64, sqlx
 /// TOTP 와 복구 코드를 모두 지운다.
 pub async fn disable(pool: &DbPool, user_id: i64) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
-    sqlx::query("DELETE FROM admin_recovery_codes WHERE user_id = ?")
+    crate::framework::dialect::query("DELETE FROM admin_recovery_codes WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM admin_totp WHERE user_id = ?")
+    crate::framework::dialect::query("DELETE FROM admin_totp WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut *tx)
         .await?;

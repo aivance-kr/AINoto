@@ -13,7 +13,7 @@ AILeno 와 같은 저장소·같은 서버(`~/AILeno`)를 쓰며 서비스·포�
 
 ## 서버 최초 1회 준비
 
-1. 저장소를 `~/AILeno`에 클론하고, 사용할 MySQL DB(AINoto 전용)를 만듭니다.
+1. 저장소를 `~/AILeno`에 클론하고, 사용할 DB(MySQL/MariaDB, 또는 PostgreSQL. AINoto 전용)를 만듭니다. PostgreSQL 을 쓰려면 저장소 변수 `AINOTO_DB=postgres` 를 두어 Deploy 가 `--no-default-features --features postgres` 로 빌드하게 하고, `DATABASE_URL` 은 `postgres://` 로 씁니다. 레거시 `/api/v1`(CI4 `tb_*` 호환 API)은 MySQL 빌드에서만 켜집니다.
 2. Actions 에서 Deploy 워크플로를 한 번 실행합니다. 서비스 등록 전이라 AINoto 재시작 단계에서 실패해도 정상이고, 바이너리는 `bin/ainoto` 에 놓입니다.
 3. 서버에서 설치 스크립트를 실행합니다(배포 계정).
 

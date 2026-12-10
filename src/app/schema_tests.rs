@@ -1,18 +1,42 @@
-//! 마이그레이션·모델 통합 테스트 (로컬 MySQL).
+//! 마이그레이션·모델 통합 테스트 (MySQL·MariaDB·PostgreSQL).
 //! 실행: `TEST_DATABASE_URL=mysql://user:pw@127.0.0.1:3306/aileno_test cargo test -p ainoto`
+//! (PostgreSQL 빌드는 `postgres://…` 와 `--no-default-features --features postgres`)
 //! 미설정이면 로컬에서는 건너뛰고 CI 에서는 실패한다. DB 이름은 `_test` 로 끝나야 한다.
 //! 테스트마다 임시 스키마를 만들었다가 지운다.
 
 use crate::app::{database::seeds::admin_seeder, models::*};
 use crate::framework::db::DbPool;
 use crate::framework::db::Model;
-use sqlx::{
-    migrate::Migrator,
-    mysql::{MySqlConnectOptions, MySqlPoolOptions},
-};
+use crate::framework::dialect::{interval, UTC_NOW};
+#[cfg(feature = "mysql")]
+use sqlx::mysql::MySqlConnectOptions as ConnectOptions;
+#[cfg(feature = "postgres")]
+use sqlx::postgres::PgConnectOptions as ConnectOptions;
+use sqlx::{migrate::Migrator, pool::PoolOptions};
 use std::str::FromStr;
 
+#[cfg(feature = "mysql")]
 pub(crate) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+#[cfg(feature = "postgres")]
+pub(crate) static MIGRATOR: Migrator = sqlx::migrate!("./migrations-postgres");
+
+/// 테스트마다 만드는 임시 DB 의 생성·삭제 SQL.
+#[cfg(feature = "mysql")]
+fn create_db_sql(name: &str) -> String {
+    format!("CREATE DATABASE `{name}` CHARACTER SET utf8mb4")
+}
+#[cfg(feature = "mysql")]
+fn drop_db_sql(name: &str) -> String {
+    format!("DROP DATABASE `{name}`")
+}
+#[cfg(feature = "postgres")]
+fn create_db_sql(name: &str) -> String {
+    format!("CREATE DATABASE \"{name}\"")
+}
+#[cfg(feature = "postgres")]
+fn drop_db_sql(name: &str) -> String {
+    format!("DROP DATABASE \"{name}\"")
+}
 
 /// 임시 스키마에서 `body` 를 실행하고 항상 스키마를 정리한다. 설정이 없으면 건너뛴다.
 pub(crate) async fn with_schema<F, Fut>(body: F)
@@ -28,7 +52,7 @@ where
         eprintln!("⏭️  TEST_DATABASE_URL 미설정 → DB 테스트 건너뜀");
         return;
     };
-    let options = MySqlConnectOptions::from_str(&url).expect("TEST_DATABASE_URL 형식 오류");
+    let options = ConnectOptions::from_str(&url).expect("TEST_DATABASE_URL 형식 오류");
     let base = options.get_database().expect("DB 이름 필요").to_string();
     assert!(
         base.ends_with("_test"),
@@ -36,11 +60,11 @@ where
     );
     let schema = format!("{base}_{}", uuid_like());
     let admin = DbPool::connect_with(options.clone()).await.unwrap();
-    sqlx::query(&format!("CREATE DATABASE `{schema}` CHARACTER SET utf8mb4"))
+    crate::framework::dialect::query(&create_db_sql(&schema))
         .execute(&admin)
         .await
         .unwrap();
-    let pool = MySqlPoolOptions::new()
+    let pool = PoolOptions::<crate::framework::db::Db>::new()
         .max_connections(2)
         .connect_with(options.database(&schema))
         .await
@@ -49,7 +73,7 @@ where
     let result = tokio::spawn(body(pool.clone())).await;
 
     pool.close().await;
-    sqlx::query(&format!("DROP DATABASE `{schema}`"))
+    crate::framework::dialect::query(&drop_db_sql(&schema))
         .execute(&admin)
         .await
         .ok();
@@ -69,14 +93,18 @@ fn uuid_like() -> String {
     format!("{:x}{:x}{:x}", n, std::process::id(), seq)
 }
 
+#[cfg(feature = "mysql")]
+const TABLES_SQL: &str = "SELECT CAST(TABLE_NAME AS CHAR) FROM information_schema.TABLES \
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> '_sqlx_migrations'";
+#[cfg(feature = "postgres")]
+const TABLES_SQL: &str = "SELECT CAST(table_name AS TEXT) FROM information_schema.tables \
+     WHERE table_schema = current_schema() AND table_name <> '_sqlx_migrations'";
+
 async fn tables(pool: &DbPool) -> Vec<String> {
-    let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT CAST(TABLE_NAME AS CHAR) FROM information_schema.TABLES \
-         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> '_sqlx_migrations'",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    let rows: Vec<(String,)> = crate::framework::dialect::query_as(TABLES_SQL)
+        .fetch_all(pool)
+        .await
+        .unwrap();
     // 정렬은 DB 콜레이션(MySQL·MariaDB 가 `_` 순서를 달리 둔다)에 맡기지 않고 바이트 순으로 한다
     let mut names: Vec<String> = rows.into_iter().map(|r| r.0).collect();
     names.sort();
@@ -119,21 +147,21 @@ async fn migrations_apply_and_roll_back() {
 async fn models_decode_every_table_and_cascade_works() {
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.unwrap();
-        sqlx::query("INSERT INTO users (email, password_hash, nickname) VALUES ('a@example.com', 'h', 'nick')")
+        crate::framework::dialect::query("INSERT INTO users (email, password_hash, nickname) VALUES ('a@example.com', 'h', 'nick')")
             .execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (1, 'verify', REPEAT('a', 64), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY))")
+        crate::framework::dialect::query(&format!("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (1, 'verify', REPEAT('a', 64), {UTC_NOW} + {iv0})", iv0=interval("1", "DAY")))
             .execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO boards (slug, name) VALUES ('free', '자유')")
+        crate::framework::dialect::query("INSERT INTO boards (slug, name) VALUES ('free', '자유')")
             .execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO posts (board_id, user_id, title, content) VALUES (1, 1, '제목', '<p>내용</p>')")
+        crate::framework::dialect::query("INSERT INTO posts (board_id, user_id, title, content) VALUES (1, 1, '제목', '<p>내용</p>')")
             .execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO tags (name) VALUES ('rust')").execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO post_tags (post_id, tag_id) VALUES (1, 1)").execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO files (user_id, kind, original_name, path, size) VALUES (1, 'image', 'a.png', 'uploads/a.png', 10)")
+        crate::framework::dialect::query("INSERT INTO tags (name) VALUES ('rust')").execute(&pool).await.unwrap();
+        crate::framework::dialect::query("INSERT INTO post_tags (post_id, tag_id) VALUES (1, 1)").execute(&pool).await.unwrap();
+        crate::framework::dialect::query("INSERT INTO files (user_id, kind, original_name, path, size) VALUES (1, 'image', 'a.png', 'uploads/a.png', 10)")
             .execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO post_views (post_id, ip_hash, view_date) VALUES (1, REPEAT('b', 64), CURDATE())")
+        crate::framework::dialect::query("INSERT INTO post_views (post_id, ip_hash, view_date) VALUES (1, REPEAT('b', 64), CURRENT_DATE)")
             .execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO comments (post_id, user_id, content) VALUES (1, 1, '댓글')")
+        crate::framework::dialect::query("INSERT INTO comments (post_id, user_id, content) VALUES (1, 1, '댓글')")
             .execute(&pool).await.unwrap();
 
         // 기본값 + FromRow 디코딩 (TIMESTAMP → DateTime<Utc>, ENUM → String)
@@ -150,21 +178,21 @@ async fn models_decode_every_table_and_cascade_works() {
         let file = file::File::find(&pool, 1).await.unwrap().expect("file");
         assert!(file.post_id.is_none());
         let views: Vec<post_view::PostView> =
-            sqlx::query_as("SELECT * FROM post_views").fetch_all(&pool).await.unwrap();
+            crate::framework::dialect::query_as("SELECT * FROM post_views").fetch_all(&pool).await.unwrap();
         assert_eq!(views.len(), 1);
 
         // 이메일 유니크
-        let dup = sqlx::query("INSERT INTO users (email, password_hash, nickname) VALUES ('a@example.com', 'h', 'x')")
+        let dup = crate::framework::dialect::query("INSERT INTO users (email, password_hash, nickname) VALUES ('a@example.com', 'h', 'x')")
             .execute(&pool).await;
         assert!(dup.is_err());
 
         // 게시글 삭제 → 댓글·post_tags·post_views 캐스케이드, 파일은 남는다
-        sqlx::query("DELETE FROM posts WHERE id = 1").execute(&pool).await.unwrap();
+        crate::framework::dialect::query("DELETE FROM posts WHERE id = 1").execute(&pool).await.unwrap();
         for t in ["comments", "post_tags", "post_views"] {
-            let (n,): (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM {t}")).fetch_one(&pool).await.unwrap();
+            let (n,): (i64,) = crate::framework::dialect::query_as(&format!("SELECT COUNT(*) FROM {t}")).fetch_one(&pool).await.unwrap();
             assert_eq!(n, 0, "{t} 캐스케이드 실패");
         }
-        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM files").fetch_one(&pool).await.unwrap();
+        let (n,): (i64,) = crate::framework::dialect::query_as("SELECT COUNT(*) FROM files").fetch_one(&pool).await.unwrap();
         assert_eq!(n, 1);
     })
     .await;
@@ -182,7 +210,7 @@ async fn admin_seeder_creates_one_admin_and_is_idempotent() {
         std::env::remove_var("ADMIN_SEED_EMAIL");
         std::env::remove_var("ADMIN_SEED_PASSWORD");
 
-        let rows: Vec<user::User> = sqlx::query_as("SELECT * FROM users")
+        let rows: Vec<user::User> = crate::framework::dialect::query_as("SELECT * FROM users")
             .fetch_all(&pool)
             .await
             .unwrap();
@@ -237,24 +265,29 @@ fn layouts_render_with_child_blocks() {
 async fn themes_seed_has_four_builtin_rows_with_default_active() {
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.unwrap();
-        let slugs: Vec<(String, bool, bool)> =
-            sqlx::query_as("SELECT slug, builtin, active FROM themes ORDER BY id")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
+        let slugs: Vec<(String, bool, bool)> = crate::framework::dialect::query_as(
+            "SELECT slug, builtin, active FROM themes ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
         let names: Vec<&str> = slugs.iter().map(|r| r.0.as_str()).collect();
         assert_eq!(names, ["default", "dark", "violet", "spring"]);
         assert!(slugs.iter().all(|r| r.1), "시드는 모두 builtin");
         let active: Vec<&str> = slugs.iter().filter(|r| r.2).map(|r| r.0.as_str()).collect();
         assert_eq!(active, ["default"], "활성은 default 1행");
-        let dup = sqlx::query("INSERT INTO themes (slug, name) VALUES ('dark', 'x')")
-            .execute(&pool)
-            .await;
+        let dup = crate::framework::dialect::query(
+            "INSERT INTO themes (slug, name) VALUES ('dark', 'x')",
+        )
+        .execute(&pool)
+        .await;
         assert!(dup.is_err(), "slug UNIQUE");
-        let all = sqlx::query_as::<_, crate::app::models::theme::Theme>("SELECT * FROM themes")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+        let all = crate::framework::dialect::query_as::<crate::app::models::theme::Theme>(
+            "SELECT * FROM themes",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
         assert_eq!(all.len(), 4, "Theme 모델 디코드");
     })
     .await;

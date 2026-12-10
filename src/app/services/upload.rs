@@ -7,6 +7,7 @@
 //! - 첨부파일: `storage/attachments/` (정적 서빙 밖). `GET /files/:id` 가 `can_read` 확인 후에만 내려준다.
 
 use crate::framework::db::DbPool;
+use crate::framework::dialect::{interval, SIGNED};
 use crate::framework::upload::UploadedFile;
 use std::path::PathBuf;
 
@@ -89,10 +90,10 @@ pub fn upload_rate_per_min() -> i64 {
 
 /// 사용자의 미연결 이미지 `(개수, 총 바이트)`
 pub async fn orphan_usage(pool: &DbPool, user_id: i64) -> Result<(i64, i64), sqlx::Error> {
-    let (n, total): (i64, i64) = sqlx::query_as(
-        "SELECT COUNT(*), CAST(COALESCE(SUM(size), 0) AS SIGNED) FROM files \
-         WHERE user_id = ? AND kind = 'image' AND post_id IS NULL",
-    )
+    let (n, total): (i64, i64) = crate::framework::dialect::query_as(&format!(
+        "SELECT COUNT(*), CAST(COALESCE(SUM(size), 0) AS {SIGNED}) FROM files \
+         WHERE user_id = ? AND kind = 'image' AND post_id IS NULL"
+    ))
     .bind(user_id)
     .fetch_one(pool)
     .await?;
@@ -238,7 +239,7 @@ pub async fn save_image(pool: &DbPool, user_id: i64, f: &UploadedFile) -> Result
     tokio::fs::write(&disk, &f.bytes)
         .await
         .map_err(|e| format!("이미지 저장 실패: {e}"))?;
-    let res = sqlx::query(
+    let res = crate::framework::dialect::insert_id(
         "INSERT INTO files (user_id, kind, original_name, path, mime, size) \
          VALUES (?, 'image', ?, ?, ?, ?)",
     )
@@ -247,10 +248,10 @@ pub async fn save_image(pool: &DbPool, user_id: i64, f: &UploadedFile) -> Result
     .bind(&rel)
     .bind(&f.content_type)
     .bind(f.size() as i64)
-    .execute(pool)
+    .fetch(pool)
     .await;
     match res {
-        Ok(r) => Ok(r.last_insert_id() as i64),
+        Ok(r) => Ok(r as i64),
         Err(e) => {
             remove_disk(&rel).await;
             Err(e.to_string())
@@ -274,7 +275,7 @@ pub async fn save_attachment(
     tokio::fs::write(&disk, &f.bytes)
         .await
         .map_err(|e| format!("첨부 저장 실패: {e}"))?;
-    let res = sqlx::query(
+    let res = crate::framework::dialect::insert_id(
         "INSERT INTO files (post_id, user_id, kind, original_name, path, mime, size) \
          VALUES (?, ?, 'attachment', ?, ?, ?, ?)",
     )
@@ -284,10 +285,10 @@ pub async fn save_attachment(
     .bind(&rel)
     .bind(&f.content_type)
     .bind(f.size() as i64)
-    .execute(pool)
+    .fetch(pool)
     .await;
     match res {
-        Ok(r) => Ok(r.last_insert_id() as i64),
+        Ok(r) => Ok(r as i64),
         Err(e) => {
             remove_disk(&rel).await;
             Err(e.to_string())
@@ -297,27 +298,29 @@ pub async fn save_attachment(
 
 /// 글에 붙은 첨부 수
 pub async fn attachment_count(pool: &DbPool, post_id: i64) -> Result<usize, sqlx::Error> {
-    let n: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE post_id = ? AND kind = 'attachment'")
-            .bind(post_id)
-            .fetch_one(pool)
-            .await?;
+    let n: i64 = crate::framework::dialect::query_scalar(
+        "SELECT COUNT(*) FROM files WHERE post_id = ? AND kind = 'attachment'",
+    )
+    .bind(post_id)
+    .fetch_one(pool)
+    .await?;
     Ok(n as usize)
 }
 
 /// 글에 연결되지 않은 채 `ORPHAN_HOURS` 가 지난 파일을 디스크·DB 에서 지운다. 지운 행 수를 돌려준다.
 pub async fn purge_orphan_files(pool: &DbPool) -> Result<u64, sqlx::Error> {
-    let rows: Vec<(i64, String)> = sqlx::query_as(
+    let rows: Vec<(i64, String)> = crate::framework::dialect::query_as(&format!(
         "SELECT id, path FROM files WHERE post_id IS NULL \
-         AND created_at < (NOW() - INTERVAL ? HOUR)",
-    )
+         AND created_at < (NOW() - {iv0})",
+        iv0 = interval("?", "HOUR")
+    ))
     .bind(ORPHAN_HOURS)
     .fetch_all(pool)
     .await?;
     let mut n = 0;
     for (id, path) in rows {
         remove_disk(&path).await;
-        n += sqlx::query("DELETE FROM files WHERE id = ? AND post_id IS NULL")
+        n += crate::framework::dialect::query("DELETE FROM files WHERE id = ? AND post_id IS NULL")
             .bind(id)
             .execute(pool)
             .await?

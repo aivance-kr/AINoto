@@ -7,7 +7,7 @@ const PW: &str = "password123";
 
 async fn make_admin(pool: &DbPool, email: &str) -> i64 {
     let id = add_user(pool, email, "active").await;
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await
@@ -31,7 +31,7 @@ async fn setup_admin(c: &mut Client, pool: &DbPool) -> i64 {
 
 async fn bulk_users(pool: &DbPool, n: i64, prefix: &str) {
     for i in 0..n {
-        sqlx::query(
+        crate::framework::dialect::query(
             "INSERT INTO users (email, password_hash, nickname, role, status) \
              VALUES (?, 'x', ?, 'member', 'active')",
         )
@@ -44,7 +44,7 @@ async fn bulk_users(pool: &DbPool, n: i64, prefix: &str) {
 }
 
 async fn col(pool: &DbPool, id: i64, column: &str) -> String {
-    sqlx::query_scalar(&format!("SELECT {column} FROM users WHERE id = ?"))
+    crate::framework::dialect::query_scalar(&format!("SELECT {column} FROM users WHERE id = ?"))
         .bind(id)
         .fetch_one(pool)
         .await
@@ -114,10 +114,12 @@ async fn paging_keeps_query_across_list_detail_and_edit() {
         let r = c.get("/admin/members?q=pg&field=email&page=3").await;
         assert!(r.body.contains("pg00@test.dev") && !r.body.contains("pg44@test.dev"));
         // 상세·수정 링크도 목록 쿼리를 달고 간다
-        let id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE email = 'pg00@test.dev'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let id: i64 = crate::framework::dialect::query_scalar(
+            "SELECT id FROM users WHERE email = 'pg00@test.dev'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert!(r.body.contains(&format!("/admin/members/{id}?q=pg")));
         let r = c
             .get(&format!("/admin/members/{id}?q=pg&field=email&page=3"))
@@ -239,13 +241,13 @@ async fn two_active_admins_allow_demoting_one() {
         setup_admin(&mut c, &pool).await;
         // 두 번째 운영자는 pending 이라 '활성 운영자'가 아니다 → root 가 유일한 활성 운영자
         let other = make_admin(&pool, "o@test.dev").await;
-        sqlx::query("UPDATE users SET status = 'pending' WHERE id = ?")
+        crate::framework::dialect::query("UPDATE users SET status = 'pending' WHERE id = ?")
             .bind(other)
             .execute(&pool)
             .await
             .unwrap();
         // root 를 지키는지는 위 테스트가 다루고, 여기서는 활성 운영자 2명일 때 한 명 강등은 허용
-        sqlx::query("UPDATE users SET status = 'active' WHERE id = ?")
+        crate::framework::dialect::query("UPDATE users SET status = 'active' WHERE id = ?")
             .bind(other)
             .execute(&pool)
             .await

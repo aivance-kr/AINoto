@@ -243,7 +243,7 @@ pub async fn edit_form(ctx: Ctx) -> AppResult {
     if !policy::can_edit(&post, viewer) {
         return Err(policy::denied(viewer, &action));
     }
-    let tags: Vec<String> = sqlx::query_scalar(
+    let tags: Vec<String> = crate::framework::dialect::query_scalar(
         "SELECT t.name FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
          WHERE pt.post_id = ? ORDER BY t.name",
     )

@@ -7,7 +7,7 @@ const PW: &str = "password123";
 
 async fn login_admin(c: &mut Client, pool: &DbPool) -> i64 {
     let id = add_user(pool, "root@test.dev", "active").await;
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await
@@ -37,7 +37,10 @@ fn form<'a>(slug: &'a str, name: &'a str) -> Vec<(&'a str, &'a str)> {
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    crate::framework::dialect::query_scalar(sql)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -62,10 +65,11 @@ async fn create_list_edit_roundtrip() {
         assert_eq!(list.status, 200);
         assert!(list.body.contains("free-1") && list.body.contains("자유게시판"));
 
-        let id: i64 = sqlx::query_scalar("SELECT id FROM boards WHERE slug = 'free-1'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let id: i64 =
+            crate::framework::dialect::query_scalar("SELECT id FROM boards WHERE slug = 'free-1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         let edit = c.get(&format!("/admin/boards/{id}/edit")).await;
         assert_eq!(edit.status, 200, "{}", edit.body);
         assert!(edit.body.contains(r#"value="free-1""#));
@@ -79,7 +83,7 @@ async fn create_list_edit_roundtrip() {
         ]);
         let r = c.post(&format!("/admin/boards/{id}"), &f).await;
         assert_eq!(r.location(), Some("/admin/boards"));
-        let row: (String, String, String, i16, String) = sqlx::query_as(
+        let row: (String, String, String, i16, String) = crate::framework::dialect::query_as(
             "SELECT slug, name, skin, per_page, perm_write FROM boards WHERE id = ?",
         )
         .bind(id)
@@ -132,20 +136,22 @@ async fn slug_format_and_uniqueness_are_validated() {
         c.post("/admin/boards", &form("ab", "중복")).await;
         assert_eq!(count(&pool, "SELECT COUNT(*) FROM boards").await, 2);
         // 수정 시 다른 게시판 슬러그로 변경 불가
-        let id: i64 = sqlx::query_scalar("SELECT id FROM boards WHERE slug = 'ab'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let id: i64 =
+            crate::framework::dialect::query_scalar("SELECT id FROM boards WHERE slug = 'ab'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         c.post(
             &format!("/admin/boards/{id}"),
             &form(&"a".repeat(40), "충돌"),
         )
         .await;
-        let slug: String = sqlx::query_scalar("SELECT slug FROM boards WHERE id = ?")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let slug: String =
+            crate::framework::dialect::query_scalar("SELECT slug FROM boards WHERE id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(slug, "ab");
     })
     .await;
@@ -190,34 +196,36 @@ async fn enum_and_range_values_are_validated() {
 }
 
 async fn seed_board_with_content(pool: &DbPool, slug: &str, uid: i64) -> (i64, Vec<String>) {
-    let bid = sqlx::query("INSERT INTO boards (slug, name) VALUES (?, '삭제대상')")
-        .bind(slug)
-        .execute(pool)
-        .await
-        .unwrap()
-        .last_insert_id() as i64;
-    let pid = sqlx::query(
+    let bid = crate::framework::dialect::insert_id(
+        "INSERT INTO boards (slug, name) VALUES (?, '삭제대상')",
+    )
+    .bind(slug)
+    .fetch(pool)
+    .await
+    .unwrap() as i64;
+    let pid = crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, 't', 'c', 's')",
     )
     .bind(bid)
     .bind(uid)
-    .execute(pool)
+    .fetch(pool)
     .await
     .unwrap()
-    .last_insert_id() as i64;
-    sqlx::query("INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, '댓글')")
-        .bind(pid)
-        .bind(uid)
-        .execute(pool)
-        .await
-        .unwrap();
-    let tag = sqlx::query("INSERT INTO tags (name) VALUES (?)")
+     as i64;
+    crate::framework::dialect::query(
+        "INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, '댓글')",
+    )
+    .bind(pid)
+    .bind(uid)
+    .execute(pool)
+    .await
+    .unwrap();
+    let tag = crate::framework::dialect::insert_id("INSERT INTO tags (name) VALUES (?)")
         .bind(format!("t-{slug}"))
-        .execute(pool)
+        .fetch(pool)
         .await
-        .unwrap()
-        .last_insert_id() as i64;
-    sqlx::query("INSERT INTO post_tags (post_id, tag_id) VALUES (?, ?)")
+        .unwrap() as i64;
+    crate::framework::dialect::query("INSERT INTO post_tags (post_id, tag_id) VALUES (?, ?)")
         .bind(pid)
         .bind(tag)
         .execute(pool)
@@ -238,7 +246,7 @@ async fn seed_board_with_content(pool: &DbPool, slug: &str, uid: i64) -> (i64, V
     ] {
         let disk = path.trim_start_matches('/').to_string();
         std::fs::write(&disk, b"x").unwrap();
-        sqlx::query("INSERT INTO files (post_id, user_id, kind, original_name, path, size) VALUES (?, ?, ?, 'a', ?, 1)")
+        crate::framework::dialect::query("INSERT INTO files (post_id, user_id, kind, original_name, path, size) VALUES (?, ?, ?, 'a', ?, 1)")
             .bind(pid)
             .bind(uid)
             .bind(kind)

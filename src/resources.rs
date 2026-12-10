@@ -13,7 +13,11 @@ struct EmbeddedViews;
 #[folder = "public/"]
 struct EmbeddedPublic;
 
+// 마이그레이션은 DB 방언별 디렉터리를 쓴다(MariaDB 는 MySQL 것을 그대로 쓴다).
+#[cfg(feature = "mysql")]
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+#[cfg(feature = "postgres")]
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations-postgres");
 
 pub fn register() {
     resources::register(Resources {

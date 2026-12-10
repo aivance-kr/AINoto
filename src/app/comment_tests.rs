@@ -13,18 +13,19 @@ async fn login(c: &mut Client, email: &str) {
 }
 
 async fn add_board(pool: &DbPool, slug: &str, perm_comment: &str) -> i64 {
-    sqlx::query("INSERT INTO boards (slug, name, per_page, perm_comment) VALUES (?, ?, 10, ?)")
-        .bind(slug)
-        .bind(format!("게시판-{slug}"))
-        .bind(perm_comment)
-        .execute(pool)
-        .await
-        .unwrap()
-        .last_insert_id() as i64
+    crate::framework::dialect::insert_id(
+        "INSERT INTO boards (slug, name, per_page, perm_comment) VALUES (?, ?, 10, ?)",
+    )
+    .bind(slug)
+    .bind(format!("게시판-{slug}"))
+    .bind(perm_comment)
+    .fetch(pool)
+    .await
+    .unwrap() as i64
 }
 
 async fn make_admin(pool: &DbPool, id: i64) {
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await
@@ -32,31 +33,31 @@ async fn make_admin(pool: &DbPool, id: i64) {
 }
 
 async fn add_post(pool: &DbPool, board_id: i64, user_id: i64) -> i64 {
-    sqlx::query(
+    crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary) \
          VALUES (?, ?, '제목', '<p>본문</p>', '본문')",
     )
     .bind(board_id)
     .bind(user_id)
-    .execute(pool)
+    .fetch(pool)
     .await
-    .unwrap()
-    .last_insert_id() as i64
+    .unwrap() as i64
 }
 
 async fn add_comment(pool: &DbPool, post_id: i64, user_id: i64, content: &str) -> i64 {
-    sqlx::query("INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, ?)")
-        .bind(post_id)
-        .bind(user_id)
-        .bind(content)
-        .execute(pool)
-        .await
-        .unwrap()
-        .last_insert_id() as i64
+    crate::framework::dialect::insert_id(
+        "INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, ?)",
+    )
+    .bind(post_id)
+    .bind(user_id)
+    .bind(content)
+    .fetch(pool)
+    .await
+    .unwrap() as i64
 }
 
 async fn comment_count(pool: &DbPool, post_id: i64) -> i32 {
-    sqlx::query_scalar("SELECT comment_count FROM posts WHERE id = ?")
+    crate::framework::dialect::query_scalar("SELECT comment_count FROM posts WHERE id = ?")
         .bind(post_id)
         .fetch_one(pool)
         .await
@@ -64,11 +65,13 @@ async fn comment_count(pool: &DbPool, post_id: i64) -> i32 {
 }
 
 async fn rows(pool: &DbPool, post_id: i64) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM comments WHERE post_id = ? AND deleted_at IS NULL")
-        .bind(post_id)
-        .fetch_one(pool)
-        .await
-        .unwrap()
+    crate::framework::dialect::query_scalar(
+        "SELECT COUNT(*) FROM comments WHERE post_id = ? AND deleted_at IS NULL",
+    )
+    .bind(post_id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
@@ -159,11 +162,13 @@ async fn comment_count_stays_consistent() {
         assert_eq!(comment_count(&pool, pid).await, 2);
         assert_eq!(rows(&pool, pid).await, 2);
 
-        let cid: i64 = sqlx::query_scalar("SELECT MIN(id) FROM comments WHERE post_id = ?")
-            .bind(pid)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let cid: i64 = crate::framework::dialect::query_scalar(
+            "SELECT MIN(id) FROM comments WHERE post_id = ?",
+        )
+        .bind(pid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         let del = format!("{path}/{cid}/delete");
         let r = c.post(&del, &[]).await;
         assert_eq!(r.location(), Some(&format!("/b/free/{pid}#comments")[..]));
@@ -188,7 +193,7 @@ async fn delete_only_author_or_admin() {
         let pid = add_post(&pool, bid, author).await;
         let c1 = add_comment(&pool, pid, author, "내 댓글").await;
         let c2 = add_comment(&pool, pid, author, "내 댓글2").await;
-        sqlx::query("UPDATE posts SET comment_count = 2 WHERE id = ?")
+        crate::framework::dialect::query("UPDATE posts SET comment_count = 2 WHERE id = ?")
             .bind(pid)
             .execute(&pool)
             .await

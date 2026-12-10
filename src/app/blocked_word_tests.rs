@@ -11,27 +11,26 @@ const BASE: &str = "/admin/words";
 async fn setup(pool: &DbPool) -> i64 {
     let uid = add_user(pool, "w@test.dev", "active").await;
     let admin = add_user(pool, "admin@test.dev", "active").await;
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(admin)
         .execute(pool)
         .await
         .unwrap();
-    let board =
-        sqlx::query("INSERT INTO boards (slug, name, per_page) VALUES ('free', '자유', 10)")
-            .execute(pool)
-            .await
-            .unwrap()
-            .last_insert_id();
-    sqlx::query(
+    let board = crate::framework::dialect::insert_id(
+        "INSERT INTO boards (slug, name, per_page) VALUES ('free', '자유', 10)",
+    )
+    .fetch(pool)
+    .await
+    .unwrap();
+    crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary) \
          VALUES (?, ?, '제목', '<p>본문</p>', '본문')",
     )
-    .bind(board)
+    .bind(board as i64)
     .bind(uid)
-    .execute(pool)
+    .fetch(pool)
     .await
-    .unwrap()
-    .last_insert_id() as i64
+    .unwrap() as i64
 }
 
 async fn member(base: &Client) -> Client {
@@ -56,14 +55,14 @@ async fn admin(base: &Client) -> Client {
 }
 
 async fn words(pool: &DbPool) -> Vec<String> {
-    sqlx::query_scalar("SELECT word FROM blocked_words ORDER BY id")
+    crate::framework::dialect::query_scalar("SELECT word FROM blocked_words ORDER BY id")
         .fetch_all(pool)
         .await
         .unwrap()
 }
 
 async fn id_of(pool: &DbPool, word: &str) -> i64 {
-    sqlx::query_scalar("SELECT id FROM blocked_words WHERE word = ?")
+    crate::framework::dialect::query_scalar("SELECT id FROM blocked_words WHERE word = ?")
         .bind(word)
         .fetch_one(pool)
         .await
@@ -73,7 +72,7 @@ async fn id_of(pool: &DbPool, word: &str) -> i64 {
 async fn comment(c: &mut Client, pool: &DbPool, post: i64, content: &str) -> String {
     c.post(&format!("/b/free/{post}/comments"), &[("content", content)])
         .await;
-    sqlx::query_scalar("SELECT status FROM comments WHERE content = ?")
+    crate::framework::dialect::query_scalar("SELECT status FROM comments WHERE content = ?")
         .bind(content)
         .fetch_one(pool)
         .await

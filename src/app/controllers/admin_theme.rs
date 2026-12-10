@@ -2,6 +2,7 @@
 //! 인증은 `/admin` 그룹의 AdminFilter 가 맡는다. 관리자 화면 자체는 테마를 적용하지 않는다.
 
 use crate::app::controllers::board::valid_slug;
+use crate::app::models::theme::ThemeId;
 use crate::app::services::plugin::hash_hex;
 use crate::app::services::theme::{self as svc, DeleteOutcome, Install, InstallError};
 use crate::framework::core::{AppResult, Ctx};
@@ -21,7 +22,7 @@ async fn flash_redirect(ctx: &Ctx, kind: &str, msg: &str) -> AppResult {
     ctx.redirect(BASE)
 }
 
-fn id_param(ctx: &Ctx) -> Result<u64, (StatusCode, &'static str)> {
+fn id_param(ctx: &Ctx) -> Result<ThemeId, (StatusCode, &'static str)> {
     ctx.param("id")
         .and_then(|s| s.parse().ok())
         .ok_or(NOT_FOUND)
@@ -29,7 +30,7 @@ fn id_param(ctx: &Ctx) -> Result<u64, (StatusCode, &'static str)> {
 
 #[derive(Serialize)]
 struct Row {
-    id: u64,
+    id: ThemeId,
     slug: String,
     name: String,
     version: String,

@@ -95,12 +95,13 @@ impl ListQuery {
     }
 }
 
-/// LIKE 패턴용 이스케이프(`\`, `%`, `_`). SQL 에서는 `ESCAPE '\\'` 와 함께 쓴다.
+/// LIKE 패턴용 이스케이프(`!`, `%`, `_`). SQL 에서는 `lower(col) LIKE lower(?) ESCAPE '!'` 와 함께 쓴다
+/// (`\` 는 DB 마다 문자열 리터럴 규칙이 달라 이스케이프 문자로 쓰지 않는다).
 pub fn escape_like(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
-        if matches!(c, '\\' | '%' | '_') {
-            out.push('\\');
+        if matches!(c, '!' | '%' | '_') {
+            out.push('!');
         }
         out.push(c);
     }
@@ -152,6 +153,6 @@ mod tests {
 
     #[test]
     fn like_escape() {
-        assert_eq!(escape_like(r"50%_off\"), r"50\%\_off\\");
+        assert_eq!(escape_like("50%_off!"), "50!%!_off!!");
     }
 }

@@ -4,6 +4,7 @@
 use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::post_write;
 use crate::framework::db::DbPool;
+use crate::framework::dialect::interval;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::FromRow;
@@ -59,16 +60,18 @@ pub async fn list_posts(
     page: u32,
     per_page: u32,
 ) -> Result<(Vec<TrashItem>, i64), sqlx::Error> {
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts WHERE deleted_at IS NOT NULL")
-        .fetch_one(pool)
-        .await?;
-    let rows: Vec<PostRow> = sqlx::query_as(
+    let total: i64 = crate::framework::dialect::query_scalar(
+        "SELECT COUNT(*) FROM posts WHERE deleted_at IS NOT NULL",
+    )
+    .fetch_one(pool)
+    .await?;
+    let rows: Vec<PostRow> = crate::framework::dialect::query_as(
         "SELECT p.id, b.name AS board_name, p.title, COALESCE(u.nickname, '') AS nickname, p.deleted_at \
          FROM posts p JOIN boards b ON b.id = p.board_id LEFT JOIN users u ON u.id = p.user_id \
          WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC, p.id DESC LIMIT ? OFFSET ?",
     )
-    .bind(per_page)
-    .bind(offset(page, per_page))
+    .bind(i64::from(per_page))
+    .bind(offset(page, per_page) as i64)
     .fetch_all(pool)
     .await?;
     let items = rows
@@ -91,18 +94,19 @@ pub async fn list_comments(
     page: u32,
     per_page: u32,
 ) -> Result<(Vec<TrashItem>, i64), sqlx::Error> {
-    let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM comments WHERE deleted_at IS NOT NULL")
-            .fetch_one(pool)
-            .await?;
-    let rows: Vec<CommentRow> = sqlx::query_as(
+    let total: i64 = crate::framework::dialect::query_scalar(
+        "SELECT COUNT(*) FROM comments WHERE deleted_at IS NOT NULL",
+    )
+    .fetch_one(pool)
+    .await?;
+    let rows: Vec<CommentRow> = crate::framework::dialect::query_as(
         "SELECT c.id, b.name AS board_name, p.title, c.content, COALESCE(u.nickname, '') AS nickname, c.deleted_at \
          FROM comments c JOIN posts p ON p.id = c.post_id JOIN boards b ON b.id = p.board_id \
          LEFT JOIN users u ON u.id = c.user_id \
          WHERE c.deleted_at IS NOT NULL ORDER BY c.deleted_at DESC, c.id DESC LIMIT ? OFFSET ?",
     )
-    .bind(per_page)
-    .bind(offset(page, per_page))
+    .bind(i64::from(per_page))
+    .bind(offset(page, per_page) as i64)
     .fetch_all(pool)
     .await?;
     let items = rows
@@ -121,11 +125,12 @@ pub async fn list_comments(
 
 /// 휴지통의 글만 영구 삭제한다(활성 글은 건드리지 않는다). 지웠으면 true.
 pub async fn purge_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Error> {
-    let trashed: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM posts WHERE id = ? AND deleted_at IS NOT NULL")
-            .bind(post_id)
-            .fetch_optional(pool)
-            .await?;
+    let trashed: Option<i64> = crate::framework::dialect::query_scalar(
+        "SELECT id FROM posts WHERE id = ? AND deleted_at IS NOT NULL",
+    )
+    .bind(post_id)
+    .fetch_optional(pool)
+    .await?;
     if trashed.is_none() {
         return Ok(false);
     }
@@ -136,11 +141,12 @@ pub async fn purge_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Error
 /// 휴지통에서 `KEEP_DAYS` 가 지난 글·댓글을 영구 삭제한다. (지운 글 수, 지운 댓글 수)
 /// 다시 실행해도 안전하다.
 pub async fn purge_trash(pool: &DbPool) -> Result<(u64, u64), sqlx::Error> {
-    let ids: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM posts WHERE deleted_at < (NOW() - INTERVAL ? DAY) LIMIT ?",
-    )
-    .bind(KEEP_DAYS)
-    .bind(PURGE_LIMIT)
+    let ids: Vec<i64> = crate::framework::dialect::query_scalar(&format!(
+        "SELECT id FROM posts WHERE deleted_at < (NOW() - {iv0}) LIMIT ?",
+        iv0 = interval("?", "DAY")
+    ))
+    .bind(i64::from(KEEP_DAYS))
+    .bind(i64::from(PURGE_LIMIT))
     .fetch_all(pool)
     .await?;
     let mut posts = 0;
@@ -149,12 +155,15 @@ pub async fn purge_trash(pool: &DbPool) -> Result<(u64, u64), sqlx::Error> {
         posts += 1;
     }
     // 댓글 수는 휴지통에 넣을 때 이미 줄였다
-    let comments =
-        sqlx::query("DELETE FROM comments WHERE deleted_at < (NOW() - INTERVAL ? DAY) LIMIT ?")
-            .bind(KEEP_DAYS)
-            .bind(PURGE_LIMIT)
-            .execute(pool)
-            .await?
-            .rows_affected();
+    let comments = crate::framework::dialect::query(&format!(
+        "DELETE FROM comments WHERE id IN (SELECT id FROM \
+         (SELECT id FROM comments WHERE deleted_at < (NOW() - {iv0}) LIMIT ?) AS old)",
+        iv0 = interval("?", "DAY")
+    ))
+    .bind(i64::from(KEEP_DAYS))
+    .bind(i64::from(PURGE_LIMIT))
+    .execute(pool)
+    .await?
+    .rows_affected();
     Ok((posts, comments))
 }

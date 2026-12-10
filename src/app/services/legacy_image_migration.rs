@@ -20,7 +20,7 @@ pub struct Report {
 
 /// 레거시 이미지 행(`files.path` 가 `public/uploads/` 아래)을 모두 이전한다.
 pub async fn run(pool: &DbPool) -> Result<Report, sqlx::Error> {
-    let rows: Vec<(i64, String)> = sqlx::query_as(
+    let rows: Vec<(i64, String)> = crate::framework::dialect::query_as(
         "SELECT id, path FROM files WHERE kind = 'image' \
          AND (path LIKE 'public/uploads/%' OR path LIKE '/public/uploads/%') ORDER BY id",
     )
@@ -67,8 +67,8 @@ async fn migrate_one(pool: &DbPool, id: i64, path: &str) -> Result<Outcome, sqlx
 
     // (1) 본문 URL 재작성: 이후 파일 이동 전에 죽어도 /img/<id> 는 레거시 경로 행을 서빙한다.
     let web = format!("/{}", path.trim_start_matches('/'));
-    let rewritten = sqlx::query(
-        "UPDATE posts SET content = REPLACE(content, ?, ?) WHERE LOCATE(?, content) > 0",
+    let rewritten = crate::framework::dialect::query(
+        "UPDATE posts SET content = REPLACE(content, ?, ?) WHERE POSITION(? IN content) > 0",
     )
     .bind(format!("src=\"{web}\""))
     .bind(format!("src=\"{}\"", up::image_url(id)))
@@ -99,7 +99,7 @@ async fn migrate_one(pool: &DbPool, id: i64, path: &str) -> Result<Outcome, sqlx
     };
 
     // (3) 경로 갱신
-    sqlx::query("UPDATE files SET path = ? WHERE id = ?")
+    crate::framework::dialect::query("UPDATE files SET path = ? WHERE id = ?")
         .bind(&final_rel)
         .bind(id)
         .execute(pool)

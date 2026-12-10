@@ -38,7 +38,7 @@ async fn new_user(pool: &DbPool, email: &str) -> i64 {
 }
 
 async fn status(pool: &DbPool, id: i64) -> String {
-    sqlx::query_scalar("SELECT status FROM users WHERE id = ?")
+    crate::framework::dialect::query_scalar("SELECT status FROM users WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
         .await
@@ -65,21 +65,24 @@ async fn signup_then_verify_activates_user_and_stores_only_hash() {
         let id = new_user(&pool, "a@test.com").await;
         let raw = ev::issue_verify_token(&pool, id).await.unwrap();
 
-        let stored: String = sqlx::query_scalar("SELECT token_hash FROM email_tokens")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let stored: String =
+            crate::framework::dialect::query_scalar("SELECT token_hash FROM email_tokens")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_ne!(stored, raw);
         assert_eq!(stored, ev::hash_token(&raw));
 
         assert!(ev::verify_email(&pool, &raw).await.unwrap());
         assert_eq!(status(&pool, id).await, "active");
         let verified: Option<chrono::DateTime<chrono::Utc>> =
-            sqlx::query_scalar("SELECT email_verified_at FROM users WHERE id = ?")
-                .bind(id)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+            crate::framework::dialect::query_scalar(
+                "SELECT email_verified_at FROM users WHERE id = ?",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert!(verified.is_some());
     })
     .await;
@@ -103,9 +106,10 @@ async fn expired_token_is_rejected_and_user_stays_pending() {
         MIGRATOR.run(&pool).await.unwrap();
         let id = new_user(&pool, "a@test.com").await;
         let raw = ev::issue_verify_token(&pool, id).await.unwrap();
-        sqlx::query(
-            "UPDATE email_tokens SET expires_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 SECOND)",
-        )
+        crate::framework::dialect::query(&format!(
+            "UPDATE email_tokens SET expires_at = {UTC_NOW} - {iv0}",
+            iv0 = interval("1", "SECOND")
+        ))
         .execute(&pool)
         .await
         .unwrap();
@@ -165,9 +169,10 @@ async fn resend_invalidates_old_token_and_hides_unknown_or_active_accounts() {
 // ---- 비밀번호 찾기 · 재설정 (이슈 #72) ----
 
 use crate::app::services::password_reset as pr;
+use crate::framework::dialect::{interval, UTC_NOW};
 
 async fn activate(pool: &DbPool, id: i64) {
-    sqlx::query("UPDATE users SET status = 'active' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET status = 'active' WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await
@@ -175,7 +180,7 @@ async fn activate(pool: &DbPool, id: i64) {
 }
 
 async fn password_hash_of(pool: &DbPool, id: i64) -> String {
-    sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+    crate::framework::dialect::query_scalar("SELECT password_hash FROM users WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
         .await
@@ -198,7 +203,7 @@ async fn request_reset_only_issues_for_active_and_hides_others() {
         let active = new_user(&pool, "a@test.com").await;
         activate(&pool, active).await;
         let withdrawn = new_user(&pool, "w@test.com").await;
-        sqlx::query("UPDATE users SET status = 'withdrawn' WHERE id = ?")
+        crate::framework::dialect::query("UPDATE users SET status = 'withdrawn' WHERE id = ?")
             .bind(withdrawn)
             .execute(&pool)
             .await
@@ -217,11 +222,12 @@ async fn request_reset_only_issues_for_active_and_hides_others() {
         assert_eq!(fold.email, "a@test.com");
         let raw = pr::issue_reset_token(&pool, req.id).await.unwrap();
         // 해시만 저장
-        let stored: String =
-            sqlx::query_scalar("SELECT token_hash FROM email_tokens WHERE kind = 'reset'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+        let stored: String = crate::framework::dialect::query_scalar(
+            "SELECT token_hash FROM email_tokens WHERE kind = 'reset'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(stored, ev::hash_token(&raw));
     })
     .await;
@@ -257,9 +263,10 @@ async fn expired_or_malformed_reset_token_is_rejected() {
         activate(&pool, id).await;
         let before = password_hash_of(&pool, id).await;
         let raw = pr::issue_reset_token(&pool, id).await.unwrap();
-        sqlx::query(
-            "UPDATE email_tokens SET expires_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 SECOND)",
-        )
+        crate::framework::dialect::query(&format!(
+            "UPDATE email_tokens SET expires_at = {UTC_NOW} - {iv0}",
+            iv0 = interval("1", "SECOND")
+        ))
         .execute(&pool)
         .await
         .unwrap();
@@ -285,10 +292,11 @@ async fn reset_invalidates_all_reset_tokens_and_ignores_verify_tokens() {
         assert!(!pr::token_usable(&pool, &old).await.unwrap());
         // 동시에 살아 있는 다른 reset 토큰(직접 삽입)도 사용 후 전부 무효
         let extra = ev::generate_token();
-        sqlx::query(
+        crate::framework::dialect::query(&format!(
             "INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) \
-             VALUES (?, 'reset', ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR))",
-        )
+             VALUES (?, 'reset', ?, {UTC_NOW} + {iv0})",
+            iv0 = interval("1", "HOUR")
+        ))
         .bind(id)
         .bind(ev::hash_token(&extra))
         .execute(&pool)
@@ -303,7 +311,7 @@ async fn reset_invalidates_all_reset_tokens_and_ignores_verify_tokens() {
         assert!(!pr::token_usable(&pool, &extra).await.unwrap());
         assert!(!pr::reset_password(&pool, &extra, &h).await.unwrap());
         // verify 토큰은 영향 없음
-        let unused: i64 = sqlx::query_scalar(
+        let unused: i64 = crate::framework::dialect::query_scalar(
             "SELECT COUNT(*) FROM email_tokens WHERE kind = 'verify' AND used_at IS NULL",
         )
         .fetch_one(&pool)
@@ -321,7 +329,7 @@ async fn reset_for_non_active_user_fails_and_rolls_back() {
         let id = new_user(&pool, "a@test.com").await;
         activate(&pool, id).await;
         let raw = pr::issue_reset_token(&pool, id).await.unwrap();
-        sqlx::query("UPDATE users SET status = 'withdrawn' WHERE id = ?")
+        crate::framework::dialect::query("UPDATE users SET status = 'withdrawn' WHERE id = ?")
             .bind(id)
             .execute(&pool)
             .await

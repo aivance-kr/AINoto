@@ -7,6 +7,7 @@
 use crate::framework::core::AppError;
 use crate::framework::db::Db;
 use crate::framework::db::DbPool;
+use crate::framework::dialect::{insert_ignore, interval, UTC_NOW};
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
     Argon2,
@@ -88,10 +89,11 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
     let hash = hash_password(&password).map_err(AppError::msg)?;
 
     for (email, nickname, role) in seed_users() {
-        sqlx::query(
-            "INSERT IGNORE INTO users (email, password_hash, nickname, role, status, email_verified_at) \
-             VALUES (?, ?, ?, ?, 'active', UTC_TIMESTAMP())",
-        )
+        crate::framework::dialect::query(&insert_ignore(
+            "users",
+            "email, password_hash, nickname, role, status, email_verified_at",
+            &format!("?, ?, ?, ?, 'active', {UTC_NOW}"),
+        ))
         .bind(email)
         .bind(&hash)
         .bind(nickname)
@@ -102,18 +104,25 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
     }
     println!("   -> 운영자 {ADMIN_COUNT}명, 회원 {MEMBER_COUNT}명 준비 완료");
 
-    sqlx::query("INSERT IGNORE INTO boards (slug, name, description) VALUES (?, '테스트 시드', '성능 점검용')")
-        .bind(BOARD_SLUG)
-        .execute(db)
-        .await
-        .map_err(|e| db_err("게시판 생성", e))?;
-    let board_id: i64 = sqlx::query_scalar("SELECT id FROM boards WHERE slug = ?")
-        .bind(BOARD_SLUG)
-        .fetch_one(db)
-        .await
-        .map_err(|e| db_err("게시판 조회", e))?;
+    crate::framework::dialect::query(&insert_ignore(
+        "boards",
+        "slug, name, description",
+        "?, '테스트 시드', '성능 점검용'",
+    ))
+    .bind(BOARD_SLUG)
+    .execute(db)
+    .await
+    .map_err(|e| db_err("게시판 생성", e))?;
+    let board_id: i64 = crate::framework::dialect::query_scalar(&format!(
+        "SELECT id FROM boards WHERE {}",
+        crate::framework::dialect::eq_ci("slug")
+    ))
+    .bind(BOARD_SLUG)
+    .fetch_one(db)
+    .await
+    .map_err(|e| db_err("게시판 조회", e))?;
 
-    let user_ids: Vec<i64> = sqlx::query_scalar(
+    let user_ids: Vec<i64> = crate::framework::dialect::query_scalar(
         "SELECT id FROM users WHERE email LIKE 'seed-%@example.com' ORDER BY id",
     )
     .fetch_all(db)
@@ -123,11 +132,12 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
         return Err(AppError::msg("시드 계정을 찾지 못했습니다"));
     }
 
-    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts WHERE board_id = ?")
-        .bind(board_id)
-        .fetch_one(db)
-        .await
-        .map_err(|e| db_err("글 수 조회", e))?;
+    let existing: i64 =
+        crate::framework::dialect::query_scalar("SELECT COUNT(*) FROM posts WHERE board_id = ?")
+            .bind(board_id)
+            .fetch_one(db)
+            .await
+            .map_err(|e| db_err("글 수 조회", e))?;
     if existing >= POST_COUNT {
         println!("   -> 이미 글 {existing}개 존재해 건너뜀 (변경 없음)");
         return Ok(());
@@ -148,8 +158,8 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
                 .push_bind(content)
                 .push_bind(summary)
                 .push(format!(
-                    "UTC_TIMESTAMP() - INTERVAL {} MINUTE",
-                    POST_COUNT - i
+                    "{UTC_NOW} - {}",
+                    interval(&(POST_COUNT - i).to_string(), "MINUTE")
                 ));
         });
         qb.build()

@@ -32,7 +32,7 @@ pub(super) async fn load_board(ctx: &Ctx) -> Result<Board, crate::framework::cor
         return Err(NOT_FOUND_BOARD.into());
     }
     Ok(Board::query()
-        .where_eq("slug", slug)
+        .where_eq_ci("slug", slug)
         .first(&ctx.db)
         .await?
         .ok_or(NOT_FOUND_BOARD)?)
@@ -196,12 +196,13 @@ pub async fn show(ctx: Ctx) -> AppResult {
         Err(e) => tracing::warn!(error = %e, post_id = post.id, "조회수 기록 실패"),
     }
 
-    let nickname: String = sqlx::query_scalar("SELECT nickname FROM users WHERE id = ?")
-        .bind(post.user_id)
-        .fetch_optional(&ctx.db)
-        .await?
-        .unwrap_or_default();
-    let tag_names: Vec<String> = sqlx::query_scalar(
+    let nickname: String =
+        crate::framework::dialect::query_scalar("SELECT nickname FROM users WHERE id = ?")
+            .bind(post.user_id)
+            .fetch_optional(&ctx.db)
+            .await?
+            .unwrap_or_default();
+    let tag_names: Vec<String> = crate::framework::dialect::query_scalar(
         "SELECT t.name FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
          WHERE pt.post_id = ? ORDER BY t.name",
     )
@@ -216,14 +217,14 @@ pub async fn show(ctx: Ctx) -> AppResult {
             name,
         })
         .collect();
-    let attachments: Vec<Attachment> = sqlx::query_as(
+    let attachments: Vec<Attachment> = crate::framework::dialect::query_as(
         "SELECT id, original_name, size FROM files \
          WHERE post_id = ? AND kind = 'attachment' ORDER BY id",
     )
     .bind(post.id)
     .fetch_all(&ctx.db)
     .await?;
-    let comment_rows: Vec<CommentRow> = sqlx::query_as(
+    let comment_rows: Vec<CommentRow> = crate::framework::dialect::query_as(
         "SELECT c.id, c.user_id, c.content, c.created_at, u.nickname \
          FROM comments c LEFT JOIN users u ON u.id = c.user_id \
          WHERE c.post_id = ? AND c.status = 'approved' AND c.deleted_at IS NULL ORDER BY c.id",

@@ -61,7 +61,7 @@ fn locked_msg(wait: u64) -> String {
 
 async fn pending_admin(ctx: &Ctx) -> Option<(i64, String)> {
     let id = ctx.session.get::<i64>(PENDING_KEY).await?;
-    sqlx::query_as::<_, (i64, String)>(
+    crate::framework::dialect::query_as::<(i64, String)>(
         "SELECT id, email FROM users WHERE id = ? AND role = 'admin' AND status = 'active'",
     )
     .bind(id)
@@ -113,10 +113,11 @@ async fn me(ctx: &Ctx) -> Result<(i64, String), AppError> {
         axum::http::StatusCode::FORBIDDEN,
         "운영자 로그인이 필요합니다.",
     ))?;
-    let email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = ?")
-        .bind(id)
-        .fetch_one(&ctx.db)
-        .await?;
+    let email: String =
+        crate::framework::dialect::query_scalar("SELECT email FROM users WHERE id = ?")
+            .bind(id)
+            .fetch_one(&ctx.db)
+            .await?;
     Ok((id, email))
 }
 

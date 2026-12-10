@@ -4,6 +4,7 @@
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::app::services::trash_admin;
 use crate::framework::db::DbPool;
+use crate::framework::dialect::interval;
 
 const PW: &str = "password123";
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1, 2, 3, 4];
@@ -16,27 +17,27 @@ async fn login(c: &mut Client, email: &str) {
 }
 
 async fn add_board(pool: &DbPool, slug: &str, perm_read: &str) -> i64 {
-    sqlx::query(
+    crate::framework::dialect::insert_id(
         "INSERT INTO boards (slug, name, per_page, perm_write, perm_read) VALUES (?, ?, 2, 'member', ?)",
     )
     .bind(slug)
     .bind(format!("게시판-{slug}"))
     .bind(perm_read)
-    .execute(pool)
+    .fetch(pool)
     .await
     .unwrap()
-    .last_insert_id() as i64
+     as i64
 }
 
 async fn last_post_id(pool: &DbPool) -> i64 {
-    sqlx::query_scalar("SELECT MAX(id) FROM posts")
+    crate::framework::dialect::query_scalar("SELECT MAX(id) FROM posts")
         .fetch_one(pool)
         .await
         .unwrap()
 }
 
 async fn files_of(pool: &DbPool) -> Vec<(i64, String, Option<i64>)> {
-    sqlx::query_as("SELECT id, path, post_id FROM files ORDER BY id")
+    crate::framework::dialect::query_as("SELECT id, path, post_id FROM files ORDER BY id")
         .fetch_all(pool)
         .await
         .unwrap()
@@ -185,7 +186,7 @@ async fn attachments_validated_saved_and_downloaded_with_permission() {
             .await
             .body
             .contains("10MB"));
-        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts")
+        let n: i64 = crate::framework::dialect::query_scalar("SELECT COUNT(*) FROM posts")
             .fetch_one(&pool)
             .await
             .unwrap();
@@ -223,7 +224,7 @@ async fn attachments_validated_saved_and_downloaded_with_permission() {
         assert_eq!(c.get("/files/999999").await.status, 404);
         assert_eq!(c.get("/files/abc").await.status, 404);
         // admin 전용 게시판이면 일반 회원은 403
-        sqlx::query("UPDATE boards SET perm_read = 'admin'")
+        crate::framework::dialect::query("UPDATE boards SET perm_read = 'admin'")
             .execute(&pool)
             .await
             .unwrap();
@@ -294,15 +295,15 @@ async fn orphan_purge_removes_only_old_unlinked_files() {
             let post_id: Option<i64> = if linked {
                 let board = add_board(&pool, "b1", "all").await;
                 Some(
-                    sqlx::query("INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, 't', 'c', 's')")
-                        .bind(board).bind(uid).execute(&pool).await.unwrap().last_insert_id() as i64,
+                    crate::framework::dialect::insert_id("INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, 't', 'c', 's')")
+                        .bind(board).bind(uid).fetch(&pool).await.unwrap() as i64,
                 )
             } else {
                 None
             };
-            let id = sqlx::query("INSERT INTO files (post_id, user_id, kind, original_name, path, size, created_at) VALUES (?, ?, 'image', 'a.png', ?, 1, NOW() - INTERVAL ? HOUR)")
+            let id = crate::framework::dialect::insert_id(&format!("INSERT INTO files (post_id, user_id, kind, original_name, path, size, created_at) VALUES (?, ?, 'image', 'a.png', ?, 1, NOW() - {iv0})", iv0=interval("?", "HOUR")))
                 .bind(post_id).bind(uid).bind(&path).bind(if old { 25 } else { 1 })
-                .execute(&pool).await.unwrap().last_insert_id() as i64;
+                .fetch(&pool).await.unwrap() as i64;
             ids.push((id, path));
         }
         let n = crate::app::services::upload::purge_orphan_files(&pool).await.unwrap();
@@ -365,14 +366,14 @@ async fn body_image_is_served_only_through_can_read() {
         assert_eq!(ok.content_type.as_deref(), Some("image/png"));
         assert_eq!(ok.cache_control.as_deref(), Some("private, no-store"));
         // 운영자 전용 게시판: 일반 회원 403
-        sqlx::query("UPDATE boards SET perm_read = 'admin' WHERE id = ?")
+        crate::framework::dialect::query("UPDATE boards SET perm_read = 'admin' WHERE id = ?")
             .bind(bid)
             .execute(&pool)
             .await
             .unwrap();
         assert_eq!(c.get(&url).await.status, 403);
         // 공개 게시판: 비회원도 200, 공유 캐시 허용
-        sqlx::query("UPDATE boards SET perm_read = 'all' WHERE id = ?")
+        crate::framework::dialect::query("UPDATE boards SET perm_read = 'all' WHERE id = ?")
             .bind(bid)
             .execute(&pool)
             .await
@@ -394,7 +395,7 @@ async fn body_image_is_served_only_through_can_read() {
 async fn image_upload_requires_board_write_permission() {
     with_app(|mut c, pool| async move {
         add_board(&pool, "free", "all").await;
-        sqlx::query("UPDATE boards SET perm_write='admin' WHERE slug='free'")
+        crate::framework::dialect::query("UPDATE boards SET perm_write='admin' WHERE slug='free'")
             .execute(&pool)
             .await
             .unwrap();
@@ -449,7 +450,7 @@ async fn image_upload_enforces_orphan_quota_before_storing() {
         login(&mut c, "a@test.dev").await;
         // 한도(기본 20개)만큼 미연결 이미지를 DB 에 직접 채운다
         for i in 0..20 {
-            sqlx::query(
+            crate::framework::dialect::query(
                 "INSERT INTO files (user_id, kind, original_name, path, mime, size) \
                  VALUES (?, 'image', 'x.png', ?, 'image/png', 10)",
             )

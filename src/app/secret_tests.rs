@@ -19,15 +19,15 @@ async fn as_user(base: &Client, email: &str) -> Client {
 }
 
 async fn add_board(pool: &DbPool, skin: &str) -> i64 {
-    sqlx::query(
+    crate::framework::dialect::insert_id(
         "INSERT INTO boards (slug, name, per_page, perm_write, skin) VALUES (?, '자유', 20, 'member', ?)",
     )
     .bind(skin)
     .bind(skin)
-    .execute(pool)
+    .fetch(pool)
     .await
     .unwrap()
-    .last_insert_id() as i64
+     as i64
 }
 
 /// `author@`·`other@`·`admin@` 계정을 만들고 작성자 id 를 돌려준다.
@@ -35,7 +35,7 @@ async fn add_users(pool: &DbPool) -> i64 {
     let author = add_user(pool, "author@test.dev", "active").await;
     add_user(pool, OUTSIDER, "active").await;
     let admin = add_user(pool, "admin@test.dev", "active").await;
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(admin)
         .execute(pool)
         .await
@@ -44,17 +44,16 @@ async fn add_users(pool: &DbPool) -> i64 {
 }
 
 async fn add_secret(pool: &DbPool, board_id: i64, user_id: i64, notice: bool) -> i64 {
-    sqlx::query(
+    crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary, is_notice, is_secret) \
-         VALUES (?, ?, '숨김제목', '<p>숨김본문</p>', '숨김요약', ?, 1)",
+         VALUES (?, ?, '숨김제목', '<p>숨김본문</p>', '숨김요약', ?, TRUE)",
     )
     .bind(board_id)
     .bind(user_id)
     .bind(notice)
-    .execute(pool)
+    .fetch(pool)
     .await
-    .unwrap()
-    .last_insert_id() as i64
+    .unwrap() as i64
 }
 
 fn leaks(body: &str) -> bool {
@@ -119,11 +118,11 @@ async fn search_and_count_exclude_secret_posts() {
         let author = add_users(&pool).await;
         let board = add_board(&pool, "list").await;
         let id = add_secret(&pool, board, author, false).await;
-        sqlx::query("INSERT INTO tags (id, name) VALUES (1, 'tg')")
+        crate::framework::dialect::query("INSERT INTO tags (id, name) VALUES (1, 'tg')")
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO post_tags (post_id, tag_id) VALUES (?, 1)")
+        crate::framework::dialect::query("INSERT INTO post_tags (post_id, tag_id) VALUES (?, 1)")
             .bind(id)
             .execute(&pool)
             .await
@@ -180,7 +179,7 @@ async fn detail_and_comments_are_denied_to_unauthorized() {
         let url = format!("/b/list/{id}");
         let comments = format!("{url}/comments");
         let count = || async {
-            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM comments")
+            crate::framework::dialect::query_scalar::<i64>("SELECT COUNT(*) FROM comments")
                 .fetch_one(&pool)
                 .await
                 .unwrap()
@@ -200,11 +199,12 @@ async fn detail_and_comments_are_denied_to_unauthorized() {
         let r = other.post(&comments, &[("content", "타인")]).await;
         assert_eq!(r.status, 403);
         assert_eq!(count().await, 0);
-        let views: i32 = sqlx::query_scalar("SELECT view_count FROM posts WHERE id = ?")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let views: i32 =
+            crate::framework::dialect::query_scalar("SELECT view_count FROM posts WHERE id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(views, 0, "거부된 열람은 조회수에 넣지 않는다");
 
         for email in ALLOWED {
@@ -217,16 +217,15 @@ async fn detail_and_comments_are_denied_to_unauthorized() {
         assert_eq!(count().await, 2);
 
         // 본인 댓글이라도 글을 열람할 수 없으면 삭제할 수 없다
-        let cid = sqlx::query(
+        let cid = crate::framework::dialect::insert_id(
             "INSERT INTO comments (post_id, user_id, content) \
              SELECT ?, id, 'x' FROM users WHERE email = ?",
         )
         .bind(id)
         .bind(OUTSIDER)
-        .execute(&pool)
+        .fetch(&pool)
         .await
-        .unwrap()
-        .last_insert_id();
+        .unwrap();
         let r = other.post(&format!("{comments}/{cid}/delete"), &[]).await;
         assert_eq!(r.status, 403);
         assert_eq!(count().await, 3);
@@ -251,12 +250,13 @@ async fn images_and_files_of_secret_posts_are_denied() {
             )
             .await;
         assert_eq!(r.status, 200, "{}", r.body);
-        let (img, path): (i64, String) = sqlx::query_as("SELECT id, path FROM files")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let (img, path): (i64, String) =
+            crate::framework::dialect::query_as("SELECT id, path FROM files")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         // 업로드한 이미지를 글에 연결한다(`/files/:id` 도 같은 판정을 쓴다)
-        sqlx::query("UPDATE files SET post_id = ? WHERE id = ?")
+        crate::framework::dialect::query("UPDATE files SET post_id = ? WHERE id = ?")
             .bind(id)
             .bind(img)
             .execute(&pool)
@@ -286,7 +286,7 @@ async fn author_can_set_and_clear_secret() {
         add_users(&pool).await;
         add_board(&pool, "list").await;
         let is_secret = || async {
-            sqlx::query_scalar::<_, bool>("SELECT is_secret FROM posts")
+            crate::framework::dialect::query_scalar::<bool>("SELECT is_secret FROM posts")
                 .fetch_one(&pool)
                 .await
                 .unwrap()
@@ -303,7 +303,7 @@ async fn author_can_set_and_clear_secret() {
         v.post("/b/list/write", &secret).await;
         assert!(is_secret().await);
 
-        let id: i64 = sqlx::query_scalar("SELECT id FROM posts")
+        let id: i64 = crate::framework::dialect::query_scalar("SELECT id FROM posts")
             .fetch_one(&pool)
             .await
             .unwrap();

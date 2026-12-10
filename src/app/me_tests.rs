@@ -4,6 +4,7 @@ use crate::app::login_tests::{add_user, solve_captcha, with_app, Client};
 use crate::app::schema_tests::{with_schema, MIGRATOR};
 use crate::app::services::account;
 use crate::framework::db::DbPool;
+use crate::framework::dialect::{interval, UTC_NOW};
 
 const PW: &str = "password123";
 const FAIL: &str = "이메일 또는 비밀번호가 일치하지 않습니다.";
@@ -16,7 +17,7 @@ async fn login(c: &mut Client, email: &str) {
 }
 
 async fn row(pool: &DbPool, id: i64) -> (String, String, String, String, bool) {
-    sqlx::query_as(
+    crate::framework::dialect::query_as(
         "SELECT email, nickname, status, password_hash, withdrawn_at IS NOT NULL FROM users WHERE id = ?",
     )
     .bind(id)
@@ -139,16 +140,16 @@ async fn withdraw_wrong_password_keeps_account() {
 async fn withdraw_anonymizes_destroys_session_and_blocks_login() {
     with_app(|mut c, pool| async move {
         let id = add_user(&pool, "a@test.dev", "active").await;
-        sqlx::query("INSERT INTO boards (slug, name) VALUES ('free', '자유')")
+        crate::framework::dialect::query("INSERT INTO boards (slug, name) VALUES ('free', '자유')")
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO posts (board_id, user_id, title, content) VALUES (1, ?, 't', 'c')")
+        crate::framework::dialect::query("INSERT INTO posts (board_id, user_id, title, content) VALUES (1, ?, 't', 'c')")
             .bind(id)
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO comments (post_id, user_id, content) VALUES (1, ?, 'c')")
+        crate::framework::dialect::query("INSERT INTO comments (post_id, user_id, content) VALUES (1, ?, 'c')")
             .bind(id)
             .execute(&pool)
             .await
@@ -170,7 +171,7 @@ async fn withdraw_anonymizes_destroys_session_and_blocks_login() {
             .await;
         assert!(r.location().is_none() && r.body.contains(FAIL));
         // 글·댓글 보존
-        let n: (i64, i64) = sqlx::query_as(
+        let n: (i64, i64) = crate::framework::dialect::query_as(
             "SELECT (SELECT COUNT(*) FROM posts WHERE user_id = ?), (SELECT COUNT(*) FROM comments WHERE user_id = ?)",
         )
         .bind(id)
@@ -203,10 +204,12 @@ async fn same_email_can_register_again_after_withdraw() {
             )
             .await;
         assert_eq!(r.location(), Some("/verify-email/resend"));
-        let n: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE email = 'a@test.dev'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let n: (i64,) = crate::framework::dialect::query_as(
+            "SELECT COUNT(*) FROM users WHERE email = 'a@test.dev'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(n.0, 1);
     })
     .await;
@@ -216,7 +219,7 @@ async fn same_email_can_register_again_after_withdraw() {
 async fn admin_cannot_self_withdraw() {
     with_app(|mut c, pool| async move {
         let id = add_user(&pool, "a@test.dev", "active").await;
-        sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+        crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
             .bind(id)
             .execute(&pool)
             .await
@@ -235,7 +238,7 @@ async fn withdraw_user_service_is_reusable_and_idempotent() {
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.unwrap();
         let id = add_user(&pool, "a@test.dev", "active").await;
-        sqlx::query("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (?, 'reset', ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 HOUR))")
+        crate::framework::dialect::query(&format!("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (?, 'reset', ?, {UTC_NOW} + {iv0})", iv0=interval("1", "HOUR")))
             .bind(id)
             .bind("a".repeat(64))
             .execute(&pool)
@@ -243,7 +246,7 @@ async fn withdraw_user_service_is_reusable_and_idempotent() {
             .unwrap();
         assert!(account::withdraw_user(&pool, id).await.unwrap());
         assert_eq!(row(&pool, id).await.2, "withdrawn");
-        let t: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM email_tokens WHERE user_id = ?")
+        let t: (i64,) = crate::framework::dialect::query_as("SELECT COUNT(*) FROM email_tokens WHERE user_id = ?")
             .bind(id)
             .fetch_one(&pool)
             .await

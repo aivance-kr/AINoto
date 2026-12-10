@@ -6,20 +6,20 @@ use crate::framework::db::DbPool;
 use chrono::NaiveDate;
 
 async fn add_board(pool: &DbPool, slug: &str, skin: &str, perm_list: &str, perm_read: &str) -> i64 {
-    sqlx::query("INSERT INTO boards (slug, name, skin, per_page, perm_list, perm_read) VALUES (?, ?, ?, 2, ?, ?)")
+    crate::framework::dialect::insert_id("INSERT INTO boards (slug, name, skin, per_page, perm_list, perm_read) VALUES (?, ?, ?, 2, ?, ?)")
         .bind(slug)
         .bind(format!("게시판-{slug}"))
         .bind(skin)
         .bind(perm_list)
         .bind(perm_read)
-        .execute(pool)
+        .fetch(pool)
         .await
         .unwrap()
-        .last_insert_id() as i64
+         as i64
 }
 
 async fn add_post(pool: &DbPool, board_id: i64, user_id: i64, title: &str, content: &str) -> i64 {
-    sqlx::query(
+    crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, ?, ?, ?)",
     )
     .bind(board_id)
@@ -27,28 +27,32 @@ async fn add_post(pool: &DbPool, board_id: i64, user_id: i64, title: &str, conte
     .bind(title)
     .bind(content)
     .bind(format!("요약-{title}"))
-    .execute(pool)
+    .fetch(pool)
     .await
-    .unwrap()
-    .last_insert_id() as i64
+    .unwrap() as i64
 }
 
 async fn add_tag(pool: &DbPool, post_id: i64, name: &str) {
-    sqlx::query("INSERT IGNORE INTO tags (name) VALUES (?)")
-        .bind(name)
-        .execute(pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO post_tags (post_id, tag_id) SELECT ?, id FROM tags WHERE name = ?")
-        .bind(post_id)
-        .bind(name)
-        .execute(pool)
-        .await
-        .unwrap();
+    crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
+        "tags", "name", "?",
+    ))
+    .bind(name)
+    .execute(pool)
+    .await
+    .unwrap();
+    crate::framework::dialect::query(&format!(
+        "INSERT INTO post_tags (post_id, tag_id) SELECT ?, id FROM tags WHERE {}",
+        crate::framework::dialect::eq_ci("name")
+    ))
+    .bind(post_id)
+    .bind(name)
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 async fn views(pool: &DbPool, post_id: i64) -> i32 {
-    sqlx::query_scalar("SELECT view_count FROM posts WHERE id = ?")
+    crate::framework::dialect::query_scalar("SELECT view_count FROM posts WHERE id = ?")
         .bind(post_id)
         .fetch_one(pool)
         .await
@@ -268,10 +272,11 @@ async fn detail_counts_once_per_ip_per_day() {
         assert_eq!(views(&pool, p).await, 4);
 
         // 저장된 해시는 64자이고 원문 IP 가 아니다
-        let hs: Vec<String> = sqlx::query_scalar("SELECT ip_hash FROM post_views")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+        let hs: Vec<String> =
+            crate::framework::dialect::query_scalar("SELECT ip_hash FROM post_views")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
         assert!(hs.iter().all(|h| h.len() == 64 && !h.contains('.')));
     })
     .await;
@@ -288,16 +293,18 @@ async fn purge_removes_rows_older_than_two_days() {
             .iter()
             .enumerate()
         {
-            sqlx::query("INSERT INTO post_views (post_id, ip_hash, view_date) VALUES (?, ?, ?)")
-                .bind(p)
-                .bind(format!("{i:064}"))
-                .bind(d.parse::<NaiveDate>().unwrap())
-                .execute(&pool)
-                .await
-                .unwrap();
+            crate::framework::dialect::query(
+                "INSERT INTO post_views (post_id, ip_hash, view_date) VALUES (?, ?, ?)",
+            )
+            .bind(p)
+            .bind(format!("{i:064}"))
+            .bind(d.parse::<NaiveDate>().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
         }
         assert_eq!(view_count::purge_old(&pool, today).await.unwrap(), 1);
-        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM post_views")
+        let n: i64 = crate::framework::dialect::query_scalar("SELECT COUNT(*) FROM post_views")
             .fetch_one(&pool)
             .await
             .unwrap();

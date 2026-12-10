@@ -189,7 +189,7 @@ fn fail(_ctx: &Ctx, status: StatusCode, message: &str) -> AppResult {
 
 /// 슬러그로 게시판 + 권한 맵 조회 (CI4 `BbsModel::getByBbsId`).
 async fn find_board(db: &DbPool, slug: &str) -> Result<Option<Board>, sqlx::Error> {
-    let row: Option<BoardRow> = sqlx::query_as(
+    let row: Option<BoardRow> = crate::framework::dialect::query_as(
         "SELECT b.idx, b.bbs_id, sn.value AS bbs_name FROM tb_bbs b \
          LEFT JOIN tb_bbs_setting sn ON sn.bbs_idx = b.idx AND sn.parameter = 'bbs_name' \
          INNER JOIN tb_bbs_setting su ON su.bbs_idx = b.idx AND su.parameter = 'bbs_used' \
@@ -200,7 +200,7 @@ async fn find_board(db: &DbPool, slug: &str) -> Result<Option<Board>, sqlx::Erro
     .await?;
     let Some(row) = row else { return Ok(None) };
 
-    let settings: Vec<(String, String)> = sqlx::query_as(
+    let settings: Vec<(String, String)> = crate::framework::dialect::query_as(
         "SELECT parameter, value FROM tb_bbs_setting \
          WHERE bbs_idx = ? AND parameter IN (?, ?, ?, ?)",
     )
@@ -247,7 +247,7 @@ fn forbidden(ctx: &Ctx) -> AppResult {
 
 /// GET /api/v1/boards — 사용 중이며 비회원이 목록을 볼 수 있는 게시판
 pub async fn boards(ctx: Ctx) -> AppResult {
-    let rows: Vec<BoardListItem> = sqlx::query_as(
+    let rows: Vec<BoardListItem> = crate::framework::dialect::query_as(
         "SELECT b.idx, b.bbs_id, sn.value AS bbs_name, sl.value AS list_count, \
                 sp.value AS view_list_raw \
          FROM tb_bbs b \
@@ -320,7 +320,7 @@ pub async fn articles(ctx: Ctx) -> AppResult {
     let count_sql = format!(
         "SELECT COUNT(*) FROM tb_bbs_article a WHERE a.bbs_idx = ? AND a.is_deleted = 0{filter}"
     );
-    let mut count_q = sqlx::query_scalar::<_, i64>(&count_sql).bind(board.idx);
+    let mut count_q = crate::framework::dialect::query_scalar::<i64>(&count_sql).bind(board.idx);
     if let Some(l) = &like {
         count_q = count_q.bind(l);
     }
@@ -335,7 +335,8 @@ pub async fn articles(ctx: Ctx) -> AppResult {
          WHERE a.bbs_idx = ? AND a.is_deleted = 0{filter} \
          ORDER BY a.is_notice DESC, a.idx DESC LIMIT ? OFFSET ?"
     );
-    let mut list_q = sqlx::query_as::<_, ArticleListItem>(&list_sql).bind(board.idx);
+    let mut list_q =
+        crate::framework::dialect::query_as::<ArticleListItem>(&list_sql).bind(board.idx);
     if let Some(l) = &like {
         list_q = list_q.bind(l);
     }
@@ -368,7 +369,7 @@ pub async fn article_show(ctx: Ctx) -> AppResult {
         return forbidden(&ctx);
     }
 
-    let article: Option<ArticleDetail> = sqlx::query_as(
+    let article: Option<ArticleDetail> = crate::framework::dialect::query_as(
         "SELECT a.idx, a.bbs_idx, a.category_idx, a.user_idx, a.exec_user_idx, a.title, \
                 a.comment_count, a.vote_count, a.scrap_count, a.timestamp_insert, a.timestamp_update, \
                 a.html_used, a.is_notice, a.is_secret, a.is_deleted, c.contents, \
@@ -390,36 +391,39 @@ pub async fn article_show(ctx: Ctx) -> AppResult {
         return forbidden(&ctx);
     }
 
-    let updated =
-        sqlx::query("UPDATE tb_bbs_hit SET hit = hit + 1 WHERE bbs_idx = ? AND article_idx = ?")
-            .bind(board.idx)
-            .bind(article_idx)
-            .execute(&ctx.db)
-            .await?;
+    let updated = crate::framework::dialect::query(
+        "UPDATE tb_bbs_hit SET hit = hit + 1 WHERE bbs_idx = ? AND article_idx = ?",
+    )
+    .bind(board.idx)
+    .bind(article_idx)
+    .execute(&ctx.db)
+    .await?;
     if updated.rows_affected() == 0 {
-        sqlx::query("INSERT INTO tb_bbs_hit (bbs_idx, article_idx, hit) VALUES (?, ?, 1)")
-            .bind(board.idx)
-            .bind(article_idx)
-            .execute(&ctx.db)
-            .await?;
+        crate::framework::dialect::query(
+            "INSERT INTO tb_bbs_hit (bbs_idx, article_idx, hit) VALUES (?, ?, 1)",
+        )
+        .bind(board.idx)
+        .bind(article_idx)
+        .execute(&ctx.db)
+        .await?;
     }
     article.hit_count += 1;
 
-    let tags: Vec<Tag> = sqlx::query_as(
+    let tags: Vec<Tag> = crate::framework::dialect::query_as(
         "SELECT idx, bbs_idx, article_idx, tag, sequence FROM tb_bbs_tag \
          WHERE article_idx = ? ORDER BY sequence ASC, idx ASC",
     )
     .bind(article_idx)
     .fetch_all(&ctx.db)
     .await?;
-    let urls: Vec<UrlRow> = sqlx::query_as(
+    let urls: Vec<UrlRow> = crate::framework::dialect::query_as(
         "SELECT idx, bbs_idx, article_idx, url, sequence FROM tb_bbs_url \
          WHERE article_idx = ? ORDER BY sequence ASC, idx ASC",
     )
     .bind(article_idx)
     .fetch_all(&ctx.db)
     .await?;
-    let files: Vec<FileRow> = sqlx::query_as(
+    let files: Vec<FileRow> = crate::framework::dialect::query_as(
         "SELECT idx, bbs_idx, article_idx, user_idx, is_wysiwyg, original_filename, \
                 conversion_filename, mime, capacity, sequence \
          FROM tb_bbs_file WHERE article_idx = ? AND is_wysiwyg = 0 ORDER BY sequence ASC, idx ASC",
@@ -438,7 +442,7 @@ pub async fn article_show(ctx: Ctx) -> AppResult {
 }
 
 async fn load_comments(db: &DbPool, article_idx: u32) -> Result<Vec<CommentRow>, sqlx::Error> {
-    sqlx::query_as(
+    crate::framework::dialect::query_as(
         "SELECT c.idx, c.user_idx, c.comment, c.vote_count, c.timestamp_insert, c.timestamp_update, \
                 c.is_deleted, u.nickname \
          FROM tb_bbs_comment c LEFT JOIN tb_users u ON u.idx = c.user_idx \
@@ -460,7 +464,7 @@ pub async fn comments(ctx: Ctx) -> AppResult {
         return forbidden(&ctx);
     }
     // 글이 이 게시판 소속이고 삭제·비밀글이 아닐 때만 댓글을 연다.
-    let state: Option<(u8,)> = sqlx::query_as(
+    let state: Option<(u8,)> = crate::framework::dialect::query_as(
         "SELECT is_secret FROM tb_bbs_article WHERE idx = ? AND bbs_idx = ? AND is_deleted = 0",
     )
     .bind(article_idx)

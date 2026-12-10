@@ -65,7 +65,7 @@ fn good_zip() -> Vec<u8> {
 
 async fn login_admin(c: &mut Client, pool: &DbPool) {
     let id = add_user(pool, "root@test.dev", "active").await;
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await
@@ -80,7 +80,10 @@ async fn login_admin(c: &mut Client, pool: &DbPool) {
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    crate::framework::dialect::query_scalar(sql)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 async fn upload(c: &mut Client, slug: &str, zip: &[u8]) -> Res {
@@ -104,8 +107,8 @@ async fn assert_rejected(c: &mut Client, r: Res, msg: &str) {
     );
 }
 
-async fn theme_id(pool: &DbPool, slug: &str) -> u64 {
-    sqlx::query_scalar("SELECT id FROM themes WHERE slug = ?")
+async fn theme_id(pool: &DbPool, slug: &str) -> crate::app::models::theme::ThemeId {
+    crate::framework::dialect::query_scalar("SELECT id FROM themes WHERE slug = ?")
         .bind(slug)
         .fetch_one(pool)
         .await
@@ -122,7 +125,7 @@ async fn guest_cannot_reach_theme_admin() {
         let r = c.post("/admin/themes/1/activate", &[]).await;
         assert_eq!(r.location(), Some("/admin/login"));
         assert_eq!(
-            count(&pool, "SELECT COUNT(*) FROM themes WHERE active = 1").await,
+            count(&pool, "SELECT COUNT(*) FROM themes WHERE active = TRUE").await,
             1
         );
     })
@@ -135,11 +138,12 @@ async fn upload_installs_inactive_theme_and_activation_changes_layout() {
         let _g = guard(&["t-upload"]);
         login_admin(&mut c, &pool).await;
         upload(&mut c, "t-upload", &good_zip()).await;
-        let (active, builtin): (bool, bool) =
-            sqlx::query_as("SELECT active, builtin FROM themes WHERE slug = 't-upload'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+        let (active, builtin): (bool, bool) = crate::framework::dialect::query_as(
+            "SELECT active, builtin FROM themes WHERE slug = 't-upload'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert!(!active && !builtin, "업로드는 비활성");
         assert!(Path::new("storage/themes/t-upload/views/layouts/base.html").is_file());
         assert!(Path::new("public/uploads/themes/t-upload/css/style.css").is_file());
@@ -166,7 +170,7 @@ async fn partial_theme_falls_back_for_other_pages() {
     with_app(|mut c, pool| async move {
         let _g = guard(&["t-partial"]);
         login_admin(&mut c, &pool).await;
-        sqlx::query("INSERT INTO boards (slug, name) VALUES ('free', '자유')")
+        crate::framework::dialect::query("INSERT INTO boards (slug, name) VALUES ('free', '자유')")
             .execute(&pool)
             .await
             .unwrap();
@@ -219,10 +223,11 @@ async fn duplicate_slug_and_reserved_slug_rejected() {
         login_admin(&mut c, &pool).await;
         upload(&mut c, "t-dup", &good_zip()).await;
         let before = count(&pool, "SELECT COUNT(*) FROM themes").await;
-        let hash: String = sqlx::query_scalar("SELECT hash FROM themes WHERE slug = 't-dup'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let hash: String =
+            crate::framework::dialect::query_scalar("SELECT hash FROM themes WHERE slug = 't-dup'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         let other = build(&[
             (
                 "views/layouts/base.html",
@@ -235,10 +240,11 @@ async fn duplicate_slug_and_reserved_slug_rejected() {
         let r = upload(&mut c, "default", &good_zip()).await;
         assert_rejected(&mut c, r, "예약된 슬러그입니다").await;
         assert_eq!(count(&pool, "SELECT COUNT(*) FROM themes").await, before);
-        let h2: String = sqlx::query_scalar("SELECT hash FROM themes WHERE slug = 't-dup'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let h2: String =
+            crate::framework::dialect::query_scalar("SELECT hash FROM themes WHERE slug = 't-dup'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(hash, h2);
         let base = std::fs::read_to_string("storage/themes/t-dup/views/layouts/base.html").unwrap();
         assert_eq!(base, BASE, "첫 테마 파일 불변");
@@ -325,10 +331,11 @@ async fn activate_missing_id_keeps_current_active() {
     with_app(|_c, pool| async move {
         let _g = guard(&[]);
         assert!(!svc::activate(&pool, 999_999).await.unwrap());
-        let active: Vec<(String,)> = sqlx::query_as("SELECT slug FROM themes WHERE active = 1")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+        let active: Vec<(String,)> =
+            crate::framework::dialect::query_as("SELECT slug FROM themes WHERE active = TRUE")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
         assert_eq!(active, [("default".to_string(),)]);
         let dark = svc::list(&pool)
             .await
@@ -338,7 +345,7 @@ async fn activate_missing_id_keeps_current_active() {
             .unwrap();
         assert!(svc::activate(&pool, dark.id).await.unwrap());
         assert_eq!(
-            count(&pool, "SELECT COUNT(*) FROM themes WHERE active = 1").await,
+            count(&pool, "SELECT COUNT(*) FROM themes WHERE active = TRUE").await,
             1
         );
     })

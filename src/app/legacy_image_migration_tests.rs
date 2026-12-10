@@ -9,36 +9,36 @@ use std::path::Path;
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1, 2, 3, 4];
 
 async fn add_private_post(pool: &DbPool, user_id: i64, content: &str) -> i64 {
-    let board = sqlx::query(
+    let board = crate::framework::dialect::insert_id(
         "INSERT INTO boards (slug, name, per_page, perm_write, perm_read) VALUES (?, '비공개', 2, 'member', 'member')",
     )
     .bind(format!("b{}", uuid::Uuid::new_v4().simple()))
-    .execute(pool)
+    .fetch(pool)
     .await
     .unwrap()
-    .last_insert_id() as i64;
-    sqlx::query("INSERT INTO posts (board_id, user_id, title, content) VALUES (?, ?, 't', ?)")
-        .bind(board)
-        .bind(user_id)
-        .bind(content)
-        .execute(pool)
-        .await
-        .unwrap()
-        .last_insert_id() as i64
+     as i64;
+    crate::framework::dialect::insert_id(
+        "INSERT INTO posts (board_id, user_id, title, content) VALUES (?, ?, 't', ?)",
+    )
+    .bind(board)
+    .bind(user_id)
+    .bind(content)
+    .fetch(pool)
+    .await
+    .unwrap() as i64
 }
 
 async fn add_legacy_image(pool: &DbPool, user_id: i64, post_id: Option<i64>, path: &str) -> i64 {
-    sqlx::query(
+    crate::framework::dialect::insert_id(
         "INSERT INTO files (post_id, user_id, kind, original_name, path, mime, size) \
          VALUES (?, ?, 'image', 'a.png', ?, 'image/png', 8)",
     )
     .bind(post_id)
     .bind(user_id)
     .bind(path)
-    .execute(pool)
+    .fetch(pool)
     .await
-    .unwrap()
-    .last_insert_id() as i64
+    .unwrap() as i64
 }
 
 fn put(rel: &str) {
@@ -52,7 +52,7 @@ fn rm(rel: &str) {
 }
 
 async fn path_of(pool: &DbPool, id: i64) -> String {
-    sqlx::query_scalar("SELECT path FROM files WHERE id = ?")
+    crate::framework::dialect::query_scalar("SELECT path FROM files WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
         .await
@@ -60,7 +60,7 @@ async fn path_of(pool: &DbPool, id: i64) -> String {
 }
 
 async fn content_of(pool: &DbPool, id: i64) -> String {
-    sqlx::query_scalar("SELECT content FROM posts WHERE id = ?")
+    crate::framework::dialect::query_scalar("SELECT content FROM posts WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
         .await

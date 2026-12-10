@@ -54,14 +54,14 @@ pub fn validate_word(input: &str) -> Result<String, String> {
 
 /// 운영자가 관리하는 금칙어 목록. 배포 없이 바로 반영되도록 매번 DB 에서 읽는다.
 pub async fn blocked_words(pool: &DbPool) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar("SELECT word FROM blocked_words")
+    crate::framework::dialect::query_scalar("SELECT word FROM blocked_words")
         .fetch_all(pool)
         .await
 }
 
 /// 이미 있는 단어(대소문자 무시)면 `false`
 pub async fn add_blocked_word(pool: &DbPool, word: &str) -> Result<bool, sqlx::Error> {
-    match sqlx::query("INSERT INTO blocked_words (word) VALUES (?)")
+    match crate::framework::dialect::query("INSERT INTO blocked_words (word) VALUES (?)")
         .bind(word)
         .execute(pool)
         .await
@@ -83,7 +83,7 @@ pub async fn needs_captcha(ctx: &Ctx, viewer: Viewer) -> Result<bool, AppError> 
         return Ok(false);
     };
     let created_at: Option<DateTime<Utc>> =
-        sqlx::query_scalar("SELECT created_at FROM users WHERE id = ?")
+        crate::framework::dialect::query_scalar("SELECT created_at FROM users WHERE id = ?")
             .bind(uid)
             .fetch_optional(&ctx.db)
             .await?;

@@ -33,7 +33,11 @@ pub async fn image(ctx: Ctx) -> AppResult {
             "게시판을 지정해야 합니다.",
         );
     }
-    let Some(board) = Board::query().where_eq("slug", slug).first(&ctx.db).await? else {
+    let Some(board) = Board::query()
+        .where_eq_ci("slug", slug)
+        .first(&ctx.db)
+        .await?
+    else {
         return json_error(StatusCode::NOT_FOUND, "게시판을 찾을 수 없습니다.");
     };
     if !policy::can_write(&board, viewer) {

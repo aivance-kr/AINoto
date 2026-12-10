@@ -2,13 +2,14 @@
 
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::framework::db::DbPool;
+use crate::framework::dialect::UTC_NOW;
 
 const PW: &str = "password123";
 const WASM: &[u8] = b"\0asm\x01\0\0\0";
 
 async fn login_admin(c: &mut Client, pool: &DbPool) {
     let id = add_user(pool, "root@test.dev", "active").await;
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await
@@ -23,27 +24,31 @@ async fn login_admin(c: &mut Client, pool: &DbPool) {
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    crate::framework::dialect::query_scalar(sql)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 async fn add_board_post(pool: &DbPool, slug: &str, perm_read: &str, title: &str) {
-    let uid: i64 = sqlx::query_scalar("SELECT id FROM users LIMIT 1")
+    let uid: i64 = crate::framework::dialect::query_scalar("SELECT id FROM users LIMIT 1")
         .fetch_optional(pool)
         .await
         .unwrap()
         .unwrap_or(0);
-    let bid = sqlx::query("INSERT INTO boards (slug, name, perm_read) VALUES (?, ?, ?)")
-        .bind(slug)
-        .bind(format!("{slug}-board"))
-        .bind(perm_read)
-        .execute(pool)
-        .await
-        .unwrap()
-        .last_insert_id();
-    sqlx::query(
+    let bid = crate::framework::dialect::insert_id(
+        "INSERT INTO boards (slug, name, perm_read) VALUES (?, ?, ?)",
+    )
+    .bind(slug)
+    .bind(format!("{slug}-board"))
+    .bind(perm_read)
+    .fetch(pool)
+    .await
+    .unwrap();
+    crate::framework::dialect::query(
         "INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, ?, '', '')",
     )
-    .bind(bid)
+    .bind(bid as i64)
     .bind(uid)
     .bind(title)
     .execute(pool)
@@ -60,7 +65,7 @@ async fn guest_cannot_reach_plugin_admin() {
         let r = c.post("/admin/plugins/1/disable", &[]).await;
         assert_eq!(r.location(), Some("/admin/login"));
         assert_eq!(
-            count(&pool, "SELECT COUNT(*) FROM plugins WHERE enabled = 1").await,
+            count(&pool, "SELECT COUNT(*) FROM plugins WHERE enabled = TRUE").await,
             1
         );
     })
@@ -90,7 +95,7 @@ async fn list_search_toggle_slot_and_detail() {
         assert_eq!(
             count(
                 &pool,
-                "SELECT enabled FROM plugins WHERE slug = 'latest-posts'"
+                &format!("SELECT CAST(CASE WHEN enabled THEN 1 ELSE 0 END AS {}) FROM plugins WHERE slug = 'latest-posts'", crate::framework::dialect::SIGNED)
             )
             .await,
             0
@@ -99,7 +104,7 @@ async fn list_search_toggle_slot_and_detail() {
         assert_eq!(
             count(
                 &pool,
-                "SELECT enabled FROM plugins WHERE slug = 'latest-posts'"
+                &format!("SELECT CAST(CASE WHEN enabled THEN 1 ELSE 0 END AS {}) FROM plugins WHERE slug = 'latest-posts'", crate::framework::dialect::SIGNED)
             )
             .await,
             1
@@ -110,19 +115,21 @@ async fn list_search_toggle_slot_and_detail() {
             &[("slot", "home_top")],
         )
         .await;
-        let slot: String = sqlx::query_scalar("SELECT slot FROM plugins WHERE id = ?")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let slot: String =
+            crate::framework::dialect::query_scalar("SELECT slot FROM plugins WHERE id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(slot, "home_top");
         c.post(&format!("/admin/plugins/{id}/slot"), &[("slot", "evil")])
             .await;
-        let slot: String = sqlx::query_scalar("SELECT slot FROM plugins WHERE id = ?")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let slot: String =
+            crate::framework::dialect::query_scalar("SELECT slot FROM plugins WHERE id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(slot, "home_top", "잘못된 슬롯은 무시");
         assert_eq!(c.get("/admin/plugins/99999").await.status, 404);
     })
@@ -134,7 +141,7 @@ async fn paging_splits_the_list() {
     with_app(|mut c, pool| async move {
         login_admin(&mut c, &pool).await;
         for i in 0..25 {
-            sqlx::query("INSERT INTO plugins (slug, name) VALUES (?, ?)")
+            crate::framework::dialect::query("INSERT INTO plugins (slug, name) VALUES (?, ?)")
                 .bind(format!("p-{i:02}"))
                 .bind(format!("플러그인{i}"))
                 .execute(&pool)
@@ -203,7 +210,7 @@ async fn upload_validates_and_registers_disabled() {
             "{:?}",
             r.location()
         );
-        let (enabled, path, hash): (bool, String, String) = sqlx::query_as(
+        let (enabled, path, hash): (bool, String, String) = crate::framework::dialect::query_as(
             "SELECT enabled, wasm_path, wasm_hash FROM plugins WHERE slug = 'my-plugin'",
         )
         .fetch_one(&pool)
@@ -255,13 +262,15 @@ async fn home_shows_latest_posts_respecting_read_permission_and_toggle() {
         // 휴지통 글은 위젯에서도 빠진다(이슈 #121)
         add_board_post(&pool, "gone", "all", "휴지통에 간 글").await;
         assert!(c.get("/").await.body.contains("휴지통에 간 글"));
-        sqlx::query("UPDATE posts SET deleted_at = UTC_TIMESTAMP() WHERE title = '휴지통에 간 글'")
-            .execute(&pool)
-            .await
-            .unwrap();
+        crate::framework::dialect::query(&format!(
+            "UPDATE posts SET deleted_at = {UTC_NOW} WHERE title = '휴지통에 간 글'"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
         assert!(!c.get("/").await.body.contains("휴지통에 간 글"));
         // 사용 중지하면 사라진다
-        sqlx::query("UPDATE plugins SET enabled = 0")
+        crate::framework::dialect::query("UPDATE plugins SET enabled = FALSE")
             .execute(&pool)
             .await
             .unwrap();

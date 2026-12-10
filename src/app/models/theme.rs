@@ -3,9 +3,15 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
+/// `themes.id` 의 Rust 타입. MySQL 은 `BIGINT UNSIGNED`, PostgreSQL 은 부호 있는 `BIGINT` 다.
+#[cfg(feature = "mysql")]
+pub type ThemeId = u64;
+#[cfg(feature = "postgres")]
+pub type ThemeId = i64;
+
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Theme {
-    pub id: u64,
+    pub id: ThemeId,
     pub slug: String,
     pub name: String,
     pub version: String,

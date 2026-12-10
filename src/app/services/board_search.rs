@@ -1,5 +1,5 @@
 //! 게시판 목록 조회(검색·페이징). 쿼리 빌더가 OR·조인을 지원하지 않아 SQL 을 직접 쓴다.
-//! 모든 값은 바인딩하고, LIKE 패턴은 `escape_like` 후 `ESCAPE '\\'` 로 비교한다.
+//! 모든 값은 바인딩하고, LIKE 패턴은 `escape_like` 후 `ESCAPE '!'` 로 비교한다.
 
 use crate::app::services::board_url::{escape_like, ListQuery};
 use crate::app::services::policy::{self, Viewer};
@@ -9,7 +9,7 @@ use serde::Serialize;
 use sqlx::FromRow;
 
 /// 목록 항목 공통 SELECT … JOIN (뒤에 WHERE 를 붙인다)
-const SELECT_ITEM: &str = "SELECT p.id, p.title, p.summary, IF(f.path LIKE 'storage/%', CONCAT('/img/', f.id), f.path) AS thumbnail, p.view_count, p.comment_count, \
+const SELECT_ITEM: &str = "SELECT p.id, p.title, p.summary, CASE WHEN f.path LIKE 'storage/%' THEN CONCAT('/img/', f.id) ELSE f.path END AS thumbnail, p.view_count, p.comment_count, \
      p.created_at, COALESCE(u.nickname, '') AS nickname, p.is_secret, p.user_id \
      FROM posts p LEFT JOIN users u ON u.id = p.user_id \
      LEFT JOIN files f ON f.id = p.thumbnail_file_id";
@@ -54,8 +54,8 @@ const SECRET_TITLE: &str = "비밀글";
 pub(crate) fn secret_filter(viewer: Viewer) -> (&'static str, Option<i64>) {
     match viewer {
         Viewer::Admin(_) => ("", None),
-        Viewer::Member(id) => (" AND (p.is_secret = 0 OR p.user_id = ?)", Some(id)),
-        Viewer::Guest => (" AND p.is_secret = 0", None),
+        Viewer::Member(id) => (" AND (p.is_secret = FALSE OR p.user_id = ?)", Some(id)),
+        Viewer::Guest => (" AND p.is_secret = FALSE", None),
     }
 }
 
@@ -64,7 +64,7 @@ pub fn seoul_datetime(t: DateTime<Utc>, fmt: &str) -> String {
 }
 
 const TAG_EXISTS: &str = "EXISTS (SELECT 1 FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
-     WHERE pt.post_id = p.id AND t.name LIKE ? ESCAPE '\\\\')";
+     WHERE pt.post_id = p.id AND lower(t.name) LIKE lower(?) ESCAPE '!')";
 
 /// (WHERE 절 조각, 바인딩할 LIKE 패턴 개수)
 fn filter(q: &ListQuery) -> (String, usize) {
@@ -72,12 +72,12 @@ fn filter(q: &ListQuery) -> (String, usize) {
         return (String::new(), 0);
     }
     match q.field {
-        "title" => (" AND p.title LIKE ? ESCAPE '\\\\'".into(), 1),
-        "content" => (" AND p.content LIKE ? ESCAPE '\\\\'".into(), 1),
+        "title" => (" AND lower(p.title) LIKE lower(?) ESCAPE '!'".into(), 1),
+        "content" => (" AND lower(p.content) LIKE lower(?) ESCAPE '!'".into(), 1),
         "tag" => (format!(" AND {TAG_EXISTS}"), 1),
         _ => (
             format!(
-                " AND (p.title LIKE ? ESCAPE '\\\\' OR p.content LIKE ? ESCAPE '\\\\' OR {TAG_EXISTS})"
+                " AND (lower(p.title) LIKE lower(?) ESCAPE '!' OR lower(p.content) LIKE lower(?) ESCAPE '!' OR {TAG_EXISTS})"
             ),
             3,
         ),
@@ -104,12 +104,12 @@ pub async fn search(
     cond.push_str(" AND p.deleted_at IS NULL");
     if !q.has_search() {
         // 공지는 1페이지 상단 고정 영역(`notices`)에서 따로 보여 주므로 일반 목록에서 뺀다.
-        cond.push_str(" AND p.is_notice = 0");
+        cond.push_str(" AND p.is_notice = FALSE");
     }
     let pattern = format!("%{}%", escape_like(&q.q));
 
     let count_sql = format!("SELECT COUNT(*) FROM posts p WHERE p.board_id = ?{cond}");
-    let mut cq = sqlx::query_scalar::<_, i64>(&count_sql).bind(board_id);
+    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql).bind(board_id);
     for _ in 0..n {
         cq = cq.bind(&pattern);
     }
@@ -121,14 +121,18 @@ pub async fn search(
     let offset = u64::from(q.page - 1) * u64::from(per_page);
     let sql =
         format!("{SELECT_ITEM} WHERE p.board_id = ?{cond} ORDER BY p.id DESC LIMIT ? OFFSET ?");
-    let mut lq = sqlx::query_as::<_, Row>(&sql).bind(board_id);
+    let mut lq = crate::framework::dialect::query_as::<Row>(&sql).bind(board_id);
     for _ in 0..n {
         lq = lq.bind(&pattern);
     }
     if let Some(id) = owner {
         lq = lq.bind(id);
     }
-    let rows = lq.bind(per_page).bind(offset).fetch_all(pool).await?;
+    let rows = lq
+        .bind(i64::from(per_page))
+        .bind(offset as i64)
+        .fetch_all(pool)
+        .await?;
     let items = rows.into_iter().map(|r| PostItem::new(r, viewer)).collect();
     Ok((items, total))
 }
@@ -142,10 +146,10 @@ pub async fn notices(
 ) -> Result<Vec<PostItem>, sqlx::Error> {
     let (secret, owner) = secret_filter(viewer);
     let sql = format!(
-        "{SELECT_ITEM} WHERE p.board_id = ? AND p.is_notice = 1 AND p.deleted_at IS NULL{secret} \
+        "{SELECT_ITEM} WHERE p.board_id = ? AND p.is_notice = TRUE AND p.deleted_at IS NULL{secret} \
          ORDER BY p.id DESC LIMIT ?"
     );
-    let mut q = sqlx::query_as::<_, Row>(&sql).bind(board_id);
+    let mut q = crate::framework::dialect::query_as::<Row>(&sql).bind(board_id);
     if let Some(id) = owner {
         q = q.bind(id);
     }

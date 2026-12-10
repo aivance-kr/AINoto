@@ -93,10 +93,10 @@ fn filter(q: &ListQuery) -> (&'static str, usize) {
         return ("", 0);
     }
     match q.field {
-        "name" => (" WHERE name LIKE ? ESCAPE '\\\\'", 1),
-        "slug" => (" WHERE slug LIKE ? ESCAPE '\\\\'", 1),
+        "name" => (" WHERE lower(name) LIKE lower(?) ESCAPE '!'", 1),
+        "slug" => (" WHERE lower(slug) LIKE lower(?) ESCAPE '!'", 1),
         _ => (
-            " WHERE (name LIKE ? ESCAPE '\\\\' OR slug LIKE ? ESCAPE '\\\\')",
+            " WHERE (lower(name) LIKE lower(?) ESCAPE '!' OR lower(slug) LIKE lower(?) ESCAPE '!')",
             2,
         ),
     }
@@ -112,7 +112,7 @@ pub async fn list(
     let pattern = format!("%{}%", escape_like(&q.q));
 
     let count_sql = format!("SELECT COUNT(*) FROM plugins{cond}");
-    let mut cq = sqlx::query_scalar::<_, i64>(&count_sql);
+    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql);
     for _ in 0..n {
         cq = cq.bind(&pattern);
     }
@@ -122,14 +122,14 @@ pub async fn list(
         "SELECT id, slug, name, kind, slot, enabled, version, created_at FROM plugins{cond} \
          ORDER BY id DESC LIMIT ? OFFSET ?"
     );
-    let mut rq = sqlx::query_as::<_, Row>(&sql);
+    let mut rq = crate::framework::dialect::query_as::<Row>(&sql);
     for _ in 0..n {
         rq = rq.bind(&pattern);
     }
     let offset = u64::from(q.page - 1) * u64::from(per_page);
     let rows = rq
-        .bind(u64::from(per_page))
-        .bind(offset)
+        .bind(i64::from(per_page))
+        .bind(offset as i64)
         .fetch_all(pool)
         .await?;
     let items = rows
@@ -150,16 +150,17 @@ pub async fn list(
 }
 
 async fn exists(pool: &DbPool, id: i64) -> Result<bool, sqlx::Error> {
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM plugins WHERE id = ?")
-        .bind(id)
-        .fetch_one(pool)
-        .await?;
+    let n: i64 =
+        crate::framework::dialect::query_scalar("SELECT COUNT(*) FROM plugins WHERE id = ?")
+            .bind(id)
+            .fetch_one(pool)
+            .await?;
     Ok(n > 0)
 }
 
 /// 사용/중지. 행이 없으면 `false`.
 pub async fn set_enabled(pool: &DbPool, id: i64, enabled: bool) -> Result<bool, sqlx::Error> {
-    let r = sqlx::query("UPDATE plugins SET enabled = ? WHERE id = ?")
+    let r = crate::framework::dialect::query("UPDATE plugins SET enabled = ? WHERE id = ?")
         .bind(enabled)
         .bind(id)
         .execute(pool)
@@ -176,7 +177,7 @@ pub async fn set_slot(pool: &DbPool, id: i64, slot: &str) -> Result<bool, sqlx::
     if !is_valid_slot(slot) {
         return Ok(false);
     }
-    let r = sqlx::query("UPDATE plugins SET slot = ? WHERE id = ?")
+    let r = crate::framework::dialect::query("UPDATE plugins SET slot = ? WHERE id = ?")
         .bind(slot)
         .bind(id)
         .execute(pool)
@@ -206,9 +207,9 @@ pub async fn create_wasm(
     wasm_hash: &str,
     wasm_size: i32,
 ) -> Result<Upload, sqlx::Error> {
-    let res = sqlx::query(
+    let res = crate::framework::dialect::insert_id(
         "INSERT INTO plugins (slug, name, description, version, kind, wasm_path, wasm_hash, wasm_size, slot, enabled) \
-         VALUES (?, ?, NULLIF(?, ''), ?, 'wasm', ?, ?, ?, ?, 0)",
+         VALUES (?, ?, NULLIF(?, ''), ?, 'wasm', ?, ?, ?, ?, FALSE)",
     )
     .bind(slug)
     .bind(name)
@@ -218,10 +219,10 @@ pub async fn create_wasm(
     .bind(wasm_hash)
     .bind(wasm_size)
     .bind(slot)
-    .execute(pool)
+    .fetch(pool)
     .await;
     match res {
-        Ok(r) => Ok(Upload::Created(r.last_insert_id() as i64)),
+        Ok(r) => Ok(Upload::Created(r as i64)),
         Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Ok(Upload::SlugTaken),
         Err(e) => Err(e),
     }
@@ -257,7 +258,7 @@ pub async fn latest_posts(
     viewer: Viewer,
     limit: u64,
 ) -> Result<Vec<LatestPost>, sqlx::Error> {
-    let boards: Vec<Board> = sqlx::query_as("SELECT * FROM boards")
+    let boards: Vec<Board> = crate::framework::dialect::query_as("SELECT * FROM boards")
         .fetch_all(pool)
         .await?;
     let ids: Vec<i64> = boards
@@ -275,14 +276,14 @@ pub async fn latest_posts(
          FROM posts p JOIN boards b ON b.id = p.board_id \
          WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret} ORDER BY p.id DESC LIMIT ?"
     );
-    let mut q = sqlx::query_as::<_, LatestPost>(&sql);
+    let mut q = crate::framework::dialect::query_as::<LatestPost>(&sql);
     for id in &ids {
         q = q.bind(id);
     }
     if let Some(id) = owner {
         q = q.bind(id);
     }
-    let mut rows = q.bind(limit).fetch_all(pool).await?;
+    let mut rows = q.bind(limit as i64).fetch_all(pool).await?;
     for r in &mut rows {
         r.date = seoul_datetime(r.created_at, "%Y-%m-%d");
     }
@@ -331,10 +332,11 @@ pub async fn render_slots(
 ) -> Result<BTreeMap<&'static str, Vec<Fragment>>, sqlx::Error> {
     let mut out: BTreeMap<&'static str, Vec<Fragment>> =
         SLOTS.iter().map(|s| (*s, Vec::new())).collect();
-    let plugins: Vec<Plugin> =
-        sqlx::query_as("SELECT * FROM plugins WHERE enabled = 1 ORDER BY id ASC")
-            .fetch_all(pool)
-            .await?;
+    let plugins: Vec<Plugin> = crate::framework::dialect::query_as(
+        "SELECT * FROM plugins WHERE enabled = TRUE ORDER BY id ASC",
+    )
+    .fetch_all(pool)
+    .await?;
     for p in plugins {
         let Some(slot) = SLOTS.iter().find(|s| **s == p.slot) else {
             continue;

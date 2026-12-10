@@ -10,7 +10,7 @@ const WRONG: &str = "인증 코드가 일치하지 않습니다.";
 
 async fn add_admin(pool: &DbPool, email: &str) -> i64 {
     let id = add_user(pool, email, "active").await;
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await
@@ -83,15 +83,17 @@ async fn admin_without_totp_logs_in_with_password_only() {
 async fn setup_stores_encrypted_secret_and_hashed_codes() {
     with_app(|mut c, pool| async move {
         let (secret, codes) = enable_totp(&mut c, &pool, "a@test.dev").await;
-        let (ct,): (String,) = sqlx::query_as("SELECT secret_encrypted FROM admin_totp")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let (ct,): (String,) =
+            crate::framework::dialect::query_as("SELECT secret_encrypted FROM admin_totp")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert!(!ct.contains(&secret));
-        let hashes: Vec<(String,)> = sqlx::query_as("SELECT code_hash FROM admin_recovery_codes")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+        let hashes: Vec<(String,)> =
+            crate::framework::dialect::query_as("SELECT code_hash FROM admin_recovery_codes")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
         assert_eq!(hashes.len(), 8);
         for c in &codes {
             assert!(hashes.iter().any(|h| h.0 == svc::hash_recovery_code(c)));
@@ -183,10 +185,12 @@ async fn recovery_code_works_once() {
         password_login(&mut c2, "r@test.dev").await;
         let ok = c2.post("/admin/login/totp", &[("code", &codes[0])]).await;
         assert_eq!(ok.location(), Some("/admin"));
-        let id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE email = 'r@test.dev'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let id: i64 = crate::framework::dialect::query_scalar(
+            "SELECT id FROM users WHERE email = 'r@test.dev'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(svc::remaining_recovery(&pool, id).await.unwrap(), 7);
 
         let mut c3 = c.fresh();
@@ -218,10 +222,11 @@ async fn regenerate_codes_replaces_old_ones() {
         let fresh = codes_in(&r.body);
         assert_eq!(fresh.len(), 8);
         assert!(fresh.iter().all(|n| !old.contains(n)));
-        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM admin_recovery_codes")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let n: i64 =
+            crate::framework::dialect::query_scalar("SELECT COUNT(*) FROM admin_recovery_codes")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(n, 8);
     })
     .await;
@@ -237,7 +242,7 @@ async fn disable_restores_password_only_login() {
         assert_eq!(bad.location(), Some("/admin/totp/setup"));
         c.post("/admin/totp/disable", &[("code", &now_code(&secret))])
             .await;
-        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM admin_totp")
+        let n: i64 = crate::framework::dialect::query_scalar("SELECT COUNT(*) FROM admin_totp")
             .fetch_one(&pool)
             .await
             .unwrap();

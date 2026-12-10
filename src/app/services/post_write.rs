@@ -3,6 +3,7 @@
 
 use crate::app::services::html_sanitizer;
 use crate::framework::db::{Db, DbPool};
+use crate::framework::dialect::UTC_NOW;
 use sqlx::Transaction;
 
 pub const MAX_TAGS: usize = 10;
@@ -144,7 +145,7 @@ async fn link_images(
     let mut thumb = None;
     for src in image_refs(content) {
         let by_id = img_id(&src);
-        let id: Option<i64> = sqlx::query_scalar(
+        let id: Option<i64> = crate::framework::dialect::query_scalar(
             "SELECT id FROM files WHERE ((? IS NOT NULL AND id = ?) OR (? IS NULL AND path = ?)) \
              AND kind = 'image' AND user_id = ? AND (post_id IS NULL OR post_id = ?)",
         )
@@ -157,7 +158,7 @@ async fn link_images(
         .fetch_optional(&mut **tx)
         .await?;
         if let Some(id) = id {
-            sqlx::query("UPDATE files SET post_id = ? WHERE id = ?")
+            crate::framework::dialect::query("UPDATE files SET post_id = ? WHERE id = ?")
                 .bind(post_id)
                 .bind(id)
                 .execute(&mut **tx)
@@ -174,18 +175,21 @@ async fn replace_tags(
     post_id: i64,
     tags: &[String],
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM post_tags WHERE post_id = ?")
+    crate::framework::dialect::query("DELETE FROM post_tags WHERE post_id = ?")
         .bind(post_id)
         .execute(&mut **tx)
         .await?;
     for name in tags {
-        sqlx::query("INSERT IGNORE INTO tags (name) VALUES (?)")
-            .bind(name)
-            .execute(&mut **tx)
-            .await?;
-        sqlx::query(
-            "INSERT INTO post_tags (post_id, tag_id) SELECT ?, id FROM tags WHERE name = ?",
-        )
+        crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
+            "tags", "name", "?",
+        ))
+        .bind(name)
+        .execute(&mut **tx)
+        .await?;
+        crate::framework::dialect::query(&format!(
+            "INSERT INTO post_tags (post_id, tag_id) SELECT ?, id FROM tags WHERE {}",
+            crate::framework::dialect::eq_ci("name")
+        ))
         .bind(post_id)
         .bind(name)
         .execute(&mut **tx)
@@ -203,8 +207,8 @@ pub async fn notice_limit_reached(
     board_id: i64,
     exclude_post_id: Option<i64>,
 ) -> Result<bool, sqlx::Error> {
-    let n: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM posts WHERE board_id = ? AND is_notice = 1 AND id <> ? \
+    let n: i64 = crate::framework::dialect::query_scalar(
+        "SELECT COUNT(*) FROM posts WHERE board_id = ? AND is_notice = TRUE AND id <> ? \
          AND deleted_at IS NULL",
     )
     .bind(board_id)
@@ -222,7 +226,7 @@ pub async fn create_post(
     input: &PostInput,
 ) -> Result<i64, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let id = sqlx::query(
+    let id = crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary, is_notice, is_secret) \
          VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
@@ -233,11 +237,10 @@ pub async fn create_post(
     .bind(make_summary(&input.content))
     .bind(input.is_notice.unwrap_or(false))
     .bind(input.is_secret.unwrap_or(false))
-    .execute(&mut *tx)
-    .await?
-    .last_insert_id() as i64;
+    .fetch(&mut *tx)
+    .await? as i64;
     let thumb = link_images(&mut tx, id, user_id, &input.content).await?;
-    sqlx::query("UPDATE posts SET thumbnail_file_id = ? WHERE id = ?")
+    crate::framework::dialect::query("UPDATE posts SET thumbnail_file_id = ? WHERE id = ?")
         .bind(thumb)
         .bind(id)
         .execute(&mut *tx)
@@ -256,7 +259,7 @@ pub async fn update_post(
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
     let thumb = link_images(&mut tx, post_id, owner_id, &input.content).await?;
-    sqlx::query(
+    crate::framework::dialect::query(
         "UPDATE posts SET title = ?, content = ?, summary = ?, thumbnail_file_id = ?, \
          is_notice = COALESCE(?, is_notice), is_secret = COALESCE(?, is_secret) WHERE id = ?",
     )
@@ -276,9 +279,9 @@ pub async fn update_post(
 
 /// 글을 휴지통으로 보낸다. 댓글·태그·파일은 그대로 둔다. 상태가 바뀌었으면 true.
 pub async fn trash_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Error> {
-    let n = sqlx::query(
-        "UPDATE posts SET deleted_at = UTC_TIMESTAMP() WHERE id = ? AND deleted_at IS NULL",
-    )
+    let n = crate::framework::dialect::query(&format!(
+        "UPDATE posts SET deleted_at = {UTC_NOW} WHERE id = ? AND deleted_at IS NULL"
+    ))
     .bind(post_id)
     .execute(pool)
     .await?
@@ -288,12 +291,13 @@ pub async fn trash_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Error
 
 /// 휴지통의 글을 되살린다. 상태가 바뀌었으면 true.
 pub async fn restore_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Error> {
-    let n =
-        sqlx::query("UPDATE posts SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL")
-            .bind(post_id)
-            .execute(pool)
-            .await?
-            .rows_affected();
+    let n = crate::framework::dialect::query(
+        "UPDATE posts SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL",
+    )
+    .bind(post_id)
+    .execute(pool)
+    .await?
+    .rows_affected();
     Ok(n == 1)
 }
 
@@ -301,15 +305,16 @@ pub async fn restore_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Err
 /// 트랜잭션을 커밋한 뒤에 디스크 파일을 지운다(실패해도 글 삭제는 유지, 남은 파일은 수동 정리 대상).
 pub async fn delete_post(pool: &DbPool, post_id: i64) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM files WHERE post_id = ?")
-        .bind(post_id)
-        .fetch_all(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM files WHERE post_id = ?")
+    let paths: Vec<String> =
+        crate::framework::dialect::query_scalar("SELECT path FROM files WHERE post_id = ?")
+            .bind(post_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    crate::framework::dialect::query("DELETE FROM files WHERE post_id = ?")
         .bind(post_id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM posts WHERE id = ?")
+    crate::framework::dialect::query("DELETE FROM posts WHERE id = ?")
         .bind(post_id)
         .execute(&mut *tx)
         .await?;

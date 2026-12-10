@@ -9,7 +9,7 @@ const FAIL: &str = "이메일 또는 비밀번호가 일치하지 않습니다."
 
 async fn add_admin(pool: &DbPool, email: &str, status: &str) -> i64 {
     let id = add_user(pool, email, status).await;
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await
@@ -175,14 +175,14 @@ async fn demoted_or_withdrawn_admin_session_is_rejected() {
         let id = add_admin(&pool, "root@test.dev", "active").await;
         admin_login(&mut c, "root@test.dev").await;
         assert_eq!(c.get("/admin").await.status, 200);
-        sqlx::query("UPDATE users SET role = 'member' WHERE id = ?")
+        crate::framework::dialect::query("UPDATE users SET role = 'member' WHERE id = ?")
             .bind(id)
             .execute(&pool)
             .await
             .unwrap();
         assert_eq!(c.get("/admin").await.location(), Some("/admin/login"));
         // 되살려도 세션이 파기되어 다시 로그인해야 한다
-        sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+        crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
             .bind(id)
             .execute(&pool)
             .await

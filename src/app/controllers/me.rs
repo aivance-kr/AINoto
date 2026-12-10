@@ -20,7 +20,7 @@ async fn current_id(ctx: &Ctx) -> Option<i64> {
 
 async fn load(ctx: &Ctx, id: i64) -> Result<(String, String, String, String), AppError> {
     // (email, nickname, role, password_hash)
-    Ok(sqlx::query_as(
+    Ok(crate::framework::dialect::query_as(
         "SELECT email, nickname, role, password_hash FROM users WHERE id = ? AND status = 'active'",
     )
     .bind(id)

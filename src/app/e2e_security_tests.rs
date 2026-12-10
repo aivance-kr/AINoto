@@ -5,6 +5,7 @@
 use crate::app::login_tests::{add_user, solve_captcha, with_app, Client};
 use crate::app::services::email_verification as ev;
 use crate::framework::db::DbPool;
+use crate::framework::dialect::interval;
 
 const PW: &str = "password123";
 
@@ -16,31 +17,34 @@ async fn login(c: &mut Client, email: &str) {
 }
 
 async fn add_board(pool: &DbPool, slug: &str) -> i64 {
-    sqlx::query("INSERT INTO boards (slug, name, per_page, perm_write) VALUES (?, ?, 10, 'member')")
-        .bind(slug)
-        .bind(format!("게시판-{slug}"))
-        .execute(pool)
-        .await
-        .unwrap()
-        .last_insert_id() as i64
+    crate::framework::dialect::insert_id(
+        "INSERT INTO boards (slug, name, per_page, perm_write) VALUES (?, ?, 10, 'member')",
+    )
+    .bind(slug)
+    .bind(format!("게시판-{slug}"))
+    .fetch(pool)
+    .await
+    .unwrap() as i64
 }
 
 async fn add_post(pool: &DbPool, board_id: i64, user_id: i64, title: &str) -> i64 {
-    sqlx::query(
+    crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary) \
          VALUES (?, ?, ?, '<p>본문</p>', '본문')",
     )
     .bind(board_id)
     .bind(user_id)
     .bind(title)
-    .execute(pool)
+    .fetch(pool)
     .await
-    .unwrap()
-    .last_insert_id() as i64
+    .unwrap() as i64
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    crate::framework::dialect::query_scalar(sql)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -62,18 +66,22 @@ async fn signup_verify_login_write_edit_delete_scenario() {
             )
             .await;
         assert!(r.status.is_redirection(), "가입 응답 {}", r.status);
-        let (uid, status): (i64, String) =
-            sqlx::query_as("SELECT id, status FROM users WHERE email = 'new@test.dev'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+        let (uid, status): (i64, String) = crate::framework::dialect::query_as(
+            "SELECT id, status FROM users WHERE email = 'new@test.dev'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(status, "pending");
         // 이 시나리오는 글쓰기가 대상이라 신규회원 캡차는 건너뛴다(comment_spam_tests 가 다룬다)
-        sqlx::query("UPDATE users SET created_at = created_at - INTERVAL 8 DAY WHERE id = ?")
-            .bind(uid)
-            .execute(&pool)
-            .await
-            .unwrap();
+        crate::framework::dialect::query(&format!(
+            "UPDATE users SET created_at = created_at - {iv0} WHERE id = ?",
+            iv0 = interval("8", "DAY")
+        ))
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .unwrap();
         // 2) 인증 전에는 로그인 불가
         let r = c
             .post("/login", &[("email", "new@test.dev"), ("password", PW)])
@@ -100,11 +108,12 @@ async fn signup_verify_login_write_edit_delete_scenario() {
             )
             .await;
         assert!(r.status.is_redirection());
-        let t: String = sqlx::query_scalar("SELECT title FROM posts WHERE id = ?")
-            .bind(pid)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let t: String =
+            crate::framework::dialect::query_scalar("SELECT title FROM posts WHERE id = ?")
+                .bind(pid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(t, "수정됨");
         c.post(&format!("/b/free/{pid}/delete"), &[]).await;
         // 삭제는 휴지통 이동(이슈 #121)
@@ -133,11 +142,12 @@ async fn register_ignores_role_and_status_injection() {
             ],
         )
         .await;
-        let (role, status): (String, String) =
-            sqlx::query_as("SELECT role, status FROM users WHERE email = 'evil@test.dev'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+        let (role, status): (String, String) = crate::framework::dialect::query_as(
+            "SELECT role, status FROM users WHERE email = 'evil@test.dev'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!((role.as_str(), status.as_str()), ("member", "pending"));
 
         // 로그인 후 닉네임 변경에 role 을 끼워 넣어도 무시
@@ -148,11 +158,12 @@ async fn register_ignores_role_and_status_injection() {
             &[("nickname", "바뀐이름"), ("role", "admin")],
         )
         .await;
-        let role: String = sqlx::query_scalar("SELECT role FROM users WHERE id = ?")
-            .bind(uid)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let role: String =
+            crate::framework::dialect::query_scalar("SELECT role FROM users WHERE id = ?")
+                .bind(uid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(role, "member");
         assert_eq!(c.get("/admin").await.location(), Some("/admin/login"));
     })
@@ -238,11 +249,12 @@ async fn state_changing_posts_require_csrf_token() {
             assert_eq!(r.status, 403, "{path}");
         }
         assert_eq!(count(&pool, "SELECT COUNT(*) FROM posts").await, 1);
-        let st: String = sqlx::query_scalar("SELECT status FROM users WHERE id = ?")
-            .bind(me)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let st: String =
+            crate::framework::dialect::query_scalar("SELECT status FROM users WHERE id = ?")
+                .bind(me)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(st, "active");
     })
     .await;
@@ -274,11 +286,12 @@ async fn member_cannot_post_to_admin_routes_directly() {
         let me = add_user(&pool, "a@test.dev", "active").await;
         let other = add_user(&pool, "b@test.dev", "active").await;
         login(&mut c, "a@test.dev").await;
-        let before: String = sqlx::query_scalar("SELECT name FROM boards WHERE id = ?")
-            .bind(bid)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let before: String =
+            crate::framework::dialect::query_scalar("SELECT name FROM boards WHERE id = ?")
+                .bind(bid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         for (path, fields) in [
             (
                 format!("/admin/boards/{bid}"),
@@ -307,11 +320,12 @@ async fn member_cannot_post_to_admin_routes_directly() {
                 r.location()
             );
         }
-        let after: String = sqlx::query_scalar("SELECT name FROM boards WHERE id = ?")
-            .bind(bid)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let after: String =
+            crate::framework::dialect::query_scalar("SELECT name FROM boards WHERE id = ?")
+                .bind(bid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(before, after);
         assert_eq!(count(&pool, "SELECT COUNT(*) FROM boards").await, 1);
         assert_eq!(
@@ -332,20 +346,22 @@ async fn stored_xss_in_nickname_title_and_search_echo_is_escaped() {
         let bid = add_board(&pool, "free").await;
         let me = add_user(&pool, "a@test.dev", "active").await;
         let evil = "<img src=x onerror=alert(1)>";
-        sqlx::query("UPDATE users SET nickname = ? WHERE id = ?")
+        crate::framework::dialect::query("UPDATE users SET nickname = ? WHERE id = ?")
             .bind(evil)
             .bind(me)
             .execute(&pool)
             .await
             .unwrap();
         let pid = add_post(&pool, bid, me, "<script>alert(1)</script>").await;
-        sqlx::query("INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, ?)")
-            .bind(pid)
-            .bind(me)
-            .bind("<script>alert(2)</script>")
-            .execute(&pool)
-            .await
-            .unwrap();
+        crate::framework::dialect::query(
+            "INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, ?)",
+        )
+        .bind(pid)
+        .bind(me)
+        .bind("<script>alert(2)</script>")
+        .execute(&pool)
+        .await
+        .unwrap();
         for url in [
             "/b/free".to_string(),
             format!("/b/free/{pid}"),
@@ -366,14 +382,14 @@ async fn comment_delete_through_other_post_url_is_404() {
         let me = add_user(&pool, "a@test.dev", "active").await;
         let p1 = add_post(&pool, bid, me, "글1").await;
         let p2 = add_post(&pool, bid, me, "글2").await;
-        let cid =
-            sqlx::query("INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, 'x')")
-                .bind(p1)
-                .bind(me)
-                .execute(&pool)
-                .await
-                .unwrap()
-                .last_insert_id();
+        let cid = crate::framework::dialect::insert_id(
+            "INSERT INTO comments (post_id, user_id, content) VALUES (?, ?, 'x')",
+        )
+        .bind(p1)
+        .bind(me)
+        .fetch(&pool)
+        .await
+        .unwrap();
         login(&mut c, "a@test.dev").await;
         let r = c
             .post(&format!("/b/free/{p2}/comments/{cid}/delete"), &[])

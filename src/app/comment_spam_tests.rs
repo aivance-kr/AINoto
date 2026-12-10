@@ -2,6 +2,7 @@
 
 use crate::app::login_tests::{add_user, solve_captcha, with_app, Client};
 use crate::framework::db::DbPool;
+use crate::framework::dialect::UTC_NOW;
 
 const PW: &str = "password123";
 const SPAM: &str = "텔레그램으로 연락 주세요";
@@ -15,34 +16,38 @@ async fn login(c: &mut Client, email: &str) {
 
 /// 슬러그 `free` 게시판과 `owner` 의 글 하나
 async fn add_post(pool: &DbPool, owner: i64) -> i64 {
-    let board =
-        sqlx::query("INSERT INTO boards (slug, name, per_page) VALUES ('free', '자유', 10)")
-            .execute(pool)
-            .await
-            .unwrap()
-            .last_insert_id();
-    sqlx::query(
+    let board = crate::framework::dialect::insert_id(
+        "INSERT INTO boards (slug, name, per_page) VALUES ('free', '자유', 10)",
+    )
+    .fetch(pool)
+    .await
+    .unwrap();
+    crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary) \
          VALUES (?, ?, '제목', '<p>본문</p>', '본문')",
     )
-    .bind(board)
+    .bind(board as i64)
     .bind(owner)
-    .execute(pool)
+    .fetch(pool)
     .await
-    .unwrap()
-    .last_insert_id() as i64
+    .unwrap() as i64
 }
 
 async fn make_new(pool: &DbPool, id: i64) {
-    sqlx::query("UPDATE users SET created_at = UTC_TIMESTAMP() WHERE id = ?")
-        .bind(id)
-        .execute(pool)
-        .await
-        .unwrap();
+    crate::framework::dialect::query(&format!(
+        "UPDATE users SET created_at = {UTC_NOW} WHERE id = ?"
+    ))
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    crate::framework::dialect::query_scalar(sql)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 async fn comments(pool: &DbPool) -> i64 {
@@ -50,11 +55,18 @@ async fn comments(pool: &DbPool) -> i64 {
 }
 
 async fn comment_count(pool: &DbPool) -> i64 {
-    count(pool, "SELECT CAST(SUM(comment_count) AS SIGNED) FROM posts").await
+    count(
+        pool,
+        &format!(
+            "SELECT CAST(SUM(comment_count) AS {}) FROM posts",
+            crate::framework::dialect::SIGNED
+        ),
+    )
+    .await
 }
 
 async fn status_of(pool: &DbPool, content: &str) -> (i64, String) {
-    sqlx::query_as("SELECT id, status FROM comments WHERE content = ?")
+    crate::framework::dialect::query_as("SELECT id, status FROM comments WHERE content = ?")
         .bind(content)
         .fetch_one(pool)
         .await
@@ -237,7 +249,7 @@ async fn suspicious_comment_waits_for_admin() {
     with_app(|mut c, pool| async move {
         let uid = add_user(&pool, "w@test.dev", "active").await;
         let admin = add_user(&pool, "admin@test.dev", "active").await;
-        sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+        crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
             .bind(admin)
             .execute(&pool)
             .await

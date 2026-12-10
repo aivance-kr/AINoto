@@ -13,16 +13,16 @@ async fn login(c: &mut Client, email: &str) {
 }
 
 async fn add_board(pool: &DbPool, skin: &str) -> i64 {
-    sqlx::query("INSERT INTO boards (slug, name, per_page, perm_write, skin) VALUES ('free', '자유', 2, 'member', ?)")
+    crate::framework::dialect::insert_id("INSERT INTO boards (slug, name, per_page, perm_write, skin) VALUES ('free', '자유', 2, 'member', ?)")
         .bind(skin)
-        .execute(pool)
+        .fetch(pool)
         .await
         .unwrap()
-        .last_insert_id() as i64
+         as i64
 }
 
 async fn make_admin(pool: &DbPool, id: i64) {
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await
@@ -30,19 +30,19 @@ async fn make_admin(pool: &DbPool, id: i64) {
 }
 
 async fn add_post(pool: &DbPool, board_id: i64, user_id: i64, title: &str, notice: bool) -> i64 {
-    sqlx::query("INSERT INTO posts (board_id, user_id, title, content, summary, is_notice) VALUES (?, ?, ?, '<p>c</p>', 'c', ?)")
+    crate::framework::dialect::insert_id("INSERT INTO posts (board_id, user_id, title, content, summary, is_notice) VALUES (?, ?, ?, '<p>c</p>', 'c', ?)")
         .bind(board_id)
         .bind(user_id)
         .bind(title)
         .bind(notice)
-        .execute(pool)
+        .fetch(pool)
         .await
         .unwrap()
-        .last_insert_id() as i64
+         as i64
 }
 
 async fn is_notice(pool: &DbPool, id: i64) -> bool {
-    sqlx::query_scalar("SELECT is_notice FROM posts WHERE id = ?")
+    crate::framework::dialect::query_scalar("SELECT is_notice FROM posts WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
         .await
@@ -50,7 +50,7 @@ async fn is_notice(pool: &DbPool, id: i64) -> bool {
 }
 
 async fn post_count(pool: &DbPool) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM posts")
+    crate::framework::dialect::query_scalar("SELECT COUNT(*) FROM posts")
         .fetch_one(pool)
         .await
         .unwrap()
@@ -77,7 +77,7 @@ async fn only_admin_sees_checkbox_and_can_create_notice() {
         f.push(("is_notice", "1"));
         c.post("/b/free/write", &f).await;
         assert_eq!(post_count(&pool).await, 1);
-        let id: i64 = sqlx::query_scalar("SELECT MAX(id) FROM posts")
+        let id: i64 = crate::framework::dialect::query_scalar("SELECT MAX(id) FROM posts")
             .fetch_one(&pool)
             .await
             .unwrap();
@@ -91,7 +91,7 @@ async fn only_admin_sees_checkbox_and_can_create_notice() {
             .body
             .contains(r#"name="is_notice""#));
         a.post("/b/free/write", &f).await;
-        let nid: i64 = sqlx::query_scalar("SELECT MAX(id) FROM posts")
+        let nid: i64 = crate::framework::dialect::query_scalar("SELECT MAX(id) FROM posts")
             .fetch_one(&pool)
             .await
             .unwrap();

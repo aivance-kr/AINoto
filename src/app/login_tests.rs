@@ -5,6 +5,7 @@ use crate::app::filters::auth_filter::AuthFilter;
 use crate::app::schema_tests::{with_schema, MIGRATOR};
 use crate::app::services::{auth::percent_encode, email_verification as ev};
 use crate::framework::db::DbPool;
+use crate::framework::dialect::interval;
 use crate::framework::{
     config::AppConfig,
     core::{App, AppResult, Ctx},
@@ -332,13 +333,16 @@ pub(super) async fn add_user(pool: &DbPool, email: &str, status: &str) -> i64 {
     let h = ev::hash_password("password123").unwrap();
     let id = ev::register_user(pool, email, &h, "tester").await.unwrap();
     // 신규회원 캡차 대상이 아니게 가입일을 앞당긴다
-    sqlx::query("UPDATE users SET created_at = created_at - INTERVAL 8 DAY WHERE id = ?")
-        .bind(id)
-        .execute(pool)
-        .await
-        .unwrap();
+    crate::framework::dialect::query(&format!(
+        "UPDATE users SET created_at = created_at - {iv0} WHERE id = ?",
+        iv0 = interval("8", "DAY")
+    ))
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
     if status != "pending" {
-        sqlx::query("UPDATE users SET status = ? WHERE id = ?")
+        crate::framework::dialect::query("UPDATE users SET status = ? WHERE id = ?")
             .bind(status)
             .bind(id)
             .execute(pool)
@@ -599,14 +603,14 @@ async fn auth_filter_rejects_session_of_withdrawn_account() {
         .await;
         assert_eq!(c.get("/my/page").await.location(), Some("/"));
         // 로그인 후 탈퇴 처리되면 기존 세션은 더 이상 통과하지 못한다
-        sqlx::query("UPDATE users SET status = 'withdrawn'")
+        crate::framework::dialect::query("UPDATE users SET status = 'withdrawn'")
             .execute(&pool)
             .await
             .unwrap();
         let r = c.get("/my/page").await;
         assert!(r.location().unwrap().starts_with("/login?next="));
         // 세션이 파기되어 계정을 되살려도 다시 로그인해야 한다
-        sqlx::query("UPDATE users SET status = 'active'")
+        crate::framework::dialect::query("UPDATE users SET status = 'active'")
             .execute(&pool)
             .await
             .unwrap();

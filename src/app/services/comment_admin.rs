@@ -54,10 +54,10 @@ fn filter(q: &ListQuery) -> (&'static str, usize) {
         return ("", 0);
     }
     match q.field {
-        "content" => (" AND c.content LIKE ? ESCAPE '\\\\'", 1),
-        "nickname" => (" AND u.nickname LIKE ? ESCAPE '\\\\'", 1),
+        "content" => (" AND lower(c.content) LIKE lower(?) ESCAPE '!'", 1),
+        "nickname" => (" AND lower(u.nickname) LIKE lower(?) ESCAPE '!'", 1),
         _ => (
-            " AND (c.content LIKE ? ESCAPE '\\\\' OR u.nickname LIKE ? ESCAPE '\\\\')",
+            " AND (lower(c.content) LIKE lower(?) ESCAPE '!' OR lower(u.nickname) LIKE lower(?) ESCAPE '!')",
             2,
         ),
     }
@@ -78,7 +78,7 @@ pub async fn list(
     let pattern = format!("%{}%", escape_like(&q.q));
 
     let count_sql = format!("SELECT COUNT(*) {FROM}{cond}");
-    let mut cq = sqlx::query_scalar::<_, i64>(&count_sql).bind(status);
+    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql).bind(status);
     for _ in 0..n {
         cq = cq.bind(&pattern);
     }
@@ -89,14 +89,14 @@ pub async fn list(
          COALESCE(u.nickname, '') AS nickname, c.content, c.created_at \
          {FROM}{cond} ORDER BY c.id DESC LIMIT ? OFFSET ?"
     );
-    let mut rq = sqlx::query_as::<_, Row>(&sql).bind(status);
+    let mut rq = crate::framework::dialect::query_as::<Row>(&sql).bind(status);
     for _ in 0..n {
         rq = rq.bind(&pattern);
     }
     let offset = u64::from(q.page - 1) * u64::from(per_page);
     let rows = rq
-        .bind(u64::from(per_page))
-        .bind(offset)
+        .bind(i64::from(per_page))
+        .bind(offset as i64)
         .fetch_all(pool)
         .await?;
     let items = rows

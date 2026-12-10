@@ -29,7 +29,7 @@ impl AuthFilter {
 impl Filter for AuthFilter {
     async fn before(&self, req: &mut Request, session: &AppSession) -> Result<(), Response> {
         if let Some(uid) = session.get::<i64>("user_id").await {
-            match sqlx::query_as::<_, (String, String)>(
+            match crate::framework::dialect::query_as::<(String, String)>(
                 "SELECT role, status FROM users WHERE id = ?",
             )
             .bind(uid)

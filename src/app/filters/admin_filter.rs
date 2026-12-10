@@ -49,7 +49,7 @@ impl Filter for AdminFilter {
         }
 
         if let Some(id) = session.get::<i64>("admin_id").await {
-            match sqlx::query_as::<_, (String, String)>(
+            match crate::framework::dialect::query_as::<(String, String)>(
                 "SELECT role, status FROM users WHERE id = ?",
             )
             .bind(id)

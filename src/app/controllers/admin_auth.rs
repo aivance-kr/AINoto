@@ -30,7 +30,7 @@ async fn is_admin_session(ctx: &Ctx) -> bool {
         return false;
     };
     matches!(
-        sqlx::query_scalar::<_, i64>(
+        crate::framework::dialect::query_scalar::<i64>(
             "SELECT id FROM users WHERE id = ? AND role = 'admin' AND status = 'active'"
         )
         .bind(id)
@@ -79,11 +79,13 @@ pub async fn login(ctx: Ctx) -> AppResult {
         return login_view(&ctx, &email, Some(&msg));
     }
 
-    let row: Option<(i64, String, String, String)> =
-        sqlx::query_as("SELECT id, password_hash, role, status FROM users WHERE email = ?")
-            .bind(&email)
-            .fetch_optional(&ctx.db)
-            .await?;
+    let row: Option<(i64, String, String, String)> = crate::framework::dialect::query_as(&format!(
+        "SELECT id, password_hash, role, status FROM users WHERE {}",
+        crate::framework::dialect::eq_ci("email")
+    ))
+    .bind(&email)
+    .fetch_optional(&ctx.db)
+    .await?;
     let stored = row.as_ref().map(|(_, h, _, _)| h.clone());
     let ok = tokio::task::spawn_blocking(move || verify_password(&password, stored.as_deref()))
         .await

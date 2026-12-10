@@ -53,10 +53,12 @@ impl Filter for AdminLogFilter {
             AppConfig::get().trust_proxy,
         );
         let ip_hash = view_count::ip_hash(&ip, &view_count::salt());
-        let saved = match sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE id = ?")
-            .bind(admin_id)
-            .fetch_one(&self.db)
-            .await
+        let saved = match crate::framework::dialect::query_scalar::<String>(
+            "SELECT email FROM users WHERE id = ?",
+        )
+        .bind(admin_id)
+        .fetch_one(&self.db)
+        .await
         {
             Ok(email) => {
                 let method = req.method().as_str();

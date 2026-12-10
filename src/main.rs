@@ -27,7 +27,8 @@ fn routes(app: App, _config: &AppConfig) -> App {
     let admin_log = AdminLogFilter::with_db(app.db_handle());
     let rate_limit = RateLimitFilter::from_config(app.cache_handle(), "global");
     let theme_sync = ThemeSyncFilter::with_db(app.db_handle());
-    app.register_job::<app::jobs::send_mail::SendMailJob>()
+    let app = app
+        .register_job::<app::jobs::send_mail::SendMailJob>()
         .global_filter(rate_limit)
         .global_filter(CsrfFilter::boxed())
         // 다른 인스턴스가 바꾼 활성 테마를 최대 5초 안에 따라간다(이슈 #116)
@@ -144,16 +145,18 @@ fn routes(app: App, _config: &AppConfig) -> App {
         // 이미지·첨부 업로드/다운로드 (이슈 #77). 권한은 컨트롤러가 판정한다(fetch 용 JSON 응답)
         .post("/upload/image", app::controllers::upload::image)
         .get("/files/:id", app::controllers::upload::download)
-        .get("/img/:id", app::controllers::upload::image_show)
-        // ci4-board 핵심 읽기 API (이슈 #62)
-        .group("/api/v1", &[], |g| {
-            use app::controllers::board_api as b;
-            g.get("/boards", b::boards)
-                .get("/boards/:slug", b::board_show)
-                .get("/boards/:slug/articles", b::articles)
-                .get("/boards/:slug/articles/:id", b::article_show)
-                .get("/boards/:slug/articles/:id/comments", b::comments)
-        })
+        .get("/img/:id", app::controllers::upload::image_show);
+    // ci4-board 핵심 읽기 API (이슈 #62). 레거시 CI4 `tb_*` MySQL 테이블 전용이라 PostgreSQL 빌드에서는 뺀다.
+    #[cfg(feature = "mysql")]
+    let app = app.group("/api/v1", &[], |g| {
+        use app::controllers::board_api as b;
+        g.get("/boards", b::boards)
+            .get("/boards/:slug", b::board_show)
+            .get("/boards/:slug/articles", b::articles)
+            .get("/boards/:slug/articles/:id", b::article_show)
+            .get("/boards/:slug/articles/:id/comments", b::comments)
+    });
+    app
 }
 
 #[tokio::main]

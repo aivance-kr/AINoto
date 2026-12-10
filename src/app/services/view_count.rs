@@ -43,31 +43,38 @@ pub async fn record_view(
     salt: &str,
     today: NaiveDate,
 ) -> Result<bool, sqlx::Error> {
-    let inserted =
-        sqlx::query("INSERT IGNORE INTO post_views (post_id, ip_hash, view_date) VALUES (?, ?, ?)")
-            .bind(post_id)
-            .bind(ip_hash(ip, salt))
-            .bind(today)
-            .execute(pool)
-            .await?
-            .rows_affected()
-            == 1;
+    let inserted = crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
+        "post_views",
+        "post_id, ip_hash, view_date",
+        "?, ?, ?",
+    ))
+    .bind(post_id)
+    .bind(ip_hash(ip, salt))
+    .bind(today)
+    .execute(pool)
+    .await?
+    .rows_affected()
+        == 1;
     if inserted {
-        sqlx::query("UPDATE posts SET view_count = view_count + 1 WHERE id = ?")
-            .bind(post_id)
-            .execute(pool)
-            .await?;
+        crate::framework::dialect::query(
+            "UPDATE posts SET view_count = view_count + 1 WHERE id = ?",
+        )
+        .bind(post_id)
+        .execute(pool)
+        .await?;
     }
     Ok(inserted)
 }
 
 /// 2일 이전 기록 삭제(중복 방지는 당일 기준이라 시간대 여유만 남긴다). 삭제 건수를 돌려준다.
 pub async fn purge_old(pool: &DbPool, today: NaiveDate) -> Result<u64, sqlx::Error> {
-    Ok(sqlx::query("DELETE FROM post_views WHERE view_date < ?")
-        .bind(today - Duration::days(2))
-        .execute(pool)
-        .await?
-        .rows_affected())
+    Ok(
+        crate::framework::dialect::query("DELETE FROM post_views WHERE view_date < ?")
+            .bind(today - Duration::days(2))
+            .execute(pool)
+            .await?
+            .rows_affected(),
+    )
 }
 
 #[cfg(test)]

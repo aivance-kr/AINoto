@@ -13,18 +13,19 @@ async fn login(c: &mut Client, email: &str) {
 }
 
 async fn add_board(pool: &DbPool, slug: &str, perm_write: &str) -> i64 {
-    sqlx::query("INSERT INTO boards (slug, name, per_page, perm_write) VALUES (?, ?, 2, ?)")
-        .bind(slug)
-        .bind(format!("게시판-{slug}"))
-        .bind(perm_write)
-        .execute(pool)
-        .await
-        .unwrap()
-        .last_insert_id() as i64
+    crate::framework::dialect::insert_id(
+        "INSERT INTO boards (slug, name, per_page, perm_write) VALUES (?, ?, 2, ?)",
+    )
+    .bind(slug)
+    .bind(format!("게시판-{slug}"))
+    .bind(perm_write)
+    .fetch(pool)
+    .await
+    .unwrap() as i64
 }
 
 async fn make_admin(pool: &DbPool, id: i64) {
-    sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
         .bind(id)
         .execute(pool)
         .await
@@ -32,7 +33,7 @@ async fn make_admin(pool: &DbPool, id: i64) {
 }
 
 async fn post_row(pool: &DbPool, id: i64) -> Option<(String, String, String)> {
-    sqlx::query_as("SELECT title, content, summary FROM posts WHERE id = ?")
+    crate::framework::dialect::query_as("SELECT title, content, summary FROM posts WHERE id = ?")
         .bind(id)
         .fetch_optional(pool)
         .await
@@ -40,17 +41,20 @@ async fn post_row(pool: &DbPool, id: i64) -> Option<(String, String, String)> {
 }
 
 async fn tags_of(pool: &DbPool, post_id: i64) -> Vec<String> {
-    sqlx::query_scalar(
-        "SELECT t.name FROM post_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = ? ORDER BY t.name",
+    let mut v: Vec<String> = crate::framework::dialect::query_scalar(
+        "SELECT t.name FROM post_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.post_id = ?",
     )
     .bind(post_id)
     .fetch_all(pool)
     .await
-    .unwrap()
+    .unwrap();
+    // 정렬은 DB 콜레이션에 맡기지 않고 바이트 순으로 한다
+    v.sort();
+    v
 }
 
 async fn last_post_id(pool: &DbPool) -> i64 {
-    sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM posts")
+    crate::framework::dialect::query_scalar("SELECT COALESCE(MAX(id), 0) FROM posts")
         .fetch_one(pool)
         .await
         .unwrap()
@@ -104,7 +108,7 @@ async fn forms_contain_csrf_and_post_without_token_is_rejected() {
         .await;
         let id = last_post_id(&pool).await;
         assert!(id > 0);
-        sqlx::query("UPDATE posts SET user_id = ? WHERE id = ?")
+        crate::framework::dialect::query("UPDATE posts SET user_id = ? WHERE id = ?")
             .bind(uid)
             .bind(id)
             .execute(&pool)
@@ -198,8 +202,8 @@ async fn edit_and_delete_only_author_or_admin() {
         add_user(&pool, "b@test.dev", "active").await;
         let admin = add_user(&pool, "admin@test.dev", "active").await;
         make_admin(&pool, admin).await;
-        let id = sqlx::query("INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, '원제', '<p>원문</p>', '원문')")
-            .bind(bid).bind(author).execute(&pool).await.unwrap().last_insert_id() as i64;
+        let id = crate::framework::dialect::insert_id("INSERT INTO posts (board_id, user_id, title, content, summary) VALUES (?, ?, '원제', '<p>원문</p>', '원문')")
+            .bind(bid).bind(author).fetch(&pool).await.unwrap() as i64;
 
         // 타인(b) → 403, 변경 없음
         login(&mut c, "b@test.dev").await;
@@ -226,7 +230,7 @@ async fn edit_and_delete_only_author_or_admin() {
         let r = a.post(&format!("/b/free/{id}/delete?q=a&page=2"), &[]).await;
         assert_eq!(r.location(), Some("/b/free?q=a&page=2"));
         // 삭제는 휴지통 이동(이슈 #121): 행은 남는다
-        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM posts WHERE id = ? AND deleted_at IS NOT NULL")
+        let n: i64 = crate::framework::dialect::query_scalar("SELECT COUNT(*) FROM posts WHERE id = ? AND deleted_at IS NOT NULL")
             .bind(id)
             .fetch_one(&pool)
             .await
@@ -290,8 +294,8 @@ async fn post_of_other_board_is_404_and_images_link_to_post() {
         let file = |user: i64, path: &'static str| {
             let pool = pool.clone();
             async move {
-                sqlx::query("INSERT INTO files (user_id, kind, original_name, path, size) VALUES (?, 'image', 'a.png', ?, 1)")
-                    .bind(user).bind(path).execute(&pool).await.unwrap().last_insert_id() as i64
+                crate::framework::dialect::insert_id("INSERT INTO files (user_id, kind, original_name, path, size) VALUES (?, 'image', 'a.png', ?, 1)")
+                    .bind(user).bind(path).fetch(&pool).await.unwrap() as i64
             }
         };
         let mine = file(uid, "/public/uploads/board/img/mine.png").await;
@@ -300,10 +304,10 @@ async fn post_of_other_board_is_404_and_images_link_to_post() {
         let html = r#"<p><img src="/public/uploads/board/img/theirs.png"><img src="/public/uploads/board/img/mine.png"></p>"#;
         c.post("/b/free/write", &[("title", "t"), ("content", html), ("tags", "")]).await;
         let id = last_post_id(&pool).await;
-        let (thumb,): (Option<i64>,) = sqlx::query_as("SELECT thumbnail_file_id FROM posts WHERE id = ?").bind(id).fetch_one(&pool).await.unwrap();
+        let (thumb,): (Option<i64>,) = crate::framework::dialect::query_as("SELECT thumbnail_file_id FROM posts WHERE id = ?").bind(id).fetch_one(&pool).await.unwrap();
         // 남의 파일은 연결·썸네일 대상이 아니다
         assert_eq!(thumb, Some(mine));
-        let pid = |f: i64| { let pool = pool.clone(); async move { sqlx::query_scalar::<_, Option<i64>>("SELECT post_id FROM files WHERE id = ?").bind(f).fetch_one(&pool).await.unwrap() } };
+        let pid = |f: i64| { let pool = pool.clone(); async move { crate::framework::dialect::query_scalar::<Option<i64>>("SELECT post_id FROM files WHERE id = ?").bind(f).fetch_one(&pool).await.unwrap() } };
         assert_eq!(pid(mine).await, Some(id));
         assert_eq!(pid(theirs).await, None);
         // 다른 게시판 슬러그로는 접근 불가

@@ -4,6 +4,7 @@
 
 use crate::framework::core::AppError;
 use crate::framework::db::DbPool;
+use crate::framework::dialect::{insert_ignore, UTC_NOW};
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
     Argon2,
@@ -49,10 +50,11 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
     validate(email, &password).map_err(AppError::msg)?;
     let hash = hash_password(&password).map_err(AppError::msg)?;
 
-    let result = sqlx::query(
-        "INSERT IGNORE INTO users (email, password_hash, nickname, role, status, email_verified_at) \
-         VALUES (?, ?, '운영자', 'admin', 'active', UTC_TIMESTAMP())",
-    )
+    let result = crate::framework::dialect::query(&insert_ignore(
+        "users",
+        "email, password_hash, nickname, role, status, email_verified_at",
+        &format!("?, ?, '운영자', 'admin', 'active', {UTC_NOW}"),
+    ))
     .bind(email)
     .bind(hash)
     .execute(db)
