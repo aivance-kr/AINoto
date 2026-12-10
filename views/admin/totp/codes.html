@@ -1,0 +1,10 @@
+{% extends "layouts/admin.html" %}
+{% block title %}복구 코드{% endblock %}
+{% block content %}
+<h1>복구 코드</h1>
+<div class="alert alert-error" role="alert">이 화면에서만 보입니다. 지금 안전한 곳에 저장하세요. 각 코드는 한 번만 쓸 수 있습니다.</div>
+<ul>
+{% for c in codes %}<li><code>{{ c }}</code></li>{% endfor %}
+</ul>
+<p><a href="/admin/totp/setup">2단계 인증 설정으로</a></p>
+{% endblock %}

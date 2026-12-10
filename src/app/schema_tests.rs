@@ -86,6 +86,8 @@ async fn migrations_apply_and_roll_back() {
         MIGRATOR.run(&pool).await.expect("up 실패");
         let expected = [
             "admin_logs",
+            "admin_recovery_codes",
+            "admin_totp",
             "blocked_words",
             "boards",
             "comments",

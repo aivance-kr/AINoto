@@ -25,6 +25,10 @@ base64 = "0.22"
 ammonia = "4.2.6"
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+totp-lite = "2"
+base32 = "0.5"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+aes-gcm = "0.10"
 
 [features]
 # 업로드한 Wasm 플러그인 실행 (wasmtime 포함, Rust 1.97+). 끄면 내장 플러그인만 동작한다

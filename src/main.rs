@@ -64,12 +64,19 @@ fn routes(app: App, _config: &AppConfig) -> App {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_board as ab, admin_comment as ac,
                 admin_log as al, admin_member as am, admin_plugin as ap, admin_theme as at,
-                admin_trash as atr, admin_word as aw,
+                admin_totp as at2, admin_trash as atr, admin_word as aw,
             };
             g.get("/", a::index)
                 .get("/login", aa::login_form)
                 .post("/login", aa::login)
                 .post("/logout", aa::logout)
+                // 2단계 인증 (이슈 #124). `/login/totp` 는 AdminFilter 가 통과시킨다
+                .get("/login/totp", at2::login_form)
+                .post("/login/totp", at2::login_verify)
+                .get("/totp/setup", at2::setup_form)
+                .post("/totp/setup", at2::setup_confirm)
+                .post("/totp/recovery-codes", at2::regenerate_codes)
+                .post("/totp/disable", at2::disable)
                 // 댓글 승인 (이슈 #122)
                 .get("/comments", ac::index)
                 .post("/comments/:id/approve", ac::approve)
@@ -166,6 +173,11 @@ async fn main() {
             app::services::view_count::check_salt(is_prod, &app::services::view_count::salt())
         {
             tracing::error!(error = %e, "조회수 salt 설정 오류");
+            std::process::exit(1);
+        }
+        // TOTP 시크릿 암호화 키: production 에서 없거나 32바이트가 아니면 부팅 거부
+        if let Err(e) = app::services::admin_totp::check_key(is_prod) {
+            tracing::error!(error = %e, "TOTP 암호화 키 설정 오류");
             std::process::exit(1);
         }
         // 업로드된 Wasm 플러그인 로드(feature 가 꺼져 있으면 내장 플러그인만). routes() 는 부수효과 금지라 여기서 한다

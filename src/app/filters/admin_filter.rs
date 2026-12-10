@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 /// 운영자 로그인 경로. 필터가 걸린 `/admin` 그룹 안에 있지만 비로그인도 들어올 수 있다.
 const LOGIN_PATH: &str = "/admin/login";
+/// 로그인 2단계(TOTP) 입력 경로. 대기 세션만으로 들어오므로 마찬가지로 통과시킨다(#124)
+const TOTP_PATH: &str = "/admin/login/totp";
 const NOINDEX: &str = "noindex, nofollow";
 
 /// `/admin/*` 보호 필터. 사용자 세션(`user_id`)과 분리된 `admin_id` 만 보며,
@@ -42,7 +44,7 @@ impl Filter for AdminFilter {
             .extensions()
             .get::<OriginalUri>()
             .map_or_else(|| req.uri().path(), |o| o.0.path());
-        if path == LOGIN_PATH {
+        if path == LOGIN_PATH || path == TOTP_PATH {
             return Ok(());
         }
 

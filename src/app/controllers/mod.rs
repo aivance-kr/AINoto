@@ -6,6 +6,7 @@ pub mod admin_log;
 pub mod admin_member;
 pub mod admin_plugin;
 pub mod admin_theme;
+pub mod admin_totp;
 pub mod admin_trash;
 pub mod admin_word;
 pub mod auth;

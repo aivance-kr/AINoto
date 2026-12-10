@@ -1,7 +1,9 @@
 //! 운영자 로그인/로그아웃 (이슈 #79, PRD A-01 · TRD §5.4).
 //! 사용자 로그인(`user_id`)과 세션 키(`admin_id`)·시도 제한 스코프를 분리한다.
 
+use super::admin_totp::PENDING_KEY;
 use super::auth::within_limit;
+use crate::app::services::admin_totp as totp;
 use crate::app::services::auth::verify_password;
 use crate::app::services::email_verification as ev;
 use crate::framework::{
@@ -46,7 +48,8 @@ pub async fn login_form(ctx: Ctx) -> AppResult {
 }
 
 /// 순서: 입력 확인 → IP·계정 시도 제한 → 비밀번호 검증(없는 계정은 더미 해시) →
-/// `role='admin' AND status='active'` 확인 → 세션 재발급 → `admin_id` 저장 → 카운터 초기화.
+/// `role='admin' AND status='active'` 확인 → 세션 재발급 → (2단계 인증이 켜져 있으면 대기 키 저장 후
+/// `/admin/login/totp`, 아니면) `admin_id` 저장 → 카운터 초기화.
 pub async fn login(ctx: Ctx) -> AppResult {
     let email = ev::normalize_email(ctx.post("email").map_or("", |s| s.as_str()));
     let password = ctx.post("password").cloned().unwrap_or_default();
@@ -91,15 +94,21 @@ pub async fn login(ctx: Ctx) -> AppResult {
         _ => return login_view(&ctx, &email, Some(FAIL_MSG)),
     };
 
-    // 세션 고정 방지. 사용자 로그인(`user_id`)은 건드리지 않고 `admin_id` 만 저장한다
-    ctx.session.regenerate().await?;
-    ctx.session.set("admin_id", admin_id).await?;
     throttle.clear(&scoped, &ctx.ip).await;
+    // 세션 고정 방지. 사용자 로그인(`user_id`)은 건드리지 않는다
+    ctx.session.regenerate().await?;
+    // 2단계 인증이 켜진 운영자는 `admin_id`(=/admin 권한) 대신 대기 키만 저장한다(#124)
+    if totp::is_enabled(&ctx.db, admin_id).await? {
+        ctx.session.set(PENDING_KEY, admin_id).await?;
+        return ctx.redirect("/admin/login/totp");
+    }
+    ctx.session.set("admin_id", admin_id).await?;
     ctx.redirect("/admin")
 }
 
 /// POST /admin/logout. 세션 전체가 아니라 `admin_id` 만 지워 사용자 로그인은 유지한다.
 pub async fn logout(ctx: Ctx) -> AppResult {
     ctx.session.remove("admin_id").await?;
+    ctx.session.remove(PENDING_KEY).await?;
     ctx.redirect("/admin/login")
 }

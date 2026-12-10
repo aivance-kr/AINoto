@@ -1,0 +1,18 @@
+{% extends "layouts/admin.html" %}
+{% block title %}2단계 인증{% endblock %}
+{% block shell_class %}admin-solo{% endblock %}
+{% block side %}{% endblock %}
+{% block content %}
+<h1>2단계 인증</h1>
+<p>인증 앱의 6자리 코드 또는 복구 코드를 입력하세요.</p>
+{% if login_error %}<div class="alert alert-error" role="alert">{{ login_error }}</div>{% endif %}
+<form class="form" action="/admin/login/totp" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="code">인증 코드 / 복구 코드</label>
+        <input id="code" type="text" name="code" inputmode="text" autocomplete="one-time-code" maxlength="32" required autofocus>
+    </div>
+    <button type="submit" class="btn">확인</button>
+</form>
+<p><a href="/admin/login">처음으로</a></p>
+{% endblock %}

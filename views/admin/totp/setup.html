@@ -1,0 +1,37 @@
+{% extends "layouts/admin.html" %}
+{% block title %}2단계 인증{% endblock %}
+{% block content %}
+<h1>2단계 인증</h1>
+{% if enabled %}
+<p>2단계 인증이 켜져 있습니다. 남은 복구 코드: {{ remaining }}개</p>
+<form class="form" action="/admin/totp/recovery-codes" method="POST">
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="regen-code">현재 인증 코드(6자리)</label>
+        <input id="regen-code" type="text" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
+    </div>
+    <button type="submit" class="btn">복구 코드 다시 발급</button>
+</form>
+<h2>해제</h2>
+<form class="form" action="/admin/totp/disable" method="POST">
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="dis-code">인증 코드 또는 복구 코드</label>
+        <input id="dis-code" type="text" name="code" maxlength="32" autocomplete="off" required>
+    </div>
+    <button type="submit" class="btn btn-danger">2단계 인증 해제</button>
+</form>
+{% else %}
+<p>인증 앱(Google Authenticator 등)으로 QR 을 스캔하거나 아래 키를 직접 입력한 뒤, 앱에 표시된 6자리 코드를 확인하세요. 확인 전에는 로그인에 요구되지 않습니다.</p>
+{% if qr %}<img src="{{ qr }}" alt="2단계 인증 QR 코드" width="200" height="200">{% endif %}
+<p>키: <code>{{ secret }}</code></p>
+<form class="form" action="/admin/totp/setup" method="POST">
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="code">인증 코드(6자리)</label>
+        <input id="code" type="text" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required>
+    </div>
+    <button type="submit" class="btn">확인하고 켜기</button>
+</form>
+{% endif %}
+{% endblock %}
