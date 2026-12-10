@@ -3,8 +3,50 @@
 {% block content %}
 <h1>대시보드</h1>
 <div class="admin-cards">
-    <a class="admin-card" href="/admin/boards"><strong>게시판 관리</strong><span>게시판 생성·설정</span></a>
-    <a class="admin-card" href="/admin/members"><strong>회원 관리</strong><span>회원 조회·상태 변경</span></a>
-    <a class="admin-card" href="/admin/trash"><strong>휴지통</strong><span>삭제한 글·댓글 복원·영구 삭제</span></a>
+    <a class="admin-card" href="/admin/posts"><strong>{{ stats.total_posts }}</strong><span>전체 글</span></a>
+    <a class="admin-card" href="/admin/boards"><strong>{{ stats.total_boards }}</strong><span>게시판</span></a>
+    <a class="admin-card" href="/admin/members"><strong>{{ stats.total_members }}</strong><span>전체 회원</span></a>
+    <a class="admin-card" href="/admin/members"><strong>{{ stats.today_signups }}</strong><span>오늘 가입</span></a>
+    <a class="admin-card" href="/admin/posts"><strong>{{ stats.today_posts }}</strong><span>오늘 글</span></a>
+    <a class="admin-card" href="/admin/comments?status=approved"><strong>{{ stats.total_comments }}</strong><span>전체 댓글</span></a>
+    <a class="admin-card{% if stats.pending_comments == 0 %} muted{% endif %}" href="/admin/comments"><strong>{{ stats.pending_comments }}</strong><span>승인 대기 댓글</span></a>
+    <a class="admin-card" href="/admin/trash"><strong>{{ stats.trashed_posts }}</strong><span>휴지통 글</span></a>
+    <a class="admin-card" href="/admin/trash"><strong>{{ stats.trashed_comments }}</strong><span>휴지통 댓글</span></a>
 </div>
+
+<h2>최근 글</h2>
+{% if stats.recent_posts %}
+<table class="admin-table">
+    <thead><tr><th>게시판</th><th>제목</th><th class="col-meta">작성일</th></tr></thead>
+    <tbody>
+    {% for p in stats.recent_posts %}
+    <tr><td>{{ p.board_name }}</td><td><a href="/b/{{ p.board_slug }}/{{ p.id }}">{{ p.title }}</a></td><td class="col-meta">{{ p.created_at }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}<p class="muted">아직 없습니다.</p>{% endif %}
+
+<h2>최근 가입</h2>
+{% if stats.recent_members %}
+<table class="admin-table">
+    <thead><tr><th>닉네임</th><th>이메일</th><th class="col-meta">가입일</th></tr></thead>
+    <tbody>
+    {% for m in stats.recent_members %}
+    <tr><td>{{ m.nickname }}</td><td>{{ m.email }}</td><td class="col-meta">{{ m.created_at }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}<p class="muted">아직 없습니다.</p>{% endif %}
+
+<h2>최근 관리자 활동</h2>
+{% if stats.recent_admin_logs %}
+<table class="admin-table">
+    <thead><tr><th>운영자</th><th>메서드</th><th>경로</th><th class="col-meta">일시</th></tr></thead>
+    <tbody>
+    {% for l in stats.recent_admin_logs %}
+    <tr><td>{{ l.admin_email }}</td><td>{{ l.method }}</td><td>{{ l.path }}</td><td class="col-meta">{{ l.created_at }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}<p class="muted">아직 없습니다.</p>{% endif %}
 {% endblock %}

@@ -1,7 +1,9 @@
-//! 운영자 대시보드 껍데기 (이슈 #79). 게시판·회원 관리는 후속 이슈에서 채운다.
+//! 운영자 대시보드 (이슈 #79, 통계 #127). 읽기 전용이며 집계는 `admin_stats` 서비스가 맡는다.
 
+use crate::app::services::admin_stats;
 use crate::framework::core::{AppResult, Ctx};
 
 pub async fn index(ctx: Ctx) -> AppResult {
-    ctx.view("admin/index.html", minijinja::context! {})
+    let s = admin_stats::stats(&ctx.db).await?;
+    ctx.view("admin/index.html", minijinja::context! { stats => s })
 }

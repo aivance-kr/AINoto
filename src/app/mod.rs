@@ -21,6 +21,8 @@ mod comment_spam_tests;
 #[cfg(test)]
 mod comment_tests;
 pub mod controllers;
+#[cfg(test)]
+mod dashboard_tests;
 pub mod database;
 #[cfg(test)]
 mod e2e_security_tests;
