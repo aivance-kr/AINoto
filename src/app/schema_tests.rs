@@ -72,12 +72,15 @@ fn uuid_like() -> String {
 async fn tables(pool: &DbPool) -> Vec<String> {
     let rows: Vec<(String,)> = sqlx::query_as(
         "SELECT CAST(TABLE_NAME AS CHAR) FROM information_schema.TABLES \
-         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> '_sqlx_migrations' ORDER BY TABLE_NAME",
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME <> '_sqlx_migrations'",
     )
     .fetch_all(pool)
     .await
     .unwrap();
-    rows.into_iter().map(|r| r.0).collect()
+    // 정렬은 DB 콜레이션(MySQL·MariaDB 가 `_` 순서를 달리 둔다)에 맡기지 않고 바이트 순으로 한다
+    let mut names: Vec<String> = rows.into_iter().map(|r| r.0).collect();
+    names.sort();
+    names
 }
 
 #[tokio::test]
