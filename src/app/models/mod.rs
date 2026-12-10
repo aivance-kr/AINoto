@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod admin_log;
+pub mod blocked_word;
 pub mod board;
 pub mod comment;
 pub mod email_token;

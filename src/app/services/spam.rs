@@ -2,6 +2,7 @@
 
 use crate::app::services::policy::Viewer;
 use crate::framework::core::{AppError, Ctx};
+use crate::framework::db::DbPool;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
@@ -9,8 +10,8 @@ use uuid::Uuid;
 pub const NEW_MEMBER_DAYS: i64 = 7;
 /// 링크가 이보다 많은 댓글은 승인 대기
 pub const MAX_LINKS: usize = 2;
-/// 금칙어 초기 목록(대소문자 무시, 부분 일치). 변경은 코드 배포가 필요하다
-pub const BLOCKED_WORDS: &[&str] = &["카지노", "바카라", "대출", "텔레그램", "성인"];
+/// 금칙어 한 개의 최대 글자 수(`blocked_words.word` 컬럼 길이)
+pub const MAX_WORD_LEN: usize = 50;
 
 /// 사람에게는 보이지 않는 입력란. 채워져 있으면 봇이다
 const HONEYPOT_FIELD: &str = "website";
@@ -33,10 +34,42 @@ pub fn count_links(content: &str) -> usize {
     schemes + bare_www
 }
 
-/// 금칙어가 있거나 링크가 너무 많으면 `true`
-pub fn is_suspicious(content: &str) -> bool {
+/// 금칙어(대소문자 무시, 부분 일치)가 있거나 링크가 너무 많으면 `true`
+pub fn is_suspicious(content: &str, blocked: &[String]) -> bool {
     let s = content.to_lowercase();
-    BLOCKED_WORDS.iter().any(|w| s.contains(&w.to_lowercase())) || count_links(content) > MAX_LINKS
+    blocked.iter().any(|w| s.contains(&w.to_lowercase())) || count_links(content) > MAX_LINKS
+}
+
+/// 운영자 입력을 다듬어 금칙어로 쓸 수 있는지 확인한다. 빈 단어는 모든 댓글에 걸리므로 거부한다.
+pub fn validate_word(input: &str) -> Result<String, String> {
+    let word = input.trim();
+    if word.is_empty() {
+        return Err("금칙어를 입력해 주세요.".to_string());
+    }
+    if word.chars().count() > MAX_WORD_LEN {
+        return Err(format!("금칙어는 {MAX_WORD_LEN}자 이하여야 합니다."));
+    }
+    Ok(word.to_string())
+}
+
+/// 운영자가 관리하는 금칙어 목록. 배포 없이 바로 반영되도록 매번 DB 에서 읽는다.
+pub async fn blocked_words(pool: &DbPool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT word FROM blocked_words")
+        .fetch_all(pool)
+        .await
+}
+
+/// 이미 있는 단어(대소문자 무시)면 `false`
+pub async fn add_blocked_word(pool: &DbPool, word: &str) -> Result<bool, sqlx::Error> {
+    match sqlx::query("INSERT INTO blocked_words (word) VALUES (?)")
+        .bind(word)
+        .execute(pool)
+        .await
+    {
+        Ok(_) => Ok(true),
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 pub fn is_new_member(created_at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
@@ -86,10 +119,21 @@ mod tests {
 
     #[test]
     fn suspicious_by_word_or_links() {
-        assert!(!is_suspicious("좋은 글 잘 봤습니다"));
-        assert!(is_suspicious("온라인 카지노 안내"));
-        assert!(!is_suspicious("http://a.com http://b.com"));
-        assert!(is_suspicious("http://a.com http://b.com http://c.com"));
+        let words = ["카지노".to_string(), "Bet".to_string()];
+        assert!(!is_suspicious("좋은 글 잘 봤습니다", &words));
+        assert!(is_suspicious("온라인 카지노 안내", &words));
+        assert!(is_suspicious("BETTING", &words));
+        assert!(!is_suspicious("온라인 카지노 안내", &[]));
+        assert!(!is_suspicious("http://a.com http://b.com", &words));
+        assert!(is_suspicious("http://a.com http://b.com http://c.com", &[]));
+    }
+
+    #[test]
+    fn word_validation() {
+        assert_eq!(validate_word("  도박 "), Ok("도박".to_string()));
+        assert!(validate_word(" \t ").is_err());
+        assert!(validate_word(&"가".repeat(MAX_WORD_LEN)).is_ok());
+        assert!(validate_word(&"가".repeat(MAX_WORD_LEN + 1)).is_err());
     }
 
     #[test]

@@ -64,7 +64,7 @@ fn routes(app: App, _config: &AppConfig) -> App {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_board as ab, admin_comment as ac,
                 admin_log as al, admin_member as am, admin_plugin as ap, admin_theme as at,
-                admin_trash as atr,
+                admin_trash as atr, admin_word as aw,
             };
             g.get("/", a::index)
                 .get("/login", aa::login_form)
@@ -74,6 +74,10 @@ fn routes(app: App, _config: &AppConfig) -> App {
                 .get("/comments", ac::index)
                 .post("/comments/:id/approve", ac::approve)
                 .post("/comments/:id/reject", ac::reject)
+                // 댓글 금칙어 관리 (이슈 #122 후속)
+                .get("/words", aw::index)
+                .post("/words", aw::store)
+                .post("/words/:id/delete", aw::delete)
                 // 게시판 관리 (이슈 #80). 정적 경로(/boards/new)가 `:id` 보다 우선한다
                 .get("/boards", ab::index)
                 .get("/boards/new", ab::create_form)

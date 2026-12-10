@@ -9,6 +9,8 @@ mod admin_tests;
 #[cfg(test)]
 mod auth_tests;
 #[cfg(test)]
+mod blocked_word_tests;
+#[cfg(test)]
 mod board_tests;
 #[cfg(test)]
 mod comment_spam_tests;

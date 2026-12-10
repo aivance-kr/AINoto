@@ -73,7 +73,8 @@ pub async fn store(ctx: Ctx) -> AppResult {
     }
     match svc::validate(ctx.post("content").map(String::as_str).unwrap_or("")) {
         Ok(content) => {
-            let (status, msg) = if spam::is_suspicious(&content) {
+            let blocked = spam::blocked_words(&ctx.db).await?;
+            let (status, msg) = if spam::is_suspicious(&content, &blocked) {
                 ("pending", "댓글은 운영자 승인 후 표시됩니다.")
             } else {
                 ("approved", "댓글을 등록했습니다.")
