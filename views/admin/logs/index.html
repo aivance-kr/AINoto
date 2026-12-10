@@ -1,0 +1,24 @@
+{% extends "layouts/admin.html" %}
+{% block title %}활동 로그{% endblock %}
+{% block content %}
+<h1>활동 로그</h1>
+<p>운영자의 쓰기 요청 기록이며 6개월 뒤 자동으로 삭제됩니다. 총 {{ total }}건</p>
+{% if logs %}
+<table class="admin-table">
+    <thead><tr><th class="col-meta">일시</th><th>운영자</th><th>메서드</th><th>경로</th></tr></thead>
+    <tbody>
+    {% for l in logs %}
+        <tr>
+            <td class="col-meta">{{ l.created_at }}</td>
+            <td>{{ l.admin_email }}</td>
+            <td>{{ l.method }}</td>
+            <td>{{ l.path }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% include "board/_pager.html" %}
+{% else %}
+<p>기록이 없습니다.</p>
+{% endif %}
+{% endblock %}

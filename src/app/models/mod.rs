@@ -1,6 +1,7 @@
 // 모델은 후속 이슈(컨트롤러·서비스)에서 사용된다.
 #![allow(dead_code)]
 
+pub mod admin_log;
 pub mod board;
 pub mod comment;
 pub mod email_token;

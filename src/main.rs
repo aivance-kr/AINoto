@@ -8,7 +8,8 @@ mod resources;
 pub use aileno as framework;
 
 use app::filters::{
-    admin_filter::AdminFilter, auth_filter::AuthFilter, theme_sync::ThemeSyncFilter,
+    admin_filter::AdminFilter, admin_log::AdminLogFilter, auth_filter::AuthFilter,
+    theme_sync::ThemeSyncFilter,
 };
 use framework::{
     config::AppConfig,
@@ -23,6 +24,7 @@ use framework::{
 fn routes(app: App, _config: &AppConfig) -> App {
     let auth = AuthFilter::with_db(app.db_handle());
     let admin = AdminFilter::with_db(app.db_handle());
+    let admin_log = AdminLogFilter::with_db(app.db_handle());
     let rate_limit = RateLimitFilter::from_config(app.cache_handle(), "global");
     let theme_sync = ThemeSyncFilter::with_db(app.db_handle());
     app.register_job::<app::jobs::send_mail::SendMailJob>()
@@ -57,10 +59,12 @@ fn routes(app: App, _config: &AppConfig) -> App {
                 .post("/withdraw", m::withdraw)
         })
         // 운영자 로그인·대시보드 (이슈 #79). `/admin/login` 은 AdminFilter 가 통과시킨다
-        .group("/admin", &[admin], |g| {
+        // 로그 필터는 AdminFilter 뒤라 인증을 통과한 요청만 기록한다(이슈 #123)
+        .group("/admin", &[admin, admin_log], |g| {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_board as ab, admin_comment as ac,
-                admin_member as am, admin_plugin as ap, admin_theme as at, admin_trash as atr,
+                admin_log as al, admin_member as am, admin_plugin as ap, admin_theme as at,
+                admin_trash as atr,
             };
             g.get("/", a::index)
                 .get("/login", aa::login_form)
@@ -105,6 +109,8 @@ fn routes(app: App, _config: &AppConfig) -> App {
                 .post("/trash/posts/:id/delete", atr::delete_post)
                 .post("/trash/comments/:id/restore", atr::restore_comment)
                 .post("/trash/comments/:id/delete", atr::delete_comment)
+                // 활동 로그 (이슈 #123). 읽기 전용
+                .get("/logs", al::index)
         })
         // 게시판 목록·상세 (이슈 #75). 정적 경로(/b/:slug/write 등)가 `:id` 보다 우선한다
         .get("/b/:slug", app::controllers::board::index)
@@ -197,6 +203,12 @@ async fn main() {
                         tracing::info!(posts, comments, "휴지통 자동 비움 완료")
                     }
                     Err(e) => tracing::warn!(error = %e, "휴지통 자동 비움 실패"),
+                }
+            })
+            .cron("purge_admin_logs", "0 15 5 * * *", |state| async move {
+                match app::services::admin_log::purge_old(&state.db).await {
+                    Ok(n) => tracing::info!(deleted = n, "관리자 활동 로그 정리 완료"),
+                    Err(e) => tracing::warn!(error = %e, "관리자 활동 로그 정리 실패"),
                 }
             });
         routes(app, config)

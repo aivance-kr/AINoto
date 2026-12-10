@@ -85,6 +85,7 @@ async fn migrations_apply_and_roll_back() {
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.expect("up 실패");
         let expected = [
+            "admin_logs",
             "boards",
             "comments",
             "email_tokens",

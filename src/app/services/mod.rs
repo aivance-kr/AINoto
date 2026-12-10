@@ -1,4 +1,5 @@
 pub mod account;
+pub mod admin_log;
 pub mod auth;
 pub mod board_admin;
 pub mod board_search;
