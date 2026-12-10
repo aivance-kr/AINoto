@@ -93,7 +93,10 @@ fn build_input(ctx: &Ctx, is_admin: bool) -> Result<PostInput, (String, FormValu
     let mut input =
         PostInput::build(get("title"), get("content"), tags).map_err(|e| (e, values()))?;
     // 비밀글은 운영자 전용이 아니다. 호출 전에 `can_write`/`can_edit` 를 통과한 사용자면 설정한다.
-    input.is_secret = Some(ctx.post("is_secret").is_some());
+    // 업로드 테마의 write.html 에는 비밀글 항목이 없을 수 있다. 그때 `false` 로 읽으면 비밀글이 공개되므로,
+    // 항목이 있는 폼(`secret_field`)이거나 체크된 값이 온 경우에만 반영하고 아니면 기존 값을 유지한다.
+    let checked = ctx.post("is_secret").is_some();
+    input.is_secret = (checked || ctx.post("secret_field").is_some()).then_some(checked);
     if is_admin {
         input.is_notice = Some(ctx.post("is_notice").is_some());
     }

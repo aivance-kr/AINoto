@@ -310,7 +310,14 @@ async fn author_can_set_and_clear_secret() {
         let edit = format!("/b/list/{id}/edit");
         let body = v.get(&edit).await.body;
         assert!(body.contains(r#"name="is_secret" value="1" checked"#));
+        assert!(body.contains(r#"name="secret_field""#));
+        // 비밀글 항목이 없는 폼(업로드 테마의 write.html)으로 수정하면 기존 값을 유지한다
         v.post(&edit, &form).await;
+        assert!(is_secret().await);
+        // 항목이 있는 폼에서 체크를 풀면 해제된다
+        let mut unchecked = form.to_vec();
+        unchecked.push(("secret_field", "1"));
+        v.post(&edit, &unchecked).await;
         assert!(!is_secret().await);
     })
     .await;

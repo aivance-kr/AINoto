@@ -18,6 +18,7 @@
         <input id="tags" type="text" name="tags" value="{{ tags }}" placeholder="쉼표로 구분 (최대 10개, 각 20자 이내)">
     </div>
     <div class="field">
+        <input type="hidden" name="secret_field" value="1">
         <label for="is_secret"><input id="is_secret" type="checkbox" name="is_secret" value="1"{% if is_secret %} checked{% endif %}> 비밀글 (작성자와 운영자만 열람)</label>
     </div>
     {% if is_admin %}
