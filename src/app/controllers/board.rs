@@ -7,7 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     html_sanitizer, ip_block,
     policy::{self, Viewer},
-    scheduled_publish, seo, spam, view_count,
+    scheduled_publish, seo, series, spam, view_count,
 };
 use crate::framework::core::{AppResult, Ctx};
 use crate::framework::db::Model;
@@ -415,10 +415,13 @@ pub(super) async fn render_detail(
         }
         Viewer::Guest => false,
     };
+    // 시리즈 이전·다음 내비(이슈 #138). 미리보기는 비회원 기준이라 비공개 글로 이어지지 않는다
+    let series_nav = series::nav_for_post(&ctx.db, post.id, viewer).await?;
     ctx.view(
         "board/show.html",
         minijinja::context! {
             seo,
+            series_nav,
             is_preview => preview,
             user => viewer != Viewer::Guest,
             can_edit => policy::can_edit(post, viewer),

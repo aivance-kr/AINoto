@@ -134,6 +134,8 @@ async fn migrations_apply_and_roll_back() {
             "post_views",
             "posts",
             "preview_tokens",
+            "series",
+            "series_posts",
             "tags",
             "themes",
             "users",

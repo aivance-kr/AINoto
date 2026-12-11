@@ -1,0 +1,25 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ series.title }} · 시리즈 · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>{{ series.title }}</h1>
+<p class="muted">{{ nickname }}{% if series.description %} · {{ series.description }}{% endif %}</p>
+{% if can_manage %}
+<p>
+    <a class="btn btn-secondary" href="/series/{{ series.id }}/edit">수정</a>
+    <form class="inline-form" action="/series/{{ series.id }}/delete" method="POST">
+        {{ csrf_field() | safe }}
+        <button type="submit" class="btn btn-danger" data-confirm="시리즈를 삭제할까요? 글은 지워지지 않고 묶음만 풀립니다.">삭제</button>
+    </form>
+</p>
+{% endif %}
+{% if posts %}
+<ol class="series-posts">
+    {% for p in posts %}
+    <li><a href="/b/{{ p.board_slug }}/{{ p.id }}">{{ p.title }}</a> <span class="muted">{{ p.created_at }}</span></li>
+    {% endfor %}
+</ol>
+{% else %}
+<p class="empty">볼 수 있는 글이 없습니다.</p>
+{% endif %}
+<p><a href="/series">← 시리즈 목록</a></p>
+{% endblock %}

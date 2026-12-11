@@ -1,0 +1,31 @@
+{% extends "layouts/base.html" %}
+{% block title %}시리즈 · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>시리즈</h1>
+{% if items %}
+<ul class="series-list">
+    {% for s in items %}
+    <li><a href="/series/{{ s.id }}">{{ s.title }}</a> <span class="muted">· {{ s.nickname }} · 글 {{ s.post_count }}개</span>
+        {% if s.description %}<br><span class="muted">{{ s.description }}</span>{% endif %}</li>
+    {% endfor %}
+</ul>
+{% else %}
+<p class="empty">아직 시리즈가 없습니다.</p>
+{% endif %}
+{% if can_create %}
+<h2>새 시리즈</h2>
+{% if form_error %}<div class="alert alert-error form-error" role="alert">{{ form_error }}</div>{% endif %}
+<form class="form" action="/series" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="title">제목</label>
+        <input id="title" type="text" name="title" value="{{ title }}" maxlength="200" required>
+    </div>
+    <div class="field">
+        <label for="description">설명</label>
+        <input id="description" type="text" name="description" value="{{ description }}" maxlength="255">
+    </div>
+    <button type="submit" class="btn">만들기</button>
+</form>
+{% endif %}
+{% endblock %}

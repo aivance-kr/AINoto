@@ -61,6 +61,8 @@ mod schema_tests;
 mod secret_tests;
 #[cfg(test)]
 mod seo_tests;
+#[cfg(test)]
+mod series_tests;
 pub mod services;
 #[cfg(test)]
 mod sitemap_tests;

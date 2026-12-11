@@ -25,4 +25,5 @@ pub mod not_found;
 pub mod preview;
 pub mod revision;
 pub mod seo;
+pub mod series;
 pub mod upload;

@@ -24,6 +24,7 @@ pub mod post_write;
 pub mod preview;
 pub mod scheduled_publish;
 pub mod seo;
+pub mod series;
 pub mod spam;
 pub mod theme;
 pub mod trash_admin;

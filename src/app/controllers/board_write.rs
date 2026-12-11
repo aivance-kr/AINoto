@@ -9,7 +9,7 @@ use crate::app::services::{
     board_url::ListQuery,
     policy::{self, Viewer},
     post_write::{self, PostInput},
-    preview, scheduled_publish, seo, spam, upload,
+    preview, scheduled_publish, seo, series, spam, upload,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -19,6 +19,14 @@ use crate::framework::db::Model;
 struct PreviewLinkView {
     id: i64,
     expires_at: String,
+}
+
+/// 글쓰기 폼의 시리즈 체크박스 한 줄(이슈 #138)
+#[derive(serde::Serialize)]
+struct SeriesChoice {
+    id: i64,
+    title: String,
+    checked: bool,
 }
 
 /// 폼에 다시 채울 값
@@ -84,12 +92,30 @@ async fn render_form(
         ),
         None => (Vec::new(), String::new()),
     };
+    // 시리즈 선택란(이슈 #138): 고를 수 있는 시리즈와 체크 상태. 다시 그리는 경우 제출한 체크를 유지한다
+    let checked: Vec<i64> = if ctx.post("series_field").is_some() {
+        series::parse_series_ids(ctx.post_data.keys())
+    } else if let Some(id) = post_id {
+        series::ids_of_post(&ctx.db, id).await?
+    } else {
+        Vec::new()
+    };
+    let series_choices: Vec<SeriesChoice> = series::selectable(&ctx.db, viewer)
+        .await?
+        .into_iter()
+        .map(|(id, title)| SeriesChoice {
+            checked: checked.contains(&id),
+            id,
+            title,
+        })
+        .collect();
     ctx.view(
         "board/write.html",
         minijinja::context! {
             user => true,
             board,
             action,
+            series_choices,
             preview_links,
             preview_base,
             is_edit => post_id.is_some(),
@@ -154,6 +180,12 @@ fn build_input(ctx: &Ctx, is_admin: bool) -> Result<PostInput, Box<(String, Form
     if is_admin {
         input.is_notice = Some(ctx.post("is_notice").is_some());
     }
+    // 시리즈 소속(이슈 #138). 항목이 있는 폼(`series_field`)일 때만 반영하고, 아니면 기존 소속을 유지한다.
+    // 체크박스마다 이름이 `series_<id>` 다(폼 값은 키당 하나). 관리 권한은 저장 트랜잭션이 다시 판정한다.
+    input.series_ids = ctx
+        .post("series_field")
+        .is_some()
+        .then(|| series::parse_series_ids(ctx.post_data.keys()));
     Ok(input)
 }
 

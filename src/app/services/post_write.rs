@@ -142,6 +142,8 @@ pub struct PostInput {
     pub meta_description: Option<String>,
     /// 예약 발행 시각(이슈 #134). 바깥 `None` 이면 수정 시 기존 값을 유지하고, `Some(None)` 이면 예약을 해제한다.
     pub published_at: Option<Option<DateTime<Utc>>>,
+    /// 소속 시리즈 id(이슈 #138). `None` 이면 시리즈 소속을 건드리지 않는다. 편집자가 관리할 수 없는 시리즈는 무시된다.
+    pub series_ids: Option<Vec<i64>>,
 }
 
 impl PostInput {
@@ -167,6 +169,7 @@ impl PostInput {
             is_secret: None,
             meta_description: None,
             published_at: None,
+            series_ids: None,
         })
     }
 }
@@ -285,6 +288,9 @@ pub async fn create_post(
         .execute(&mut *tx)
         .await?;
     replace_tags(&mut tx, id, &input.tags).await?;
+    if let Some(ids) = &input.series_ids {
+        crate::app::services::series::replace_for_post(&mut tx, id, user_id, ids).await?;
+    }
     tx.commit().await?;
     Ok(id)
 }
@@ -329,6 +335,9 @@ pub async fn update_post(
     .execute(&mut *tx)
     .await?;
     replace_tags(&mut tx, post_id, &input.tags).await?;
+    if let Some(ids) = &input.series_ids {
+        crate::app::services::series::replace_for_post(&mut tx, post_id, editor_id, ids).await?;
+    }
     tx.commit().await?;
     Ok(())
 }

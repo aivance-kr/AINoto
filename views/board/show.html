@@ -29,6 +29,13 @@
     </section>
     {% endif %}
 </article>
+{% if series_nav %}
+<nav class="series-nav" id="series-nav" aria-label="시리즈">
+    {% if series_nav.prev %}<a href="/b/{{ series_nav.prev.slug }}/{{ series_nav.prev.id }}" rel="prev">← {{ series_nav.prev.title }}</a>{% else %}<span class="muted">← 이전 글 없음</span>{% endif %}
+    | <a href="/series/{{ series_nav.series_id }}">{{ series_nav.title }}</a> |
+    {% if series_nav.next %}<a href="/b/{{ series_nav.next.slug }}/{{ series_nav.next.id }}" rel="next">{{ series_nav.next.title }} →</a>{% else %}<span class="muted">다음 글 없음 →</span>{% endif %}
+</nav>
+{% endif %}
 {% if related %}
 <section class="related-posts" id="related">
     <h2>관련 글</h2>

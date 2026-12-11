@@ -21,6 +21,16 @@
         <label for="meta_description">검색 설명</label>
         <input id="meta_description" type="text" name="meta_description" value="{{ meta_description }}" maxlength="300" placeholder="비우면 본문 요약을 사용합니다 (최대 300자)">
     </div>
+    {% if series_choices %}
+    <fieldset class="field series-choices">
+        <input type="hidden" name="series_field" value="1">
+        <legend>시리즈</legend>
+        {% for s in series_choices %}
+        <label for="series_{{ s.id }}"><input id="series_{{ s.id }}" type="checkbox" name="series_{{ s.id }}" value="1"{% if s.checked %} checked{% endif %}> {{ s.title }}</label>
+        {% endfor %}
+        <small class="muted">새로 넣는 글은 시리즈의 맨 뒤에 붙습니다. <a href="/series">시리즈 관리</a></small>
+    </fieldset>
+    {% endif %}
     <div class="field">
         <input type="hidden" name="published_field" value="1">
         <label for="published_at">예약 발행</label>

@@ -144,6 +144,13 @@ fn routes(app: App, config: &AppConfig) -> App {
         .get("/feed", app::controllers::seo::feed)
         .get("/llms.txt", app::controllers::seo::llms)
         .get("/og/:file", app::controllers::seo::og_image)
+        // 시리즈(연재) (이슈 #138). 목록·상세는 공개, 생성·수정·삭제 권한은 컨트롤러가 판정한다
+        .get("/series", app::controllers::series::index)
+        .post("/series", app::controllers::series::store)
+        .get("/series/:id", app::controllers::series::show)
+        .get("/series/:id/edit", app::controllers::series::edit_form)
+        .post("/series/:id", app::controllers::series::update)
+        .post("/series/:id/delete", app::controllers::series::delete)
         .get("/b/:slug", app::controllers::board::index)
         // 글쓰기·수정·삭제 (이슈 #76). 권한(로그인 포함)은 컨트롤러가 policy 로 판정한다
         .get("/b/:slug/popular", app::controllers::board::popular)

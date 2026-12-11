@@ -14,6 +14,8 @@ pub mod post_like;
 pub mod post_revision;
 pub mod post_view;
 pub mod preview_token;
+pub mod series;
+pub mod series_post;
 pub mod tag;
 pub mod theme;
 pub mod user;

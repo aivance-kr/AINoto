@@ -157,6 +157,8 @@ pub async fn restore(ctx: Ctx) -> AppResult {
         meta_description: Some(rev.meta_description.clone().unwrap_or_default()),
         // 복구는 예약 상태를 건드리지 않는다
         published_at: None,
+        // 시리즈 소속은 복구 대상이 아니다
+        series_ids: None,
     };
     post_write::update_post(&ctx.db, post.id, post.user_id, editor_id, &input).await?;
     seo::forget_caches(&ctx).await;
