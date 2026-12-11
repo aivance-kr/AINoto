@@ -1,0 +1,18 @@
+{% extends "layouts/admin.html" %}
+{% block title %}파일 삭제{% endblock %}
+{% block content %}
+<h1>파일 삭제</h1>
+<div class="alert alert-error" role="alert">
+    <strong>{{ f.original_name }}</strong> ({{ f.size_label }}) 파일을 삭제하면 서버에서 완전히 지워지며 되돌릴 수 없습니다.
+    {% if f.post %}
+    이 파일은 글 <a href="/b/{{ f.post.board_slug }}/{{ f.post.id }}">{{ f.post.title }}</a> 에서 사용 중입니다. 본문의 이미지·첨부 링크는 깨지고, 썸네일로 쓰였다면 썸네일이 비워집니다.
+    {% else %}
+    어느 글에도 연결되지 않은 파일입니다.
+    {% endif %}
+</div>
+<form class="form" action="/admin/media/{{ f.id }}/delete{{ list_query }}" method="POST">
+    {{ csrf_field() | safe }}
+    <button type="submit" class="btn btn-danger">삭제</button>
+    <a class="btn btn-secondary" href="/admin/media{{ list_query }}">취소</a>
+</form>
+{% endblock %}

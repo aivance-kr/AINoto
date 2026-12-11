@@ -73,9 +73,10 @@ fn routes(app: App, config: &AppConfig) -> App {
         .group("/admin", &[admin, admin_log], |g| {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_blocked_ip as abi, admin_board as ab,
-                admin_comment as ac, admin_log as al, admin_member as am, admin_plugin as ap,
-                admin_post as apo, admin_redirect as ar, admin_stats as ast, admin_theme as at,
-                admin_totp as at2, admin_trash as atr, admin_webhook as awh, admin_word as aw,
+                admin_comment as ac, admin_log as al, admin_media as amd, admin_member as am,
+                admin_plugin as ap, admin_post as apo, admin_redirect as ar, admin_stats as ast,
+                admin_theme as at, admin_totp as at2, admin_trash as atr, admin_webhook as awh,
+                admin_word as aw,
             };
             g.get("/", a::index)
                 // 방문 통계 (이슈 #140)
@@ -126,6 +127,10 @@ fn routes(app: App, config: &AppConfig) -> App {
                 // 전체 게시물 통합 조회·강제 삭제 (이슈 #126)
                 .get("/posts", apo::index)
                 .post("/posts/:id/delete", apo::delete)
+                // 미디어 라이브러리 (이슈 #143)
+                .get("/media", amd::index)
+                .get("/media/:id/delete", amd::delete_form)
+                .post("/media/:id/delete", amd::delete)
                 // 회원 관리 (이슈 #81)
                 .get("/members", am::index)
                 .get("/members/:id", am::show)

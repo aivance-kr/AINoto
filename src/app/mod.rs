@@ -3,6 +3,8 @@ mod admin_board_tests;
 #[cfg(test)]
 mod admin_log_tests;
 #[cfg(test)]
+mod admin_media_tests;
+#[cfg(test)]
 mod admin_member_tests;
 #[cfg(test)]
 mod admin_post_tests;
