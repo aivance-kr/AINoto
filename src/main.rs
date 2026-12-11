@@ -31,6 +31,7 @@ fn routes(app: App, config: &AppConfig) -> App {
     let theme_sync = ThemeSyncFilter::with_db(app.db_handle());
     let app = app
         .register_job::<app::jobs::send_mail::SendMailJob>()
+        .register_job::<app::jobs::index_now::IndexNowJob>()
         // 차단 IP·스캐너 경로는 속도 제한보다 먼저 막는다(이슈 #125)
         .global_filter(ip_block)
         .global_filter(rate_limit)
@@ -167,6 +168,11 @@ fn routes(app: App, config: &AppConfig) -> App {
         // 어떤 라우트에도 맞지 않는 요청도 전역 필터(IP 차단)를 거치게 한다(이슈 #125). 정적 경로가 항상 우선한다
         .get("/*path", app::controllers::not_found::index)
         .post("/*path", app::controllers::not_found::index);
+    // IndexNow 키 파일 `/{INDEXNOW_KEY}.txt` (이슈 #132). 키가 설정·유효할 때만 등록한다
+    let app = match app::jobs::index_now::key() {
+        Some(key) => app.get(&format!("/{key}.txt"), app::controllers::seo::indexnow_key),
+        None => app,
+    };
     // ci4-board 핵심 읽기 API (이슈 #62). 레거시 CI4 `tb_*` MySQL 테이블 전용이라 PostgreSQL 빌드에서는 뺀다.
     #[cfg(feature = "mysql")]
     let app = app.group("/api/v1", &[], |g| {

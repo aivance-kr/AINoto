@@ -2,6 +2,7 @@
 //! 권한 판정은 `policy` 로만 한다: 글쓰기 `can_write`, 수정·삭제 `can_edit`(작성자·운영자).
 
 use super::board::{load_board, not_found_counted, NOT_FOUND_POST};
+use crate::app::jobs::index_now::{self, IndexNowJob};
 use crate::app::models::{board::Board, post::Post};
 use crate::app::services::{
     board_url::ListQuery,
@@ -157,6 +158,21 @@ async fn save_attachments(ctx: &Ctx, post_id: i64, user_id: i64) {
     }
 }
 
+/// 공개 글이면 IndexNow 제출 작업을 큐에 넣는다(이슈 #132). 키 미설정·비공개 글은 건너뛰며,
+/// 큐 저장 실패는 `dispatch` 가 로그만 남겨 글 저장을 막지 않는다.
+async fn submit_index_now(ctx: &Ctx, board: &Board, post_id: i64) {
+    if board.perm_read != "all" || index_now::key().is_none() {
+        return;
+    }
+    match Post::find(&ctx.db, post_id).await {
+        Ok(Some(post)) if index_now::is_public(board, &post) => {
+            ctx.dispatch(IndexNowJob { post_id }).await
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, post_id, "IndexNow 대상 글 조회 실패"),
+    }
+}
+
 const CAPTCHA_ERROR: &str = "자동가입 방지 답이 올바르지 않습니다.";
 
 pub async fn write_form(ctx: Ctx) -> AppResult {
@@ -245,6 +261,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
     let post_id = post_write::create_post(&ctx.db, board.id, uid, &input).await?;
     save_attachments(&ctx, post_id, uid).await;
     seo::forget_caches(&ctx).await;
+    submit_index_now(&ctx, &board, post_id).await;
     ctx.session
         .set_flashdata("success", "글을 등록했습니다.")
         .await?;
@@ -342,6 +359,7 @@ pub async fn update(ctx: Ctx) -> AppResult {
     post_write::update_post(&ctx.db, post.id, post.user_id, &input).await?;
     save_attachments(&ctx, post.id, post.user_id).await;
     seo::forget_caches(&ctx).await;
+    submit_index_now(&ctx, &board, post.id).await;
     ctx.session
         .set_flashdata("success", "글을 수정했습니다.")
         .await?;

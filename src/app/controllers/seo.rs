@@ -46,6 +46,17 @@ pub async fn robots(_ctx: Ctx) -> AppResult {
     ))
 }
 
+/// `GET /{INDEXNOW_KEY}.txt` — IndexNow 소유 확인용 키 파일. 경로는 키가 유효할 때만 등록된다(main.rs).
+pub async fn indexnow_key(_ctx: Ctx) -> AppResult {
+    let key = crate::app::jobs::index_now::key()
+        .ok_or_else(|| AppError::Status(StatusCode::NOT_FOUND, "Not Found".into()))?;
+    Ok(respond(
+        "text/plain; charset=utf-8",
+        "public, max-age=3600",
+        key,
+    ))
+}
+
 /// `GET /feed` — 공개 글 최신 50개
 pub async fn feed(ctx: Ctx) -> AppResult {
     let xml: String = ctx
