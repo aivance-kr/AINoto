@@ -396,6 +396,7 @@ mod tests {
             thumbnail_file_id: Some(3),
             view_count: 0,
             comment_count: 0,
+            like_count: 0,
             is_notice: false,
             is_secret: false,
             created_at: now,

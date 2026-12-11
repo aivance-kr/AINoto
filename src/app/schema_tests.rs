@@ -126,6 +126,7 @@ async fn migrations_apply_and_roll_back() {
             "email_tokens",
             "files",
             "plugins",
+            "post_likes",
             "post_revisions",
             "post_tags",
             "post_views",

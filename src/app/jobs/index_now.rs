@@ -128,6 +128,7 @@ mod tests {
             thumbnail_file_id: None,
             view_count: 0,
             comment_count: 0,
+            like_count: 0,
             is_notice: false,
             is_secret: secret,
             created_at: Utc::now(),

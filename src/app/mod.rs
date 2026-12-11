@@ -33,6 +33,8 @@ pub mod jobs;
 #[cfg(test)]
 mod legacy_image_migration_tests;
 #[cfg(test)]
+mod like_tests;
+#[cfg(test)]
 mod login_tests;
 #[cfg(test)]
 mod me_tests;

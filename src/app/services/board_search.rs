@@ -10,7 +10,7 @@ use serde::Serialize;
 use sqlx::FromRow;
 
 /// 목록 항목 공통 SELECT … JOIN (뒤에 WHERE 를 붙인다)
-const SELECT_ITEM: &str = "SELECT p.id, p.title, p.summary, CASE WHEN f.path LIKE 'storage/%' THEN CONCAT('/img/', f.id) ELSE f.path END AS thumbnail, p.view_count, p.comment_count, \
+const SELECT_ITEM: &str = "SELECT p.id, p.title, p.summary, CASE WHEN f.path LIKE 'storage/%' THEN CONCAT('/img/', f.id) ELSE f.path END AS thumbnail, p.view_count, p.comment_count, p.like_count, \
      p.created_at, COALESCE(u.nickname, '') AS nickname, p.is_secret, p.user_id \
      FROM posts p LEFT JOIN users u ON u.id = p.user_id \
      LEFT JOIN files f ON f.id = p.thumbnail_file_id";
@@ -23,6 +23,7 @@ struct Row {
     thumbnail: Option<String>,
     view_count: i32,
     comment_count: i32,
+    like_count: i32,
     created_at: DateTime<Utc>,
     nickname: String,
     is_secret: bool,
@@ -39,6 +40,7 @@ pub struct PostItem {
     pub thumbnail: Option<String>,
     pub view_count: i32,
     pub comment_count: i32,
+    pub like_count: i32,
     pub created_at: String,
     pub nickname: String,
     pub is_secret: bool,
@@ -179,6 +181,7 @@ impl PostItem {
             thumbnail,
             view_count: r.view_count,
             comment_count: r.comment_count,
+            like_count: r.like_count,
             created_at: seoul_datetime(r.created_at, "%Y-%m-%d"),
             nickname: r.nickname,
             is_secret: r.is_secret,

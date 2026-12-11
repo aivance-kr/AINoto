@@ -17,6 +17,7 @@ pub struct Post {
     pub thumbnail_file_id: Option<i64>,
     pub view_count: i32,
     pub comment_count: i32,
+    pub like_count: i32,
     /// 공지글(목록 1페이지 상단 고정)
     pub is_notice: bool,
     /// 비밀글(작성자·운영자만 열람)

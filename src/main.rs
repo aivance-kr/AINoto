@@ -176,6 +176,8 @@ fn routes(app: App, config: &AppConfig) -> App {
             "/b/:slug/:id/comments/:cid/delete",
             app::controllers::comment::delete,
         )
+        // 공감 토글 (이슈 #136). 회원만, 열람 가능한 글에만
+        .post("/b/:slug/:id/like", app::controllers::like::toggle)
         .post("/b/:slug/:id/delete", app::controllers::board_write::delete)
         .get("/b/:slug/:id", app::controllers::board::show)
         // 이미지·첨부 업로드/다운로드 (이슈 #77). 권한은 컨트롤러가 판정한다(fetch 용 JSON 응답)

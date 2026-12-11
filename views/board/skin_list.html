@@ -9,7 +9,7 @@
 <p class="muted">{% if has_search %}검색 결과 {% else %}전체 {% endif %}{{ total }}건</p>
 {% if posts or notices %}
 <table class="board-table">
-    <thead><tr><th>제목</th><th class="col-meta">작성자</th><th class="col-meta">작성일</th><th class="col-num">조회</th></tr></thead>
+    <thead><tr><th>제목</th><th class="col-meta">작성자</th><th class="col-meta">작성일</th><th class="col-num">조회</th><th class="col-num">공감</th></tr></thead>
     <tbody>
     {% for p in notices %}
         <tr class="notice-row" data-notice>
@@ -17,6 +17,7 @@
             <td class="col-meta">{{ p.nickname }}</td>
             <td class="col-meta">{{ p.created_at }}</td>
             <td class="col-num">{{ p.view_count }}</td>
+            <td class="col-num">{{ p.like_count }}</td>
         </tr>
     {% endfor %}
     {% for p in posts %}
@@ -25,6 +26,7 @@
             <td class="col-meta">{{ p.nickname }}</td>
             <td class="col-meta">{{ p.created_at }}</td>
             <td class="col-num">{{ p.view_count }}</td>
+            <td class="col-num">{{ p.like_count }}</td>
         </tr>
     {% endfor %}
     </tbody>

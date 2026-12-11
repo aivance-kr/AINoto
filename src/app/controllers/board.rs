@@ -297,6 +297,13 @@ pub(super) async fn render_detail(
         None
     };
     let seo = seo::for_post(board, post);
+    // 공감 여부는 회원만 조회한다(미리보기는 비회원 취급)
+    let liked = match viewer {
+        Viewer::Member(uid) | Viewer::Admin(uid) => {
+            crate::app::services::like::liked_by(&ctx.db, post.id, uid).await?
+        }
+        Viewer::Guest => false,
+    };
     ctx.view(
         "board/show.html",
         minijinja::context! {
@@ -313,6 +320,8 @@ pub(super) async fn render_detail(
             content => html_sanitizer::sanitize(&post.content),
             view_count => views,
             comment_count => post.comment_count,
+            like_count => post.like_count,
+            liked,
             nickname,
             tags,
             attachments,

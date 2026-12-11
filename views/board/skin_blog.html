@@ -22,7 +22,7 @@
         <div class="post-card-body">
             <h2>{% if p.locked %}<span class="muted">🔒 {{ p.title }}</span>{% else %}<a href="{{ base }}/{{ p.id }}{{ list_query }}">{{ p.title }}</a>{% endif %}</h2>
             {% if p.summary %}<p>{{ p.summary }}</p>{% endif %}
-            <p class="muted">{{ p.nickname }} · {{ p.created_at }} · 조회 {{ p.view_count }}{% if p.comment_count > 0 %} · 댓글 {{ p.comment_count }}{% endif %}</p>
+            <p class="muted">{{ p.nickname }} · {{ p.created_at }} · 조회 {{ p.view_count }}{% if p.comment_count > 0 %} · 댓글 {{ p.comment_count }}{% endif %} · 공감 {{ p.like_count }}</p>
         </div>
     </article>
     {% endfor %}

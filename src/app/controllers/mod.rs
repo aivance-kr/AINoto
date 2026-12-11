@@ -19,6 +19,7 @@ pub mod board_api;
 pub mod board_write;
 pub mod comment;
 pub mod home;
+pub mod like;
 pub mod me;
 pub mod not_found;
 pub mod preview;

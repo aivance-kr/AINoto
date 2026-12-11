@@ -11,9 +11,17 @@
     {% endif %}
     <h1>{{ title }}</h1>
     {% if scheduled_label %}<div class="alert" role="status">예약 발행: {{ scheduled_label }}에 공개됩니다.</div>{% endif %}
-    <p class="muted">{{ nickname }} · {{ created_at }} · 조회 {{ view_count }}{% if comment_count > 0 %} · 댓글 {{ comment_count }}{% endif %}</p>
+    <p class="muted">{{ nickname }} · {{ created_at }} · 조회 {{ view_count }}{% if comment_count > 0 %} · 댓글 {{ comment_count }}{% endif %} · 공감 {{ like_count }}</p>
     {% if tags %}<p class="tags">{% for t in tags %}<a class="tag" href="{{ t.url }}">#{{ t.name }}</a> {% endfor %}</p>{% endif %}
     <div class="post-content">{{ content | safe }}</div>
+    {% if not is_preview %}
+    <div class="post-like">
+        <form class="inline-form" action="{{ base }}/{{ id }}/like{{ list_query }}" method="POST">
+            {{ csrf_field() | safe }}
+            <button type="submit" class="btn">{% if liked %}공감 취소{% else %}공감{% endif %} {{ like_count }}</button>
+        </form>
+    </div>
+    {% endif %}
     {% if attachments %}
     <section class="attachments">
         <h2>첨부파일</h2>

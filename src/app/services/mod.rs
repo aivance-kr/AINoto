@@ -12,6 +12,7 @@ pub mod email_verification;
 pub mod html_sanitizer;
 pub mod ip_block;
 pub mod legacy_image_migration;
+pub mod like;
 pub mod mailer;
 pub mod member_admin;
 pub mod og;
