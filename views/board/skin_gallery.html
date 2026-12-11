@@ -1,0 +1,40 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ board.name }} · {{ app_name }}{% endblock %}
+{% block head %}{% include "layouts/_seo.html" %}{% endblock %}
+{% block content %}
+<h1>{{ board.name }}</h1>
+{% if can_write %}<p><a class="btn" href="{{ base }}/write{{ list_query }}">글쓰기</a></p>{% endif %}
+{% if board.description %}<p class="muted">{{ board.description }}</p>{% endif %}
+{% include "board/_board_nav.html" %}
+{% include "board/_search.html" %}
+<p class="muted">{% if has_search %}검색 결과 {% else %}전체 {% endif %}{{ total }}건</p>
+{% if notices %}
+<ul class="notice-list" aria-label="공지">
+    {% for p in notices %}
+    <li data-notice><span class="badge-notice">공지</span> <a href="{{ base }}/{{ p.id }}{{ list_query }}"><strong>{{ p.title }}</strong></a> <span class="muted">{{ p.created_at }}</span></li>
+    {% endfor %}
+</ul>
+{% endif %}
+{% if posts %}
+<div class="gallery-grid">
+    {% for p in posts %}
+    <figure class="gallery-item">
+        {% if p.locked %}
+        <div class="gallery-thumb gallery-thumb-empty" aria-hidden="true">🔒</div>
+        <figcaption><span class="muted">{{ p.title }}</span></figcaption>
+        {% else %}
+        <a class="gallery-thumb{% if not p.thumbnail %} gallery-thumb-empty{% endif %}" href="{{ base }}/{{ p.id }}{{ list_query }}" tabindex="-1" aria-hidden="true">{% if p.thumbnail %}<img src="{{ p.thumbnail }}" alt="" loading="lazy">{% endif %}</a>
+        <figcaption>
+            <a href="{{ base }}/{{ p.id }}{{ list_query }}">{{ p.title }}</a>
+            <span class="muted">{{ p.nickname }} · {{ p.created_at }}</span>
+            <small class="muted gallery-stats">조회 {{ p.view_count }}{% if p.comment_count > 0 %} · 댓글 {{ p.comment_count }}{% endif %} · 공감 {{ p.like_count }}</small>
+        </figcaption>
+        {% endif %}
+    </figure>
+    {% endfor %}
+</div>
+{% elif not notices %}
+<p class="empty">{% if has_search %}검색 결과가 없습니다.{% else %}아직 게시글이 없습니다.{% endif %}</p>
+{% endif %}
+{% include "board/_pager.html" %}
+{% endblock %}

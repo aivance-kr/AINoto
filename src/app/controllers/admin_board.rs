@@ -121,7 +121,7 @@ async fn validate(
         ("slug=슬러그", slug_rule),
         ("name=이름", "required|max_length[80]"),
         ("description=설명", "max_length[255]"),
-        ("skin=스킨", "required|in_list[list,blog]"),
+        ("skin=스킨", "required|in_list[list,blog,gallery,faq]"),
         ("per_page=페이지당 글 수", "required|numeric"),
         ("perm_list=목록 권한", "required|in_list[all,member,admin]"),
         ("perm_read=상세 권한", "required|in_list[all,member,admin]"),

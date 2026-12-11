@@ -66,7 +66,7 @@ fn leaks(body: &str) -> bool {
 async fn list_masks_secret_posts_in_both_skins() {
     with_app(|c, pool| async move {
         let author = add_users(&pool).await;
-        for skin in ["list", "blog"] {
+        for skin in ["list", "blog", "gallery", "faq"] {
             let board = add_board(&pool, skin).await;
             let id = add_secret(&pool, board, author, false).await;
             let url = format!("/b/{skin}");
@@ -93,7 +93,7 @@ async fn list_masks_secret_posts_in_both_skins() {
 async fn secret_notice_is_hidden_from_unauthorized() {
     with_app(|c, pool| async move {
         let author = add_users(&pool).await;
-        for skin in ["list", "blog"] {
+        for skin in ["list", "blog", "gallery", "faq"] {
             let board = add_board(&pool, skin).await;
             add_secret(&pool, board, author, true).await;
             let url = format!("/b/{skin}");

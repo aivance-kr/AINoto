@@ -9,7 +9,7 @@ pub struct Board {
     pub slug: String,
     pub name: String,
     pub description: Option<String>,
-    /// `list` | `blog`
+    /// `list` | `blog` | `gallery` | `faq`
     pub skin: String,
     pub per_page: i16,
     /// 권한 값: `all` | `member` | `admin`

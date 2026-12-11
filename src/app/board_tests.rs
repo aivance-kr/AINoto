@@ -163,7 +163,7 @@ async fn search_fields_like_escape_and_limits() {
 }
 
 #[tokio::test]
-async fn both_skins_render() {
+async fn all_skins_render() {
     with_app(|mut c, pool| async move {
         let u = add_user(&pool, "a@test.dev", "active").await;
         let l = add_board(&pool, "plain", "list", "all", "all").await;
@@ -177,6 +177,18 @@ async fn both_skins_render() {
         assert_eq!(r.status, 200);
         assert!(r.body.contains("post-card") && r.body.contains("요약-카드글"));
         assert!(!r.body.contains("board-table"));
+        let ga = add_board(&pool, "gal", "gallery", "all", "all").await;
+        let fq = add_board(&pool, "qna", "faq", "all", "all").await;
+        add_post(&pool, ga, u, "갤러리글", "본문").await;
+        add_post(&pool, fq, u, "FAQ글", "본문").await;
+        let r = c.get("/b/gal").await;
+        assert_eq!(r.status, 200);
+        assert!(r.body.contains("gallery-grid") && r.body.contains("갤러리글"));
+        assert!(!r.body.contains("board-table") && !r.body.contains("faq-list"));
+        let r = c.get("/b/qna").await;
+        assert_eq!(r.status, 200);
+        assert!(r.body.contains("faq-list") && r.body.contains("FAQ글"));
+        assert!(!r.body.contains("board-table") && !r.body.contains("gallery-grid"));
     })
     .await;
 }

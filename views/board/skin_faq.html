@@ -1,0 +1,34 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ board.name }} · {{ app_name }}{% endblock %}
+{% block head %}{% include "layouts/_seo.html" %}{% endblock %}
+{% block content %}
+<h1>{{ board.name }}</h1>
+{% if can_write %}<p><a class="btn" href="{{ base }}/write{{ list_query }}">글쓰기</a></p>{% endif %}
+{% if board.description %}<p class="muted">{{ board.description }}</p>{% endif %}
+{% include "board/_board_nav.html" %}
+{% include "board/_search.html" %}
+<p class="muted">{% if has_search %}검색 결과 {% else %}전체 {% endif %}{{ total }}건</p>
+{% if posts or notices %}
+<div class="faq-list">
+    {% for p in notices %}
+    <details class="faq-item faq-notice" data-notice>
+        <summary><span class="badge-notice">공지</span> {{ p.title }}</summary>
+        <div class="faq-answer">{% if p.summary %}<p>{{ p.summary }}</p>{% endif %}<p><a href="{{ base }}/{{ p.id }}{{ list_query }}">자세히 보기</a></p></div>
+    </details>
+    {% endfor %}
+    {% for p in posts %}
+    {% if p.locked %}
+    <div class="faq-item faq-locked"><span class="muted">🔒 {{ p.title }}</span></div>
+    {% else %}
+    <details class="faq-item">
+        <summary>{{ p.title }}</summary>
+        <div class="faq-answer">{% if p.summary %}<p>{{ p.summary }}</p>{% endif %}<p><a href="{{ base }}/{{ p.id }}{{ list_query }}">자세히 보기</a> <span class="muted">· {{ p.created_at }}</span></p></div>
+    </details>
+    {% endif %}
+    {% endfor %}
+</div>
+{% else %}
+<p class="empty">{% if has_search %}검색 결과가 없습니다.{% else %}아직 게시글이 없습니다.{% endif %}</p>
+{% endif %}
+{% include "board/_pager.html" %}
+{% endblock %}

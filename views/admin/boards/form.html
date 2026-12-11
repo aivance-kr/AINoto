@@ -26,6 +26,8 @@
         <select id="skin" name="skin">
             <option value="list" {% if skin == 'list' %}selected{% endif %}>목록형</option>
             <option value="blog" {% if skin == 'blog' %}selected{% endif %}>블로그형</option>
+            <option value="gallery" {% if skin == 'gallery' %}selected{% endif %}>갤러리형</option>
+            <option value="faq" {% if skin == 'faq' %}selected{% endif %}>FAQ형</option>
         </select>
         {% if errors.skin %}<small class="error">{{ errors.skin }}</small>{% endif %}
     </div>

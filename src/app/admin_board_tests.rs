@@ -166,7 +166,7 @@ async fn enum_and_range_values_are_validated() {
             ("perm_comment", "all"),
             ("perm_write", "root"),
             ("perm_list", "x"),
-            ("skin", "gallery"),
+            ("skin", "wiki"),
             ("per_page", "0"),
             ("per_page", "101"),
             ("per_page", "abc"),

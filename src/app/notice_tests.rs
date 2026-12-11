@@ -102,7 +102,7 @@ async fn only_admin_sees_checkbox_and_can_create_notice() {
 
 #[tokio::test]
 async fn notices_pinned_on_first_page_only_and_not_duplicated() {
-    for skin in ["list", "blog"] {
+    for skin in ["list", "blog", "gallery", "faq"] {
         with_app(move |mut c, pool| async move {
             let bid = add_board(&pool, skin).await;
             let uid = add_user(&pool, "m@test.dev", "active").await;

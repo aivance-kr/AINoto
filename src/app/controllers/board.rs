@@ -61,6 +61,8 @@ pub(super) async fn not_found_counted(
 fn skin_template(skin: &str) -> &'static str {
     match skin {
         "blog" => "board/skin_blog.html",
+        "gallery" => "board/skin_gallery.html",
+        "faq" => "board/skin_faq.html",
         _ => "board/skin_list.html",
     }
 }
@@ -472,6 +474,8 @@ mod tests {
     #[test]
     fn skin_whitelist() {
         assert_eq!(skin_template("blog"), "board/skin_blog.html");
+        assert_eq!(skin_template("gallery"), "board/skin_gallery.html");
+        assert_eq!(skin_template("faq"), "board/skin_faq.html");
         assert_eq!(skin_template("../x"), "board/skin_list.html");
     }
 
