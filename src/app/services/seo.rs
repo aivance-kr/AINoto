@@ -67,7 +67,9 @@ pub fn for_board(board: &Board, query: &str, has_search: bool) -> Seo {
 
 /// 게시글 상세. 비공개 게시판·비밀글은 `noindex` 이고 대표 이미지도 싣지 않는다.
 pub fn for_post(board: &Board, post: &Post) -> Seo {
-    let public = is_public(board) && !post.is_secret;
+    let public = is_public(board)
+        && !post.is_secret
+        && crate::app::services::scheduled_publish::post_is_published(post);
     let base = site_base_url();
     Seo {
         title: post.title.clone(),
@@ -112,9 +114,14 @@ pub const LLMS_TTL: u64 = 3600;
 pub const LLMS_POST_LIMIT: i64 = 50;
 
 /// 비회원에게 공개되는 글: 목록·열람이 모두 `all` 인 게시판의, 비밀글·휴지통이 아닌 글.
-/// `posts p JOIN boards b` 별칭을 쓴다. 예약 발행(#134)이 랜딩하면 `published_at` 조건을 여기에만 더한다.
-const PUBLIC_POST: &str = "b.perm_list = 'all' AND b.perm_read = 'all' \
-     AND p.is_secret = FALSE AND p.deleted_at IS NULL";
+/// `posts p JOIN boards b` 별칭을 쓴다. 예약 발행(#134)으로 아직 공개 전인 글도 뺀다.
+pub(crate) fn public_post_cond() -> String {
+    format!(
+        "b.perm_list = 'all' AND b.perm_read = 'all' \
+         AND p.is_secret = FALSE AND p.deleted_at IS NULL AND {}",
+        crate::app::services::scheduled_publish::published_cond("p")
+    )
+}
 
 /// XML 텍스트·속성값 이스케이프. XML 1.0 에서 쓸 수 없는 제어 문자는 버린다.
 pub fn xml_escape(s: &str) -> String {
@@ -199,7 +206,8 @@ pub async fn llms_boards(pool: &DbPool) -> Result<Vec<LlmsBoard>, sqlx::Error> {
 pub async fn sitemap_posts(pool: &DbPool, limit: i64) -> Result<Vec<SitemapPost>, sqlx::Error> {
     let sql = format!(
         "SELECT p.id, b.slug, p.updated_at FROM posts p JOIN boards b ON b.id = p.board_id \
-         WHERE {PUBLIC_POST} ORDER BY p.created_at DESC, p.id DESC LIMIT ?"
+         WHERE {} ORDER BY p.created_at DESC, p.id DESC LIMIT ?",
+        public_post_cond()
     );
     crate::framework::dialect::query_as::<SitemapPost>(&sql)
         .bind(limit)
@@ -212,7 +220,8 @@ pub async fn feed_items(pool: &DbPool, limit: i64) -> Result<Vec<FeedItem>, sqlx
     let sql = format!(
         "SELECT p.id, b.slug, b.name AS board_name, p.title, p.summary, p.created_at \
          FROM posts p JOIN boards b ON b.id = p.board_id \
-         WHERE {PUBLIC_POST} ORDER BY p.created_at DESC, p.id DESC LIMIT ?"
+         WHERE {} ORDER BY p.created_at DESC, p.id DESC LIMIT ?",
+        public_post_cond()
     );
     crate::framework::dialect::query_as::<FeedItem>(&sql)
         .bind(limit)
@@ -391,6 +400,7 @@ mod tests {
             is_secret: false,
             created_at: now,
             updated_at: now,
+            published_at: None,
             deleted_at: None,
         }
     }

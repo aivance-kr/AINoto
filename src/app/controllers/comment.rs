@@ -7,7 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     comment as svc,
     policy::{self, Viewer},
-    spam,
+    scheduled_publish, spam,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -28,9 +28,13 @@ async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
             .filter(|p| p.board_id == board.id && p.deleted_at.is_none()),
         None => None,
     };
+    // 예약 발행 전 글은 작성자·운영자 외에는 존재 자체를 숨긴다(이슈 #134)
+    let viewer = policy::viewer(ctx).await;
     match post {
-        Some(p) => Ok(p),
-        None => Err(not_found_counted(ctx, NOT_FOUND_POST).await),
+        Some(p) if scheduled_publish::post_is_published(&p) || policy::can_edit(&p, viewer) => {
+            Ok(p)
+        }
+        _ => Err(not_found_counted(ctx, NOT_FOUND_POST).await),
     }
 }
 

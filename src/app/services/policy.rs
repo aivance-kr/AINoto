@@ -199,6 +199,7 @@ mod tests {
             is_secret: false,
             created_at: now,
             updated_at: now,
+            published_at: None,
             deleted_at: None,
         }
     }

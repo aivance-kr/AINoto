@@ -16,9 +16,12 @@ pub fn key() -> Option<String> {
     ok.then(|| k.to_string())
 }
 
-/// 비회원에게 공개된 글인가: 게시판 읽기 `all` + 비밀글·휴지통 아님.
+/// 비회원에게 공개된 글인가: 게시판 읽기 `all` + 비밀글·휴지통·예약 발행 전이 아님.
 pub fn is_public(board: &Board, post: &Post) -> bool {
-    board.perm_read == "all" && !post.is_secret && post.deleted_at.is_none()
+    board.perm_read == "all"
+        && !post.is_secret
+        && post.deleted_at.is_none()
+        && crate::app::services::scheduled_publish::post_is_published(post)
 }
 
 /// `https://host` 형태의 절대 주소에서 호스트 부분(포트 포함)
@@ -129,6 +132,7 @@ mod tests {
             is_secret: secret,
             created_at: Utc::now(),
             updated_at: Utc::now(),
+            published_at: None,
             deleted_at: deleted.then(Utc::now),
         }
     }

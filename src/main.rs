@@ -240,6 +240,17 @@ async fn main() {
         app::filters::theme_sync::mark_synced();
         // 크론은 routes() 가 아니라 여기서 등록한다(routes() 는 부수효과 금지)
         let scheduler = Scheduler::new()
+            .cron(
+                "publish_scheduled_posts",
+                "0 * * * * *",
+                |state| async move {
+                    match app::services::scheduled_publish::publish_due(&state).await {
+                        Ok(0) => {}
+                        Ok(n) => tracing::info!(published = n, "예약 발행 글 공개 처리 완료"),
+                        Err(e) => tracing::warn!(error = %e, "예약 발행 처리 실패"),
+                    }
+                },
+            )
             .cron("purge_post_views", "0 30 4 * * *", |state| async move {
                 let today = app::services::view_count::seoul_today(chrono::Utc::now());
                 match app::services::view_count::purge_old(&state.db, today).await {

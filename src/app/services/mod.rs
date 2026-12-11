@@ -20,6 +20,7 @@ pub mod policy;
 pub mod post_admin;
 pub mod post_revision;
 pub mod post_write;
+pub mod scheduled_publish;
 pub mod seo;
 pub mod spam;
 pub mod theme;

@@ -4,6 +4,7 @@
 use crate::app::services::html_sanitizer;
 use crate::framework::db::{Db, DbPool};
 use crate::framework::dialect::UTC_NOW;
+use chrono::{DateTime, Utc};
 use sqlx::Transaction;
 
 pub const MAX_TAGS: usize = 10;
@@ -139,6 +140,8 @@ pub struct PostInput {
     pub is_secret: Option<bool>,
     /// 글별 검색 설명. `None` 이면 수정 시 기존 값을 유지하고, `Some("")` 이면 지운다(NULL).
     pub meta_description: Option<String>,
+    /// 예약 발행 시각(이슈 #134). 바깥 `None` 이면 수정 시 기존 값을 유지하고, `Some(None)` 이면 예약을 해제한다.
+    pub published_at: Option<Option<DateTime<Utc>>>,
 }
 
 impl PostInput {
@@ -163,6 +166,7 @@ impl PostInput {
             is_notice: None,
             is_secret: None,
             meta_description: None,
+            published_at: None,
         })
     }
 }
@@ -261,7 +265,7 @@ pub async fn create_post(
     let mut tx = pool.begin().await?;
     let id = crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary, meta_description, \
-         is_notice, is_secret) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+         is_notice, is_secret, published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(board_id)
     .bind(user_id)
@@ -271,6 +275,7 @@ pub async fn create_post(
     .bind(input.meta_description.as_deref().filter(|s| !s.is_empty()))
     .bind(input.is_notice.unwrap_or(false))
     .bind(input.is_secret.unwrap_or(false))
+    .bind(input.published_at.flatten())
     .fetch(&mut *tx)
     .await? as i64;
     let thumb = link_images(&mut tx, id, user_id, &input.content).await?;
@@ -307,7 +312,8 @@ pub async fn update_post(
     crate::framework::dialect::query(
         "UPDATE posts SET title = ?, content = ?, summary = ?, thumbnail_file_id = ?, \
          meta_description = CASE WHEN ? THEN ? ELSE meta_description END, \
-         is_notice = COALESCE(?, is_notice), is_secret = COALESCE(?, is_secret) WHERE id = ?",
+         is_notice = COALESCE(?, is_notice), is_secret = COALESCE(?, is_secret), \
+         published_at = CASE WHEN ? THEN ? ELSE published_at END WHERE id = ?",
     )
     .bind(&input.title)
     .bind(&input.content)
@@ -317,6 +323,8 @@ pub async fn update_post(
     .bind(input.meta_description.as_deref().filter(|s| !s.is_empty()))
     .bind(input.is_notice)
     .bind(input.is_secret)
+    .bind(input.published_at.is_some())
+    .bind(input.published_at.flatten())
     .bind(post_id)
     .execute(&mut *tx)
     .await?;

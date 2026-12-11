@@ -110,7 +110,11 @@ pub async fn og_image(ctx: Ctx) -> AppResult {
         .ok_or_else(not_found)?;
     let post = Post::find(&ctx.db, id)
         .await?
-        .filter(|p| p.deleted_at.is_none() && !p.is_secret)
+        .filter(|p| {
+            p.deleted_at.is_none()
+                && !p.is_secret
+                && crate::app::services::scheduled_publish::post_is_published(p)
+        })
         .ok_or_else(not_found)?;
     let board = Board::find(&ctx.db, post.board_id)
         .await?

@@ -5,7 +5,7 @@ use crate::app::models::{board::Board, file::File, post::Post};
 use crate::app::services::{
     ip_block,
     policy::{self, Viewer},
-    upload as up,
+    scheduled_publish, upload as up,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -109,6 +109,10 @@ async fn authorize(ctx: &Ctx, file: &File, current: &str) -> Result<(), AppError
                 .await?
                 .filter(|p| p.deleted_at.is_none())
                 .ok_or_else(not_found)?;
+            // 예약 발행 전 글의 이미지·첨부는 작성자·운영자 외에는 존재 자체를 숨긴다(이슈 #134)
+            if !scheduled_publish::post_is_published(&post) && !policy::can_edit(&post, viewer) {
+                return Err(not_found());
+            }
             let board = Board::find(&ctx.db, post.board_id)
                 .await?
                 .ok_or_else(not_found)?;
@@ -145,9 +149,9 @@ pub async fn image_show(ctx: Ctx) -> AppResult {
     let bytes = tokio::fs::read(&disk).await.map_err(|_| not_found())?;
     let public = match file.post_id {
         Some(pid) => match Post::find(&ctx.db, pid).await? {
-            Some(p) => Board::find(&ctx.db, p.board_id)
-                .await?
-                .is_some_and(|b| b.perm_read == "all" && !p.is_secret),
+            Some(p) => Board::find(&ctx.db, p.board_id).await?.is_some_and(|b| {
+                b.perm_read == "all" && !p.is_secret && scheduled_publish::post_is_published(&p)
+            }),
             None => false,
         },
         None => false,

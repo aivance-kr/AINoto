@@ -7,7 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     html_sanitizer, ip_block,
     policy::{self, Viewer},
-    seo, spam, view_count,
+    scheduled_publish, seo, spam, view_count,
 };
 use crate::framework::core::{AppResult, Ctx};
 use crate::framework::db::Model;
@@ -199,6 +199,13 @@ pub async fn show(ctx: Ctx) -> AppResult {
     else {
         return Err(not_found_counted(&ctx, NOT_FOUND_POST).await);
     };
+    // 예약 발행 전 글은 작성자·운영자 외에는 존재 자체를 숨긴다(404, 이슈 #134)
+    let scheduled_at = post
+        .published_at
+        .filter(|t| !scheduled_publish::is_published(Some(*t), Utc::now()));
+    if scheduled_at.is_some() && !policy::can_edit(&post, viewer) {
+        return Err(not_found_counted(&ctx, NOT_FOUND_POST).await);
+    }
     if !policy::can_read_post(&post, viewer) {
         return Err(policy::denied(
             viewer,
@@ -206,14 +213,17 @@ pub async fn show(ctx: Ctx) -> AppResult {
         ));
     }
 
-    // 조회수는 실패해도 화면을 막지 않는다
+    // 조회수는 실패해도 화면을 막지 않는다. 공개 전(예약) 글은 기록하지 않는다
     let mut views = post.view_count;
-    let today = view_count::seoul_today(Utc::now());
-    match view_count::record_view(&ctx.db, post.id, &ctx.ip, &view_count::salt(), today).await {
-        Ok(true) => views += 1,
-        Ok(false) => {}
-        Err(e) => tracing::warn!(error = %e, post_id = post.id, "조회수 기록 실패"),
+    if scheduled_at.is_none() {
+        let today = view_count::seoul_today(Utc::now());
+        match view_count::record_view(&ctx.db, post.id, &ctx.ip, &view_count::salt(), today).await {
+            Ok(true) => views += 1,
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, post_id = post.id, "조회수 기록 실패"),
+        }
     }
+    let scheduled_label = scheduled_at.map(|t| seoul_datetime(t, "%Y-%m-%d %H:%M"));
 
     let nickname: String =
         crate::framework::dialect::query_scalar("SELECT nickname FROM users WHERE id = ?")
@@ -278,6 +288,7 @@ pub async fn show(ctx: Ctx) -> AppResult {
             id => post.id,
             base => &base,
             created_at => seoul_datetime(post.created_at, "%Y-%m-%d %H:%M"),
+            scheduled_label,
             title => post.title,
             // 저장 시 정화돼 있어도 렌더 시점에 한 번 더 정화한다(이중 방어)
             content => html_sanitizer::sanitize(&post.content),

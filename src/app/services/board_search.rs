@@ -3,6 +3,7 @@
 
 use crate::app::services::board_url::{escape_like, ListQuery};
 use crate::app::services::policy::{self, Viewer};
+use crate::app::services::scheduled_publish;
 use crate::framework::db::DbPool;
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
@@ -101,6 +102,8 @@ pub async fn search(
         ("", None)
     };
     cond.push_str(secret);
+    // 예약 발행 전 글은 작성자·운영자 외에는 목록에서 존재 자체를 숨긴다(이슈 #134)
+    cond.push_str(&scheduled_publish::viewer_filter("p", viewer));
     cond.push_str(" AND p.deleted_at IS NULL");
     if !q.has_search() {
         // 공지는 1페이지 상단 고정 영역(`notices`)에서 따로 보여 주므로 일반 목록에서 뺀다.
@@ -146,8 +149,9 @@ pub async fn notices(
 ) -> Result<Vec<PostItem>, sqlx::Error> {
     let (secret, owner) = secret_filter(viewer);
     let sql = format!(
-        "{SELECT_ITEM} WHERE p.board_id = ? AND p.is_notice = TRUE AND p.deleted_at IS NULL{secret} \
-         ORDER BY p.id DESC LIMIT ?"
+        "{SELECT_ITEM} WHERE p.board_id = ? AND p.is_notice = TRUE AND p.deleted_at IS NULL{secret}{} \
+         ORDER BY p.id DESC LIMIT ?",
+        scheduled_publish::viewer_filter("p", viewer)
     );
     let mut q = crate::framework::dialect::query_as::<Row>(&sql).bind(board_id);
     if let Some(id) = owner {

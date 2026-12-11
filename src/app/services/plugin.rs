@@ -274,7 +274,8 @@ pub async fn latest_posts(
     let sql = format!(
         "SELECT p.id, p.title, b.slug AS board_slug, b.name AS board_name, p.created_at \
          FROM posts p JOIN boards b ON b.id = p.board_id \
-         WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret} ORDER BY p.id DESC LIMIT ?"
+         WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret}{} ORDER BY p.id DESC LIMIT ?",
+        crate::app::services::scheduled_publish::viewer_filter("p", viewer)
     );
     let mut q = crate::framework::dialect::query_as::<LatestPost>(&sql);
     for id in &ids {

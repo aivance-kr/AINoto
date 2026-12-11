@@ -8,7 +8,7 @@ use crate::app::services::{
     board_url::ListQuery,
     policy::{self, Viewer},
     post_write::{self, PostInput},
-    seo, spam, upload,
+    scheduled_publish, seo, spam, upload,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -19,6 +19,7 @@ struct FormValues {
     content: String,
     tags: String,
     meta_description: String,
+    published_at: String,
     is_notice: bool,
     is_secret: bool,
 }
@@ -71,6 +72,7 @@ async fn render_form(
             content => v.content,
             tags => v.tags,
             meta_description => v.meta_description,
+            published_at => v.published_at,
             is_notice => v.is_notice,
             is_secret => v.is_secret,
             is_admin,
@@ -89,6 +91,7 @@ fn form_values(ctx: &Ctx) -> FormValues {
         content: get("content"),
         tags: get("tags"),
         meta_description: get("meta_description"),
+        published_at: get("published_at"),
         is_notice: ctx.post("is_notice").is_some(),
         is_secret: ctx.post("is_secret").is_some(),
     }
@@ -103,16 +106,21 @@ fn build_input(ctx: &Ctx, is_admin: bool) -> Result<PostInput, Box<(String, Form
         content: get("content").to_string(),
         tags: get("tags").to_string(),
         meta_description: get("meta_description").to_string(),
+        published_at: get("published_at").to_string(),
         is_notice: ctx.post("is_notice").is_some(),
         is_secret: ctx.post("is_secret").is_some(),
     };
     let tags = post_write::parse_tags(get("tags")).map_err(|e| Box::new((e, values())))?;
     let meta = post_write::parse_meta_description(get("meta_description"))
         .map_err(|e| Box::new((e, values())))?;
+    let publish_at = scheduled_publish::parse_publish_at(get("published_at"), chrono::Utc::now())
+        .map_err(|e| Box::new((e, values())))?;
     let mut input = PostInput::build(get("title"), get("content"), tags)
         .map_err(|e| Box::new((e, values())))?;
     // 업로드 테마의 write.html 에 검색 설명 항목이 없으면 키 자체가 오지 않는다. 그때는 기존 값을 유지한다.
     input.meta_description = ctx.post("meta_description").is_some().then_some(meta);
+    // 예약 발행은 작성자 본인이면 누구나 쓴다. 업로드 테마의 write.html 에 항목이 없으면(`published_field` 없음) 기존 값을 유지한다.
+    input.published_at = ctx.post("published_field").is_some().then_some(publish_at);
     // 비밀글은 운영자 전용이 아니다. 호출 전에 `can_write`/`can_edit` 를 통과한 사용자면 설정한다.
     // 업로드 테마의 write.html 에는 비밀글 항목이 없을 수 있다. 그때 `false` 로 읽으면 비밀글이 공개되므로,
     // 항목이 있는 폼(`secret_field`)이거나 체크된 값이 온 경우에만 반영하고 아니면 기존 값을 유지한다.
@@ -191,6 +199,7 @@ pub async fn write_form(ctx: Ctx) -> AppResult {
         content: String::new(),
         tags: String::new(),
         meta_description: String::new(),
+        published_at: String::new(),
         is_notice: false,
         is_secret: false,
     };
@@ -290,6 +299,7 @@ pub async fn edit_form(ctx: Ctx) -> AppResult {
         content: post.content.clone(),
         tags: tags.join(", "),
         meta_description: post.meta_description.clone().unwrap_or_default(),
+        published_at: scheduled_publish::format_for_input(post.published_at),
         is_notice: post.is_notice,
         is_secret: post.is_secret,
     };

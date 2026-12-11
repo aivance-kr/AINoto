@@ -23,6 +23,8 @@ pub struct Post {
     pub is_secret: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// 예약 발행 시각. `None` 이면 즉시 발행, 미래면 그 시각까지 작성자·운영자만 본다
+    pub published_at: Option<DateTime<Utc>>,
     /// 휴지통에 들어간 시각. `None` 이면 활성 글
     pub deleted_at: Option<DateTime<Utc>>,
 }
