@@ -5,7 +5,7 @@ use crate::app::controllers::board::{page_links_with, PageLink};
 use crate::app::models::post::Post;
 use crate::app::services::board_url::ListQuery;
 use crate::app::services::post_admin::{self, normalize_field};
-use crate::app::services::{board_search, post_write, seo};
+use crate::app::services::{board_search, hooks, post_write, seo, webhook};
 use crate::framework::core::{AppResult, Ctx};
 use crate::framework::db::Model;
 use axum::http::StatusCode;
@@ -86,7 +86,21 @@ pub async fn delete(ctx: Ctx) -> AppResult {
     let post = Post::find(&ctx.db, id).await?.ok_or(NOT_FOUND)?;
     let q = ListQuery::from_ctx_with(&ctx, normalize_field);
     let back = format!("{BASE}{}", list_query(board_filter(&ctx), &q));
+    let board = crate::app::models::board::Board::find(&ctx.db, post.board_id).await?;
+    let was_public = board
+        .as_ref()
+        .is_some_and(|b| crate::app::jobs::index_now::is_public(b, &post));
     if post_write::trash_post(&ctx.db, post.id).await? {
+        // 삭제 알림(이슈 #149): 삭제 전 공개 글만, id·제목·게시판만 담는다(본문 제외)
+        if let (true, Some(b)) = (was_public, board.as_ref()) {
+            hooks::emit(
+                &ctx,
+                webhook::POST_DELETED,
+                &post.title,
+                serde_json::json!({ "id": post.id, "title": post.title, "board": b.slug }),
+            )
+            .await;
+        }
         seo::forget_caches(&ctx).await;
         board_search::forget_board_caches(&ctx, post.board_id).await;
         ctx.session

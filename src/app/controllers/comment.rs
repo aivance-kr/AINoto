@@ -5,7 +5,7 @@ use super::board::{load_board, not_found_counted, NOT_FOUND_POST};
 use crate::app::models::{board::Board, comment::Comment, post::Post};
 use crate::app::services::{
     board_url::ListQuery,
-    comment as svc,
+    comment as svc, hooks,
     policy::{self, Viewer},
     scheduled_publish, spam, webhook,
 };
@@ -101,7 +101,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
                     board.slug,
                     post.id
                 );
-                webhook::notify(
+                hooks::emit(
                     &ctx,
                     webhook::COMMENT_CREATED,
                     &post.title,
@@ -134,6 +134,20 @@ pub async fn delete(ctx: Ctx) -> AppResult {
         return Err(policy::denied(viewer, &back));
     }
     if svc::trash_comment(&ctx.db, post.id, comment.id).await? {
+        // 삭제 알림(이슈 #149): 공개 글의 승인 댓글만, id 만 담는다
+        if comment.status == "approved"
+            && board.perm_read == "all"
+            && !post.is_secret
+            && scheduled_publish::post_is_published(&post)
+        {
+            hooks::emit(
+                &ctx,
+                webhook::COMMENT_DELETED,
+                &post.title,
+                serde_json::json!({ "id": comment.id, "post_id": post.id }),
+            )
+            .await;
+        }
         ctx.session
             .set_flashdata("success", "댓글을 휴지통으로 이동했습니다.")
             .await?;

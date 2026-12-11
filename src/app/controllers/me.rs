@@ -158,7 +158,16 @@ pub async fn withdraw(ctx: Ctx) -> AppResult {
     if !check_current_password(&ctx, id, "password", hash).await? {
         return ctx.redirect("/me/withdraw");
     }
-    account::withdraw_user(&ctx.db, id).await?;
+    if account::withdraw_user(&ctx.db, id).await? {
+        // 탈퇴 알림(이슈 #149): 익명화 후라 id 만 담는다
+        crate::app::services::hooks::emit(
+            &ctx,
+            crate::app::services::webhook::USER_WITHDRAWN,
+            "",
+            serde_json::json!({ "id": id }),
+        )
+        .await;
+    }
     ctx.session.destroy().await;
     ctx.redirect("/")
 }

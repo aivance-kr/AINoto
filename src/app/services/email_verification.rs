@@ -99,10 +99,16 @@ pub async fn issue_verify_token(pool: &DbPool, user_id: i64) -> Result<String, s
 
 /// 토큰을 소비하고 사용자를 활성화한다. 만료·재사용·변조·이미 활성 계정이면 `false`.
 /// 토큰 UPDATE 와 사용자 UPDATE 가 한 트랜잭션이라 동시 요청에도 한 번만 성공한다.
+#[cfg(test)]
 pub async fn verify_email(pool: &DbPool, raw: &str) -> Result<bool, sqlx::Error> {
+    Ok(verify_email_user(pool, raw).await?.is_some())
+}
+
+/// `verify_email` 과 같지만 활성화된 사용자 id 를 돌려준다(이벤트 훅용, 이슈 #149).
+pub async fn verify_email_user(pool: &DbPool, raw: &str) -> Result<Option<i64>, sqlx::Error> {
     // 형식 검사로 쓸데없는 DB 조회를 줄인다 (32바이트 → base64url 43자)
     if raw.len() != 43 {
-        return Ok(false);
+        return Ok(None);
     }
     let hash = hash_token(raw);
     let mut tx = pool.begin().await?;
@@ -114,7 +120,7 @@ pub async fn verify_email(pool: &DbPool, raw: &str) -> Result<bool, sqlx::Error>
     .execute(&mut *tx)
     .await?;
     if used.rows_affected() != 1 {
-        return Ok(false);
+        return Ok(None);
     }
     let (user_id,): (i64,) = crate::framework::dialect::query_as(
         "SELECT user_id FROM email_tokens WHERE token_hash = ?",
@@ -131,10 +137,10 @@ pub async fn verify_email(pool: &DbPool, raw: &str) -> Result<bool, sqlx::Error>
     .await?;
     if activated.rows_affected() != 1 {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok(None);
     }
     tx.commit().await?;
-    Ok(true)
+    Ok(Some(user_id))
 }
 
 /// 재발송: 해당 이메일의 `pending` 사용자가 있으면 새 토큰 원문을, 없으면 `None`.

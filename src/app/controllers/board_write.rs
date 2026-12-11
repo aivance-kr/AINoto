@@ -7,6 +7,7 @@ use crate::app::models::{board::Board, post::Post};
 use crate::app::services::{
     board_search::{self, seoul_datetime},
     board_url::ListQuery,
+    hooks,
     policy::{self, Viewer},
     post_write::{self, PostInput},
     preview, scheduled_publish, seo, series, spam, upload, webhook,
@@ -240,7 +241,7 @@ pub(super) async fn submit_index_now(ctx: &Ctx, board: &Board, post_id: i64) {
 
 /// 공개 글이면 웹훅 알림을 큐에 넣는다(이슈 #142). 비공개 게시판·비밀글·예약 글은 보내지 않는다.
 /// 페이로드에는 id·제목·URL 만 담는다(본문 제외).
-async fn notify_webhook(ctx: &Ctx, board: &Board, post_id: i64, event: &str) {
+async fn notify_webhook(ctx: &Ctx, board: &Board, post_id: i64, event: &'static str) {
     if board.perm_read != "all" {
         return;
     }
@@ -252,7 +253,7 @@ async fn notify_webhook(ctx: &Ctx, board: &Board, post_id: i64, event: &str) {
                 board.slug,
                 post.id
             );
-            webhook::notify(
+            hooks::emit(
                 ctx,
                 event,
                 &post.title,
@@ -263,6 +264,17 @@ async fn notify_webhook(ctx: &Ctx, board: &Board, post_id: i64, event: &str) {
         Ok(_) => {}
         Err(e) => tracing::warn!(error = %e, post_id, "웹훅 대상 글 조회 실패"),
     }
+}
+
+/// 글 삭제 알림(이슈 #149). 삭제 전 공개 글만 보내고, id·제목·게시판만 담는다(본문 제외).
+async fn emit_post_deleted(ctx: &Ctx, board: &Board, post: &Post) {
+    hooks::emit(
+        ctx,
+        webhook::POST_DELETED,
+        &post.title,
+        serde_json::json!({ "id": post.id, "title": post.title, "board": board.slug }),
+    )
+    .await;
 }
 
 const CAPTCHA_ERROR: &str = "자동가입 방지 답이 올바르지 않습니다.";
@@ -480,7 +492,11 @@ pub async fn delete(ctx: Ctx) -> AppResult {
             &format!("/b/{}/{}{}", board.slug, post.id, lq.to_query()),
         ));
     }
+    let was_public = index_now::is_public(&board, &post);
     post_write::trash_post(&ctx.db, post.id).await?;
+    if was_public {
+        emit_post_deleted(&ctx, &board, &post).await;
+    }
     seo::forget_caches(&ctx).await;
     board_search::forget_board_caches(&ctx, board.id).await;
     ctx.session

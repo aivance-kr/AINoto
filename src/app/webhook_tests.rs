@@ -152,6 +152,116 @@ async fn comment_queues_job_without_body() {
     .await;
 }
 
+async fn add_post(pool: &DbPool, bid: i64, uid: i64, secret: bool) -> i64 {
+    crate::framework::dialect::insert_id(
+        "INSERT INTO posts (board_id, user_id, title, content, summary, is_secret) \
+         VALUES (?, ?, '삭제될 글', '<p>비밀 본문</p>', 'x', ?)",
+    )
+    .bind(bid)
+    .bind(uid)
+    .bind(secret)
+    .fetch(pool)
+    .await
+    .unwrap() as i64
+}
+
+#[tokio::test]
+async fn deleting_public_post_queues_post_deleted_without_body() {
+    with_app(|c, pool| async move {
+        let uid = add_user(&pool, "u@test.dev", "active").await;
+        let bid = add_board(&pool, "all").await;
+        let pid = add_post(&pool, bid, uid, false).await;
+        add_hook(&pool, "post.deleted", true).await;
+        let mut u = c.fresh();
+        login(&mut u, "u@test.dev").await;
+        u.post(&format!("/b/free/{pid}/delete"), &[]).await;
+        let j = jobs(&pool).await;
+        assert_eq!(j.len(), 1, "삭제 알림 정확히 1건");
+        assert_eq!(j[0]["event"], "post.deleted");
+        assert_eq!(j[0]["payload"]["data"]["id"], pid);
+        assert!(!j[0]["payload"].to_string().contains("비밀 본문"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn deleting_secret_post_is_not_sent() {
+    with_app(|c, pool| async move {
+        let uid = add_user(&pool, "u@test.dev", "active").await;
+        let bid = add_board(&pool, "all").await;
+        let pid = add_post(&pool, bid, uid, true).await;
+        add_hook(&pool, "post.deleted", true).await;
+        let mut u = c.fresh();
+        login(&mut u, "u@test.dev").await;
+        u.post(&format!("/b/free/{pid}/delete"), &[]).await;
+        assert!(jobs(&pool).await.is_empty(), "비밀글 삭제는 새면 안 된다");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn deleting_comment_queues_comment_deleted() {
+    with_app(|c, pool| async move {
+        let uid = add_user(&pool, "u@test.dev", "active").await;
+        let bid = add_board(&pool, "all").await;
+        let pid = add_post(&pool, bid, uid, false).await;
+        let cid = crate::framework::dialect::insert_id(
+            "INSERT INTO comments (post_id, user_id, content, status) VALUES (?, ?, '댓글 본문', 'approved')",
+        )
+        .bind(pid)
+        .bind(uid)
+        .fetch(&pool)
+        .await
+        .unwrap() as i64;
+        add_hook(&pool, "comment.deleted", true).await;
+        let mut u = c.fresh();
+        login(&mut u, "u@test.dev").await;
+        u.post(&format!("/b/free/{pid}/comments/{cid}/delete"), &[])
+            .await;
+        let j = jobs(&pool).await;
+        assert_eq!(j.len(), 1);
+        assert_eq!(j[0]["event"], "comment.deleted");
+        assert_eq!(j[0]["payload"]["data"]["id"], cid);
+        assert!(!j[0]["payload"].to_string().contains("댓글 본문"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn email_verification_queues_user_verified_once() {
+    with_app(|mut c, pool| async move {
+        let uid = add_user(&pool, "u@test.dev", "pending").await;
+        let raw = crate::app::services::email_verification::issue_verify_token(&pool, uid)
+            .await
+            .unwrap();
+        add_hook(&pool, "user.verified", true).await;
+        c.get(&format!("/verify-email?token={raw}")).await;
+        c.get(&format!("/verify-email?token={raw}")).await; // 재사용은 발행 안 함
+        let j = jobs(&pool).await;
+        assert_eq!(j.len(), 1, "인증 완료 알림 정확히 1건");
+        assert_eq!(j[0]["event"], "user.verified");
+        assert_eq!(j[0]["payload"]["data"]["id"], uid);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn withdrawal_queues_user_withdrawn_with_id_only() {
+    with_app(|c, pool| async move {
+        let uid = add_user(&pool, "u@test.dev", "active").await;
+        add_hook(&pool, "user.withdrawn", true).await;
+        let mut u = c.fresh();
+        login(&mut u, "u@test.dev").await;
+        u.post("/me/withdraw", &[("password", PW)]).await;
+        let j = jobs(&pool).await;
+        assert_eq!(j.len(), 1);
+        assert_eq!(j[0]["event"], "user.withdrawn");
+        assert_eq!(j[0]["payload"]["data"]["id"], uid);
+        assert!(!j[0]["payload"].to_string().contains("u@test.dev"));
+    })
+    .await;
+}
+
 /// 한 번 응답하고 끝나는 로컬 수신 서버. (요청 헤더+본문 전체, 응답 상태줄)를 돌려준다.
 async fn one_shot_server(status: &'static str) -> (String, tokio::task::JoinHandle<String>) {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

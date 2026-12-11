@@ -223,6 +223,13 @@ pub async fn withdraw(ctx: Ctx) -> AppResult {
     }
     match member_admin::force_withdraw(&ctx.db, u.id).await? {
         Outcome::Done => {
+            crate::app::services::hooks::emit(
+                &ctx,
+                crate::app::services::webhook::USER_WITHDRAWN,
+                "",
+                serde_json::json!({ "id": u.id }),
+            )
+            .await;
             flash_redirect(
                 &ctx,
                 "success",

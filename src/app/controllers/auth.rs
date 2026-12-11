@@ -118,7 +118,7 @@ pub async fn register(ctx: Ctx) -> AppResult {
             let raw = ev::issue_verify_token(&ctx.db, user_id).await?;
             send_verify_mail(&ctx, &email, &nickname, &raw).await;
             // 가입 알림(이슈 #142): 이메일·닉네임만 담는다(비밀번호·토큰 제외)
-            crate::app::services::webhook::notify(
+            crate::app::services::hooks::emit(
                 &ctx,
                 crate::app::services::webhook::USER_REGISTERED,
                 &nickname,
@@ -149,7 +149,15 @@ pub async fn register(ctx: Ctx) -> AppResult {
 /// 메일 링크 진입. 토큰은 로그·플래시에 남기지 않는다.
 pub async fn verify_email(ctx: Ctx) -> AppResult {
     let token = ctx.get("token").map_or("", |s| s.as_str());
-    if ev::verify_email(&ctx.db, token).await? {
+    if let Some(user_id) = ev::verify_email_user(&ctx.db, token).await? {
+        // 인증 완료 알림(이슈 #149): id 만 담는다
+        crate::app::services::hooks::emit(
+            &ctx,
+            crate::app::services::webhook::USER_VERIFIED,
+            "",
+            serde_json::json!({ "id": user_id }),
+        )
+        .await;
         ctx.session
             .set_flashdata("success", "이메일 인증이 완료되었습니다. 로그인해 주세요.")
             .await?;

@@ -12,13 +12,21 @@ pub const POST_CREATED: &str = "post.created";
 pub const POST_UPDATED: &str = "post.updated";
 pub const COMMENT_CREATED: &str = "comment.created";
 pub const USER_REGISTERED: &str = "user.registered";
+pub const POST_DELETED: &str = "post.deleted";
+pub const COMMENT_DELETED: &str = "comment.deleted";
+pub const USER_VERIFIED: &str = "user.verified";
+pub const USER_WITHDRAWN: &str = "user.withdrawn";
 
 /// (이벤트 이름, 화면 표시 이름). 순서가 화면 순서다. 신고 이벤트는 신고 기능이 없어 뺀다.
-pub const EVENTS: [(&str, &str); 4] = [
+pub const EVENTS: [(&str, &str); 8] = [
     (POST_CREATED, "새 글"),
     (POST_UPDATED, "글 수정"),
+    (POST_DELETED, "글 삭제"),
     (COMMENT_CREATED, "새 댓글"),
+    (COMMENT_DELETED, "댓글 삭제"),
     (USER_REGISTERED, "회원 가입"),
+    (USER_VERIFIED, "이메일 인증 완료"),
+    (USER_WITHDRAWN, "회원 탈퇴"),
 ];
 
 /// 웹훅 URL 검증. `https://` 만 허용하고, 개발 환경에서만 `http://` 도 허용한다.
