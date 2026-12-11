@@ -33,9 +33,11 @@ fn drop_db_sql(name: &str) -> String {
 fn create_db_sql(name: &str) -> String {
     format!("CREATE DATABASE \"{name}\"")
 }
+// WITH (FORCE)(PostgreSQL 13+): 앱 상태가 쥔 풀 복제본이 연결을 열어 두면 그냥 DROP 은 연결이
+// 사라지기를 몇 초 기다리다 실패해 DB 가 남는다(테스트당 수 초 지연 + 임시 DB 누수).
 #[cfg(feature = "postgres")]
 fn drop_db_sql(name: &str) -> String {
-    format!("DROP DATABASE \"{name}\"")
+    format!("DROP DATABASE \"{name}\" WITH (FORCE)")
 }
 
 /// 임시 스키마에서 `body` 를 실행하고 항상 스키마를 정리한다. 설정이 없으면 건너뛴다.
