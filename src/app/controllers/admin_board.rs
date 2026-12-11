@@ -2,7 +2,7 @@
 
 use crate::app::controllers::board::valid_slug;
 use crate::app::models::board::Board;
-use crate::app::services::{board_admin, seo};
+use crate::app::services::{board_admin, redirect, seo};
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
 use crate::framework::db_value::DbValue;
@@ -212,6 +212,12 @@ pub async fn update(ctx: Ctx) -> AppResult {
             return reject(&ctx, "이미 사용 중인 슬러그입니다.").await;
         }
         return Err(e);
+    }
+    // 슬러그가 바뀌면 옛 주소를 새 주소로 보내는 301 을 등록한다(이슈 #139). 실패해도 수정은 유지한다
+    if b.slug != slug_of(&vals) {
+        if let Err(e) = redirect::register_slug_change(&ctx.db, &b.slug, slug_of(&vals)).await {
+            tracing::warn!(error = %e, "슬러그 변경 리다이렉트 등록 실패");
+        }
     }
     seo::forget_caches(&ctx).await;
     ctx.session

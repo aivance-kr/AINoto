@@ -22,6 +22,7 @@ pub mod post_admin;
 pub mod post_revision;
 pub mod post_write;
 pub mod preview;
+pub mod redirect;
 pub mod scheduled_publish;
 pub mod seo;
 pub mod series;

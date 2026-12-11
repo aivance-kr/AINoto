@@ -1,0 +1,19 @@
+{% extends "layouts/admin.html" %}
+{% block title %}리다이렉트 수정{% endblock %}
+{% block content %}
+<h1>리다이렉트 수정</h1>
+<form action="{{ base }}/{{ r.id }}" method="POST">
+    {{ csrf_field() | safe }}
+    <p><label for="from_path">옛 주소</label>
+    <input id="from_path" type="text" name="from_path" maxlength="255" required value="{{ r.from_path }}"></p>
+    <p><label for="to_path">새 주소</label>
+    <input id="to_path" type="text" name="to_path" maxlength="255" required value="{{ r.to_path }}"></p>
+    <p><label for="status_code">상태 코드</label>
+    <select id="status_code" name="status_code">
+        <option value="301"{% if r.status_code == 301 %} selected{% endif %}>301 영구</option>
+        <option value="302"{% if r.status_code == 302 %} selected{% endif %}>302 임시</option>
+    </select></p>
+    <button type="submit" class="btn">저장</button>
+    <a href="{{ base }}">취소</a>
+</form>
+{% endblock %}

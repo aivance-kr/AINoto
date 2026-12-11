@@ -3,9 +3,14 @@
 //! 마지막 순위의 catch-all 라우트로 받아 필터를 거치게 하고, 응답은 기본 404(빈 본문)와 같게 유지한다.
 //! 이 404 는 "1시간 내 404 3회" 카운터에 세지 않는다(브리프 결정).
 
+use crate::app::services::redirect;
 use crate::framework::core::{AppResult, Ctx};
 use axum::{http::StatusCode, response::IntoResponse};
 
-pub async fn index(_ctx: Ctx) -> AppResult {
+pub async fn index(ctx: Ctx) -> AppResult {
+    // 등록된 리다이렉트가 있으면 404 대신 이동시킨다(이슈 #139)
+    if let Some(r) = redirect::response_for_404(&ctx.db, &ctx.method, &ctx.path).await {
+        return Ok(r);
+    }
     Ok(StatusCode::NOT_FOUND.into_response())
 }

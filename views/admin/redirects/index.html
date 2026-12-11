@@ -1,0 +1,43 @@
+{% extends "layouts/admin.html" %}
+{% block title %}리다이렉트{% endblock %}
+{% block content %}
+<h1>리다이렉트</h1>
+<p>404가 될 옛 주소를 새 주소로 보냅니다. 내부 경로(<code>/로 시작</code>)만 쓸 수 있고, 게시판 슬러그를 바꾸면 옛 <code>/b/옛슬러그</code> 가 자동 등록됩니다. 최근 404는 서버 로그에서 확인해 등록하세요.</p>
+<form class="board-search" action="{{ base }}" method="POST">
+    {{ csrf_field() | safe }}
+    <label class="sr-only" for="from_path">옛 주소</label>
+    <input id="from_path" type="text" name="from_path" maxlength="255" required placeholder="/old-page">
+    <label class="sr-only" for="to_path">새 주소</label>
+    <input id="to_path" type="text" name="to_path" maxlength="255" required placeholder="/new-page">
+    <label class="sr-only" for="status_code">상태 코드</label>
+    <select id="status_code" name="status_code">
+        <option value="301">301 영구</option>
+        <option value="302">302 임시</option>
+    </select>
+    <button type="submit" class="btn">등록</button>
+</form>
+{% if items %}
+<table class="admin-table">
+    <thead><tr><th>옛 주소</th><th>새 주소</th><th>코드</th><th>관리</th></tr></thead>
+    <tbody>
+    {% for r in items %}
+        <tr>
+            <td>{{ r.from_path }}</td>
+            <td>{{ r.to_path }}</td>
+            <td>{{ r.status_code }}</td>
+            <td>
+                <a class="btn" href="{{ base }}/{{ r.id }}/edit">수정</a>
+                <form class="inline-form" action="{{ base }}/{{ r.id }}/delete" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-danger" data-confirm="이 리다이렉트를 삭제할까요?">삭제</button>
+                </form>
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>등록된 리다이렉트가 없습니다.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}

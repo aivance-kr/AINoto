@@ -7,7 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     html_sanitizer, ip_block,
     policy::{self, Viewer},
-    scheduled_publish, seo, series, spam, view_count,
+    redirect, scheduled_publish, seo, series, spam, view_count,
 };
 use crate::framework::core::{AppResult, Ctx};
 use crate::framework::db::Model;
@@ -38,7 +38,13 @@ pub(super) async fn load_board(ctx: &Ctx) -> Result<Board, crate::framework::cor
     };
     match board {
         Some(b) => Ok(b),
-        None => Err(not_found_counted(ctx, NOT_FOUND_BOARD).await),
+        None => {
+            // 슬러그를 바꾼 게시판의 옛 주소는 리다이렉트로 보낸다(이슈 #139)
+            if let Some(r) = redirect::response_for_404(&ctx.db, &ctx.method, &ctx.path).await {
+                return Err(crate::framework::core::AppError::Response(r));
+            }
+            Err(not_found_counted(ctx, NOT_FOUND_BOARD).await)
+        }
     }
 }
 

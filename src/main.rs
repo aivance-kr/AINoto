@@ -70,8 +70,8 @@ fn routes(app: App, config: &AppConfig) -> App {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_blocked_ip as abi, admin_board as ab,
                 admin_comment as ac, admin_log as al, admin_member as am, admin_plugin as ap,
-                admin_post as apo, admin_theme as at, admin_totp as at2, admin_trash as atr,
-                admin_word as aw,
+                admin_post as apo, admin_redirect as ar, admin_theme as at, admin_totp as at2,
+                admin_trash as atr, admin_word as aw,
             };
             g.get("/", a::index)
                 .get("/login", aa::login_form)
@@ -104,6 +104,12 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .post("/boards/:id", ab::update)
                 .get("/boards/:id/delete", ab::delete_form)
                 .post("/boards/:id/delete", ab::delete)
+                // 리다이렉트 관리 (이슈 #139)
+                .get("/redirects", ar::index)
+                .post("/redirects", ar::store)
+                .get("/redirects/:id/edit", ar::edit_form)
+                .post("/redirects/:id", ar::update)
+                .post("/redirects/:id/delete", ar::delete)
                 // 전체 게시물 통합 조회·강제 삭제 (이슈 #126)
                 .get("/posts", apo::index)
                 .post("/posts/:id/delete", apo::delete)
