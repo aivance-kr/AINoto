@@ -1,0 +1,38 @@
+{% extends "layouts/admin.html" %}
+{% block title %}백업{% endblock %}
+{% block content %}
+<h1>백업</h1>
+<p>DB(데이터만, 스키마는 마이그레이션 기준)와 업로드 파일(<code>storage/images</code>·<code>attachments</code>·<code>plugins</code>·<code>themes</code>, <code>public/uploads</code>)을 ZIP 하나로 묶습니다. <code>.env</code>·세션·작업 큐는 포함하지 않습니다. 최근 {{ keep }}개만 보관하고 나머지는 새벽에 자동 삭제합니다.</p>
+<p><strong>복원은 이 화면에서 하지 않습니다.</strong> 서버를 멈춘 뒤 <code>ainoto-restore</code> 로 실행하세요(<code>docs/ainoto/backup.md</code>). 백업 파일에는 비밀번호 해시 등 민감한 데이터가 들어 있으니 안전한 곳에만 보관하세요.</p>
+<form class="form" action="{{ base }}" method="POST">
+    {{ csrf_field() | safe }}
+    <button type="submit" class="btn">백업 만들기</button>
+</form>
+{% if items %}
+<table class="admin-table">
+    <thead><tr><th>파일</th><th>상태</th><th>크기</th><th>요청 시각(UTC)</th><th>관리</th></tr></thead>
+    <tbody>
+    {% for b in items %}
+        <tr>
+            <td>{{ b.filename }}</td>
+            <td>{% if b.status == "ready" %}완료{% elif b.status == "failed" %}실패{% elif b.status == "running" %}생성 중{% else %}대기{% endif %}{% if b.error %} <small>({{ b.error }})</small>{% endif %}</td>
+            <td>{% if b.status == "ready" %}{{ (b.size_bytes / 1048576) | round(2) }} MB{% else %}-{% endif %}</td>
+            <td>{{ b.created_at }}</td>
+            <td>
+                {% if b.status == "ready" %}<a class="btn" href="{{ base }}/{{ b.id }}/download">내려받기</a>{% endif %}
+                {% if b.status != "pending" and b.status != "running" %}
+                <form class="inline-form" action="{{ base }}/{{ b.id }}/delete" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-danger" data-confirm="이 백업을 삭제할까요?">삭제</button>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>백업이 없습니다.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}

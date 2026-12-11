@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
+default-run = "ainoto"
 
 [dependencies]
 aileno = { path = "../../crates/aileno", default-features = false }

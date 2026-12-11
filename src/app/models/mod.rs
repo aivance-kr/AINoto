@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod admin_log;
+pub mod backup;
 pub mod blocked_ip;
 pub mod blocked_word;
 pub mod board;

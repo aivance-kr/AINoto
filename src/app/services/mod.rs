@@ -3,6 +3,8 @@ pub mod admin_log;
 pub mod admin_stats;
 pub mod admin_totp;
 pub mod auth;
+pub mod backup;
+pub mod backup_core;
 pub mod board_admin;
 pub mod board_search;
 pub mod board_url;

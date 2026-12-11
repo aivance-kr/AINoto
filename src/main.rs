@@ -34,6 +34,7 @@ fn routes(app: App, config: &AppConfig) -> App {
         .register_job::<app::jobs::send_mail::SendMailJob>()
         .register_job::<app::jobs::index_now::IndexNowJob>()
         .register_job::<app::jobs::webhook::WebhookJob>()
+        .register_job::<app::jobs::backup::BackupCreateJob>()
         // 차단 IP·스캐너 경로는 속도 제한보다 먼저 막는다(이슈 #125)
         .global_filter(ip_block)
         .global_filter(rate_limit)
@@ -72,11 +73,11 @@ fn routes(app: App, config: &AppConfig) -> App {
         // 로그 필터는 AdminFilter 뒤라 인증을 통과한 요청만 기록한다(이슈 #123)
         .group("/admin", &[admin, admin_log], |g| {
             use app::controllers::{
-                admin as a, admin_auth as aa, admin_blocked_ip as abi, admin_board as ab,
-                admin_comment as ac, admin_log as al, admin_media as amd, admin_member as am,
-                admin_plugin as ap, admin_post as apo, admin_redirect as ar, admin_stats as ast,
-                admin_theme as at, admin_totp as at2, admin_trash as atr, admin_webhook as awh,
-                admin_word as aw,
+                admin as a, admin_auth as aa, admin_backup as abk, admin_blocked_ip as abi,
+                admin_board as ab, admin_comment as ac, admin_log as al, admin_media as amd,
+                admin_member as am, admin_plugin as ap, admin_post as apo, admin_redirect as ar,
+                admin_stats as ast, admin_theme as at, admin_totp as at2, admin_trash as atr,
+                admin_webhook as awh, admin_word as aw,
             };
             g.get("/", a::index)
                 // 방문 통계 (이슈 #140)
@@ -152,6 +153,11 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .post("/themes", at::upload)
                 .post("/themes/:id/activate", at::activate)
                 .post("/themes/:id/delete", at::delete)
+                // 백업 (이슈 #150). 복원은 CLI(ainoto-restore) 전용
+                .get("/backups", abk::index)
+                .post("/backups", abk::create)
+                .get("/backups/:id/download", abk::download)
+                .post("/backups/:id/delete", abk::delete)
                 // 휴지통 (이슈 #121)
                 .get("/trash", atr::index)
                 .post("/trash/posts/:id/restore", atr::restore_post)
@@ -312,6 +318,12 @@ async fn main() {
                 match app::services::upload::purge_orphan_files(&state.db).await {
                     Ok(n) => tracing::info!(deleted = n, "미연결 파일 정리 완료"),
                     Err(e) => tracing::warn!(error = %e, "미연결 파일 정리 실패"),
+                }
+            })
+            .cron("purge_backups", "0 50 4 * * *", |state| async move {
+                match app::services::backup::prune(&state.db, app::services::backup::keep()).await {
+                    Ok(n) => tracing::info!(deleted = n, "오래된 백업 정리 완료"),
+                    Err(e) => tracing::warn!(error = %e, "오래된 백업 정리 실패"),
                 }
             })
             .cron("purge_trash", "0 0 5 * * *", |state| async move {
