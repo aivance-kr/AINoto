@@ -285,13 +285,24 @@ pub async fn create_post(
 }
 
 /// 글 수정. 이미지 연결은 작성자(`owner_id`) 파일만 대상으로 한다.
+/// 수정 직전 상태는 `editor_id`(수정한 사람) 이름으로 이력에 남는다(이슈 #133, 내용이 같으면 생략).
 pub async fn update_post(
     pool: &DbPool,
     post_id: i64,
     owner_id: i64,
+    editor_id: i64,
     input: &PostInput,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    crate::app::services::post_revision::snapshot_before_update(
+        &mut tx,
+        post_id,
+        editor_id,
+        &input.title,
+        &input.content,
+        &input.tags,
+    )
+    .await?;
     let thumb = link_images(&mut tx, post_id, owner_id, &input.content).await?;
     crate::framework::dialect::query(
         "UPDATE posts SET title = ?, content = ?, summary = ?, thumbnail_file_id = ?, \

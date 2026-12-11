@@ -46,6 +46,7 @@
     <a class="btn btn-secondary" href="{{ list_url }}">목록</a>
     {% if can_edit %}
     <a class="btn btn-secondary" href="{{ base }}/{{ id }}/edit{{ list_query }}">수정</a>
+    <a class="btn btn-secondary" href="{{ base }}/{{ id }}/revisions{{ list_query }}">수정 이력</a>
     <form class="inline-form" action="{{ base }}/{{ id }}/delete{{ list_query }}" method="POST">
         {{ csrf_field() | safe }}
         <button type="submit" class="btn btn-danger" data-confirm="이 글을 삭제할까요?">삭제</button>

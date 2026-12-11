@@ -1,0 +1,26 @@
+{% extends "layouts/base.html" %}
+{% block title %}수정 이력 · {{ title }}{% endblock %}
+{% block content %}
+<section class="revisions">
+    <p class="muted"><a href="{{ base }}/{{ id }}">← 글로 돌아가기</a></p>
+    <h1>수정 이력</h1>
+    <p class="muted">{{ title }} · 글을 수정하기 직전의 상태가 남습니다(최근 {{ max_revisions }}개).</p>
+    {% if revisions %}
+    <table class="admin-table">
+        <thead><tr><th>수정 일시</th><th>수정한 사람</th><th>이전 제목</th><th></th></tr></thead>
+        <tbody>
+        {% for r in revisions %}
+        <tr>
+            <td>{{ r.created_at }}</td>
+            <td>{{ r.nickname }}</td>
+            <td>{{ r.title }}</td>
+            <td><a href="{{ base }}/{{ id }}/revisions/{{ r.id }}">비교</a></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p class="muted">아직 수정 이력이 없습니다.</p>
+    {% endif %}
+</section>
+{% endblock %}

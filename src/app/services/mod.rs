@@ -18,6 +18,7 @@ pub mod og;
 pub mod plugin;
 pub mod policy;
 pub mod post_admin;
+pub mod post_revision;
 pub mod post_write;
 pub mod seo;
 pub mod spam;

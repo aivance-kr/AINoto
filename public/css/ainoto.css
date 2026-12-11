@@ -116,3 +116,14 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
 .comment { border-top: 1px solid #e5e5e5; padding: .5rem 0; }
 .comment-body { white-space: pre-wrap; word-break: break-word; margin: .25rem 0; }
 .comments textarea { width: 100%; box-sizing: border-box; margin-bottom: .5rem; }
+
+/* 글 수정 이력 비교 (#133) */
+.diff { white-space: pre-wrap; word-break: break-all; font-size: 0.85rem; line-height: 1.5; padding: 0.75rem; border: 1px solid #ddd; border-radius: 4px; overflow-x: auto; }
+.diff span { display: block; }
+.diff-del { background: #fdecec; color: #8a1f1f; }
+.diff-add { background: #e8f5ee; color: #1f6b3a; }
+.diff-skip { color: #888; font-style: italic; }
+.revision-meta dt { font-weight: 600; margin-top: 0.5rem; }
+.revision-meta dd { margin: 0; }
+.revision-meta del { color: #8a1f1f; }
+.revision-meta ins { color: #1f6b3a; text-decoration: none; }

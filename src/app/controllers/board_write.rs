@@ -23,7 +23,7 @@ struct FormValues {
     is_secret: bool,
 }
 
-async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
+pub(super) async fn load_post(ctx: &Ctx, board: &Board) -> Result<Post, AppError> {
     let id = ctx
         .param("id")
         .and_then(|v| v.parse::<i64>().ok())
@@ -160,7 +160,7 @@ async fn save_attachments(ctx: &Ctx, post_id: i64, user_id: i64) {
 
 /// 공개 글이면 IndexNow 제출 작업을 큐에 넣는다(이슈 #132). 키 미설정·비공개 글은 건너뛰며,
 /// 큐 저장 실패는 `dispatch` 가 로그만 남겨 글 저장을 막지 않는다.
-async fn submit_index_now(ctx: &Ctx, board: &Board, post_id: i64) {
+pub(super) async fn submit_index_now(ctx: &Ctx, board: &Board, post_id: i64) {
     if board.perm_read != "all" || index_now::key().is_none() {
         return;
     }
@@ -356,7 +356,11 @@ pub async fn update(ctx: Ctx) -> AppResult {
         .await;
     }
     // 이미지 연결은 글 작성자 기준(운영자가 고쳐도 작성자 파일만 연결)
-    post_write::update_post(&ctx.db, post.id, post.user_id, &input).await?;
+    let editor_id = match viewer {
+        Viewer::Member(id) | Viewer::Admin(id) => id,
+        Viewer::Guest => post.user_id,
+    };
+    post_write::update_post(&ctx.db, post.id, post.user_id, editor_id, &input).await?;
     save_attachments(&ctx, post.id, post.user_id).await;
     seo::forget_caches(&ctx).await;
     submit_index_now(&ctx, &board, post.id).await;

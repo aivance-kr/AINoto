@@ -46,6 +46,8 @@ mod plugin_tests;
 #[cfg(test)]
 mod post_write_tests;
 #[cfg(test)]
+mod revision_tests;
+#[cfg(test)]
 mod schema_tests;
 #[cfg(test)]
 mod secret_tests;

@@ -10,6 +10,7 @@ pub mod email_token;
 pub mod file;
 pub mod plugin;
 pub mod post;
+pub mod post_revision;
 pub mod post_view;
 pub mod tag;
 pub mod theme;

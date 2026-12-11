@@ -21,5 +21,6 @@ pub mod comment;
 pub mod home;
 pub mod me;
 pub mod not_found;
+pub mod revision;
 pub mod seo;
 pub mod upload;

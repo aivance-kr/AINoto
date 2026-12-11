@@ -153,6 +153,16 @@ fn routes(app: App, config: &AppConfig) -> App {
             app::controllers::board_write::edit_form,
         )
         .post("/b/:slug/:id/edit", app::controllers::board_write::update)
+        // 글 수정 이력·복구 (이슈 #133). 작성자·운영자만, 권한은 컨트롤러가 policy 로 판정한다
+        .get("/b/:slug/:id/revisions", app::controllers::revision::index)
+        .get(
+            "/b/:slug/:id/revisions/:rid",
+            app::controllers::revision::show,
+        )
+        .post(
+            "/b/:slug/:id/revisions/:rid/restore",
+            app::controllers::revision::restore,
+        )
         // 댓글 (이슈 #78). 권한은 컨트롤러가 policy 로 판정한다
         .post("/b/:slug/:id/comments", app::controllers::comment::store)
         .post(

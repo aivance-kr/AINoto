@@ -1,0 +1,26 @@
+{% extends "layouts/base.html" %}
+{% block title %}수정 이력 비교 · {{ cur_title }}{% endblock %}
+{% block content %}
+<section class="revision">
+    <p class="muted"><a href="{{ base }}/{{ id }}/revisions">← 수정 이력</a></p>
+    <h1>수정 이력 비교</h1>
+    <p class="muted">{{ created_at }} 수정 직전 상태(<span class="diff-del-label">−</span>)와 현재 글(<span class="diff-add-label">+</span>)을 줄 단위로 비교합니다.</p>
+    <dl class="revision-meta">
+        <dt>제목</dt>
+        <dd>{% if rev_title == cur_title %}{{ cur_title }}{% else %}<del>{{ rev_title }}</del> → <ins>{{ cur_title }}</ins>{% endif %}</dd>
+        <dt>태그</dt>
+        <dd>{% if rev_tags == cur_tags %}{{ cur_tags or "없음" }}{% else %}<del>{{ rev_tags or "없음" }}</del> → <ins>{{ cur_tags or "없음" }}</ins>{% endif %}</dd>
+    </dl>
+    <h2>본문</h2>
+    {% if changed %}
+    <pre class="diff">{% for l in diff %}<span class="diff-{{ l.kind }}">{% if l.kind == "del" %}- {% elif l.kind == "add" %}+ {% elif l.kind == "same" %}  {% endif %}{{ l.text }}</span>
+{% endfor %}</pre>
+    {% else %}
+    <p class="muted">본문은 현재 글과 같습니다.</p>
+    {% endif %}
+    <form action="{{ base }}/{{ id }}/revisions/{{ rid }}/restore" method="POST">
+        {{ csrf_field() | safe }}
+        <button type="submit" class="btn" data-confirm="이 버전으로 복구할까요? 현재 상태도 이력에 남습니다.">이 버전으로 복구</button>
+    </form>
+</section>
+{% endblock %}
