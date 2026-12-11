@@ -42,13 +42,15 @@ pub async fn snapshot_before_update(
     else {
         return Ok(false);
     };
-    let old_tags: Vec<String> = crate::framework::dialect::query_scalar(
+    let mut old_tags: Vec<String> = crate::framework::dialect::query_scalar(
         "SELECT t.name FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
-         WHERE pt.post_id = ? ORDER BY t.name",
+         WHERE pt.post_id = ?",
     )
     .bind(post_id)
     .fetch_all(&mut **tx)
     .await?;
+    // DB 정렬 규칙(collation)에 따라 한글 순서가 달라지므로 코드포인트 순으로 직접 정렬한다
+    old_tags.sort();
     if cur.title == new_title && cur.content == new_content && same_tags(&old_tags, new_tags) {
         return Ok(false);
     }
