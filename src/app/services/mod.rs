@@ -31,6 +31,7 @@ pub mod theme;
 pub mod trash_admin;
 pub mod upload;
 pub mod view_count;
+pub mod webhook;
 
 pub mod page_visit;
 pub mod password_reset;

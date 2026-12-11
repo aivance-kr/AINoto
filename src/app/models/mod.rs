@@ -20,3 +20,4 @@ pub mod series_post;
 pub mod tag;
 pub mod theme;
 pub mod user;
+pub mod webhook;

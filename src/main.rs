@@ -33,6 +33,7 @@ fn routes(app: App, config: &AppConfig) -> App {
     let app = app
         .register_job::<app::jobs::send_mail::SendMailJob>()
         .register_job::<app::jobs::index_now::IndexNowJob>()
+        .register_job::<app::jobs::webhook::WebhookJob>()
         // 차단 IP·스캐너 경로는 속도 제한보다 먼저 막는다(이슈 #125)
         .global_filter(ip_block)
         .global_filter(rate_limit)
@@ -74,7 +75,7 @@ fn routes(app: App, config: &AppConfig) -> App {
                 admin as a, admin_auth as aa, admin_blocked_ip as abi, admin_board as ab,
                 admin_comment as ac, admin_log as al, admin_member as am, admin_plugin as ap,
                 admin_post as apo, admin_redirect as ar, admin_stats as ast, admin_theme as at,
-                admin_totp as at2, admin_trash as atr, admin_word as aw,
+                admin_totp as at2, admin_trash as atr, admin_webhook as awh, admin_word as aw,
             };
             g.get("/", a::index)
                 // 방문 통계 (이슈 #140)
@@ -109,6 +110,13 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .post("/boards/:id", ab::update)
                 .get("/boards/:id/delete", ab::delete_form)
                 .post("/boards/:id/delete", ab::delete)
+                // 웹훅 관리 (이슈 #142)
+                .get("/webhooks", awh::index)
+                .post("/webhooks", awh::store)
+                .get("/webhooks/:id/edit", awh::edit_form)
+                .post("/webhooks/:id", awh::update)
+                .post("/webhooks/:id/toggle", awh::toggle)
+                .post("/webhooks/:id/delete", awh::delete)
                 // 리다이렉트 관리 (이슈 #139)
                 .get("/redirects", ar::index)
                 .post("/redirects", ar::store)

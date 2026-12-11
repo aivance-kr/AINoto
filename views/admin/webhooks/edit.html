@@ -1,0 +1,25 @@
+{% extends "layouts/admin.html" %}
+{% block title %}웹훅 수정{% endblock %}
+{% block content %}
+<h1>웹훅 수정</h1>
+<form class="form" action="{{ base }}/{{ w.id }}" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="url">주소</label>
+        <input id="url" type="url" name="url" maxlength="255" required value="{{ old('url', w.url) }}">
+    </div>
+    <div class="field">
+        <label>이벤트</label>
+        {% for e in events %}
+        <label><input type="checkbox" name="{{ e.field }}" value="1"{% if e.on %} checked{% endif %}> {{ e.label }} <small>({{ e.name }})</small></label>
+        {% endfor %}
+    </div>
+    <div class="field">
+        <label for="secret">시크릿 <small>({% if has_secret %}설정됨. 비워 두면 유지{% else %}없음{% endif %}, 64자 이하)</small></label>
+        <input id="secret" type="password" name="secret" maxlength="64" autocomplete="off">
+        {% if has_secret %}<label><input type="checkbox" name="clear_secret" value="1"> 시크릿 삭제(서명 없이 보냄)</label>{% endif %}
+    </div>
+    <button type="submit" class="btn">저장</button>
+    <a href="{{ base }}">취소</a>
+</form>
+{% endblock %}

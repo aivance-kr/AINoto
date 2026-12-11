@@ -76,3 +76,5 @@ mod theme_tests;
 mod trash_tests;
 #[cfg(test)]
 mod upload_tests;
+#[cfg(test)]
+mod webhook_tests;

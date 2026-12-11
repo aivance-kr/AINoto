@@ -141,6 +141,7 @@ async fn migrations_apply_and_roll_back() {
             "tags",
             "themes",
             "users",
+            "webhooks",
         ];
         assert_eq!(tables(&pool).await, expected);
 

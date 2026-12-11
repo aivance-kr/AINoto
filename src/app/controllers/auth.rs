@@ -117,6 +117,14 @@ pub async fn register(ctx: Ctx) -> AppResult {
         Ok(user_id) => {
             let raw = ev::issue_verify_token(&ctx.db, user_id).await?;
             send_verify_mail(&ctx, &email, &nickname, &raw).await;
+            // 가입 알림(이슈 #142): 이메일·닉네임만 담는다(비밀번호·토큰 제외)
+            crate::app::services::webhook::notify(
+                &ctx,
+                crate::app::services::webhook::USER_REGISTERED,
+                &nickname,
+                serde_json::json!({ "id": user_id, "email": email, "nickname": nickname }),
+            )
+            .await;
         }
         // 사전 검증 통과 후 동시 가입 경쟁: 중복 안내와 같은 형태로 돌려보낸다
         Err(ev::RegisterError::EmailTaken) => {

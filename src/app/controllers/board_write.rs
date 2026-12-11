@@ -9,7 +9,7 @@ use crate::app::services::{
     board_url::ListQuery,
     policy::{self, Viewer},
     post_write::{self, PostInput},
-    preview, scheduled_publish, seo, series, spam, upload,
+    preview, scheduled_publish, seo, series, spam, upload, webhook,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -238,6 +238,33 @@ pub(super) async fn submit_index_now(ctx: &Ctx, board: &Board, post_id: i64) {
     }
 }
 
+/// 공개 글이면 웹훅 알림을 큐에 넣는다(이슈 #142). 비공개 게시판·비밀글·예약 글은 보내지 않는다.
+/// 페이로드에는 id·제목·URL 만 담는다(본문 제외).
+async fn notify_webhook(ctx: &Ctx, board: &Board, post_id: i64, event: &str) {
+    if board.perm_read != "all" {
+        return;
+    }
+    match Post::find(&ctx.db, post_id).await {
+        Ok(Some(post)) if index_now::is_public(board, &post) => {
+            let url = format!(
+                "{}/b/{}/{}",
+                crate::app::services::seo::site_base_url(),
+                board.slug,
+                post.id
+            );
+            webhook::notify(
+                ctx,
+                event,
+                &post.title,
+                serde_json::json!({ "id": post.id, "title": post.title, "url": url, "board": board.slug }),
+            )
+            .await;
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, post_id, "웹훅 대상 글 조회 실패"),
+    }
+}
+
 const CAPTCHA_ERROR: &str = "자동가입 방지 답이 올바르지 않습니다.";
 
 pub async fn write_form(ctx: Ctx) -> AppResult {
@@ -329,6 +356,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
     seo::forget_caches(&ctx).await;
     board_search::forget_board_caches(&ctx, board.id).await;
     submit_index_now(&ctx, &board, post_id).await;
+    notify_webhook(&ctx, &board, post_id, webhook::POST_CREATED).await;
     ctx.session
         .set_flashdata("success", "글을 등록했습니다.")
         .await?;
@@ -433,6 +461,7 @@ pub async fn update(ctx: Ctx) -> AppResult {
     seo::forget_caches(&ctx).await;
     board_search::forget_board_caches(&ctx, board.id).await;
     submit_index_now(&ctx, &board, post.id).await;
+    notify_webhook(&ctx, &board, post.id, webhook::POST_UPDATED).await;
     ctx.session
         .set_flashdata("success", "글을 수정했습니다.")
         .await?;

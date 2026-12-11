@@ -7,7 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     comment as svc,
     policy::{self, Viewer},
-    scheduled_publish, spam,
+    scheduled_publish, spam, webhook,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -88,7 +88,27 @@ pub async fn store(ctx: Ctx) -> AppResult {
             } else {
                 ("approved", "댓글을 등록했습니다.")
             };
-            svc::add_comment(&ctx.db, post.id, uid, &content, status).await?;
+            let comment_id = svc::add_comment(&ctx.db, post.id, uid, &content, status).await?;
+            // 승인된 댓글이 공개 글에 달린 경우만 알린다(이슈 #142). 본문은 담지 않는다
+            if status == "approved"
+                && board.perm_read == "all"
+                && !post.is_secret
+                && scheduled_publish::post_is_published(&post)
+            {
+                let url = format!(
+                    "{}/b/{}/{}#comment-{comment_id}",
+                    crate::app::services::seo::site_base_url(),
+                    board.slug,
+                    post.id
+                );
+                webhook::notify(
+                    &ctx,
+                    webhook::COMMENT_CREATED,
+                    &post.title,
+                    serde_json::json!({ "id": comment_id, "post_id": post.id, "post_title": post.title, "url": url }),
+                )
+                .await;
+            }
             ctx.session.set_flashdata("success", msg).await?;
         }
         Err(msg) => ctx.session.set_flashdata("error", msg).await?,
