@@ -224,6 +224,24 @@ pub async fn show(ctx: Ctx) -> AppResult {
         }
     }
     let scheduled_label = scheduled_at.map(|t| seoul_datetime(t, "%Y-%m-%d %H:%M"));
+    render_detail(&ctx, &board, &post, viewer, views, scheduled_label, false).await
+}
+
+/// 상세 화면 렌더링. `show` 와 미리보기(`preview::show`, 이슈 #135)가 같이 쓴다.
+/// 권한·조회수 판정은 호출자가 끝낸 뒤 부른다. `preview` 면 열람자를 비회원으로 보고
+/// 댓글 작성·삭제, 수정·삭제 버튼, 목록 링크를 내지 않으며 SEO 메타 대신 `noindex, nofollow` 를 낸다.
+pub(super) async fn render_detail(
+    ctx: &Ctx,
+    board: &Board,
+    post: &Post,
+    viewer: Viewer,
+    views: i32,
+    scheduled_label: Option<String>,
+    preview: bool,
+) -> AppResult {
+    let viewer = if preview { Viewer::Guest } else { viewer };
+    let lq = ListQuery::from_ctx(ctx);
+    let base = format!("/b/{}", board.slug);
 
     let nickname: String =
         crate::framework::dialect::query_scalar("SELECT nickname FROM users WHERE id = ?")
@@ -272,24 +290,25 @@ pub async fn show(ctx: Ctx) -> AppResult {
         })
         .collect();
     let list_query = lq.to_query();
-    let can_comment = policy::can_comment(&board, viewer);
-    let captcha_question = if can_comment && spam::needs_captcha(&ctx, viewer).await? {
-        Some(spam::issue_captcha(&ctx).await?)
+    let can_comment = !preview && policy::can_comment(board, viewer);
+    let captcha_question = if can_comment && spam::needs_captcha(ctx, viewer).await? {
+        Some(spam::issue_captcha(ctx).await?)
     } else {
         None
     };
-    let seo = seo::for_post(&board, &post);
+    let seo = seo::for_post(board, post);
     ctx.view(
         "board/show.html",
         minijinja::context! {
             seo,
+            is_preview => preview,
             user => viewer != Viewer::Guest,
-            can_edit => policy::can_edit(&post, viewer),
+            can_edit => policy::can_edit(post, viewer),
             id => post.id,
             base => &base,
             created_at => seoul_datetime(post.created_at, "%Y-%m-%d %H:%M"),
             scheduled_label,
-            title => post.title,
+            title => &post.title,
             // 저장 시 정화돼 있어도 렌더 시점에 한 번 더 정화한다(이중 방어)
             content => html_sanitizer::sanitize(&post.content),
             view_count => views,

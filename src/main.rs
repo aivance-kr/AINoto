@@ -163,6 +163,13 @@ fn routes(app: App, config: &AppConfig) -> App {
             "/b/:slug/:id/revisions/:rid/restore",
             app::controllers::revision::restore,
         )
+        // 미리보기 공유 링크 (이슈 #135). 발급·폐기는 작성자·운영자만, `/p/:token` 은 토큰이 곧 권한이다
+        .get("/p/:token", app::controllers::preview::show)
+        .post("/b/:slug/:id/preview", app::controllers::preview::issue)
+        .post(
+            "/b/:slug/:id/preview/:tid/revoke",
+            app::controllers::preview::revoke,
+        )
         // 댓글 (이슈 #78). 권한은 컨트롤러가 policy 로 판정한다
         .post("/b/:slug/:id/comments", app::controllers::comment::store)
         .post(

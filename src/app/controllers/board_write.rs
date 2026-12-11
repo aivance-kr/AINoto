@@ -5,13 +5,21 @@ use super::board::{load_board, not_found_counted, NOT_FOUND_POST};
 use crate::app::jobs::index_now::{self, IndexNowJob};
 use crate::app::models::{board::Board, post::Post};
 use crate::app::services::{
+    board_search::seoul_datetime,
     board_url::ListQuery,
     policy::{self, Viewer},
     post_write::{self, PostInput},
-    scheduled_publish, seo, spam, upload,
+    preview, scheduled_publish, seo, spam, upload,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
+
+/// 수정 화면의 미리보기 링크 한 줄(이슈 #135). 원문 토큰은 저장하지 않으므로 만료 시각만 보인다
+#[derive(serde::Serialize)]
+struct PreviewLinkView {
+    id: i64,
+    expires_at: String,
+}
 
 /// 폼에 다시 채울 값
 struct FormValues {
@@ -61,12 +69,29 @@ async fn render_form(
         Some(id) => upload::attachment_count(&ctx.db, id).await?,
         None => 0,
     };
+    // 수정 화면에만: 유효한 미리보기 링크 목록(이슈 #135). 권한(can_edit)은 호출한 쪽이 이미 확인했다
+    let (preview_links, preview_base) = match post_id {
+        Some(id) => (
+            preview::list(&ctx.db, id)
+                .await?
+                .into_iter()
+                .map(|l| PreviewLinkView {
+                    id: l.id,
+                    expires_at: seoul_datetime(l.expires_at, "%Y-%m-%d %H:%M"),
+                })
+                .collect(),
+            format!("/b/{}/{id}/preview", board.slug),
+        ),
+        None => (Vec::new(), String::new()),
+    };
     ctx.view(
         "board/write.html",
         minijinja::context! {
             user => true,
             board,
             action,
+            preview_links,
+            preview_base,
             is_edit => post_id.is_some(),
             title => v.title,
             content => v.content,

@@ -1,9 +1,14 @@
 {% extends "layouts/base.html" %}
 {% block title %}{{ title }} · {{ board.name }}{% endblock %}
-{% block head %}{% include "layouts/_seo.html" %}{% endblock %}
+{% block head %}{% if is_preview %}<meta name="robots" content="noindex, nofollow">{% else %}{% include "layouts/_seo.html" %}{% endif %}{% endblock %}
 {% block content %}
 <article class="post">
+    {% if is_preview %}
+    <div class="alert" role="status">미리보기로 보고 있습니다 — 이 글은 아직 공개되지 않았습니다.</div>
+    <p class="muted">{{ board.name }}</p>
+    {% else %}
     <p class="muted"><a href="{{ list_url }}">{{ board.name }}</a></p>
+    {% endif %}
     <h1>{{ title }}</h1>
     {% if scheduled_label %}<div class="alert" role="status">예약 발행: {{ scheduled_label }}에 공개됩니다.</div>{% endif %}
     <p class="muted">{{ nickname }} · {{ created_at }} · 조회 {{ view_count }}{% if comment_count > 0 %} · 댓글 {{ comment_count }}{% endif %}</p>
@@ -32,7 +37,8 @@
     {% else %}
     <p class="muted">첫 댓글을 남겨 보세요.</p>
     {% endfor %}
-    {% if can_comment %}
+    {% if is_preview %}
+    {% elif can_comment %}
     <form action="{{ base }}/{{ id }}/comments{{ list_query }}" method="POST">
         {{ csrf_field() | safe }}
         <textarea name="content" rows="3" maxlength="2000" required placeholder="댓글을 입력하세요 (최대 2000자)"></textarea>
@@ -43,7 +49,7 @@
     <p class="muted"><a href="/login?next={{ base }}/{{ id }}">로그인</a> 후 댓글을 작성할 수 있습니다.</p>
     {% endif %}
 </section>
-<div class="post-actions">
+{% if not is_preview %}<div class="post-actions">
     <a class="btn btn-secondary" href="{{ list_url }}">목록</a>
     {% if can_edit %}
     <a class="btn btn-secondary" href="{{ base }}/{{ id }}/edit{{ list_query }}">수정</a>
@@ -53,5 +59,5 @@
         <button type="submit" class="btn btn-danger" data-confirm="이 글을 삭제할까요?">삭제</button>
     </form>
     {% endif %}
-</div>
+</div>{% endif %}
 {% endblock %}
