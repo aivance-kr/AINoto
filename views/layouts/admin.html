@@ -9,6 +9,7 @@
     {% block head %}{% endblock %}
 </head>
 <body hx-headers='{"X-CSRF-TOKEN": "{{ csrf_token() }}"}'>
+    <a class="skip-link" href="#main-content">본문 바로가기</a>
     <div class="admin-shell {% block shell_class %}{% endblock %}">
         {% block side %}
         <aside class="admin-side">
@@ -40,7 +41,7 @@
             </form>
         </aside>
         {% endblock %}
-        <main class="admin-main">
+        <main class="admin-main" id="main-content" tabindex="-1">
             {% if flash.success %}<div class="alert alert-success" role="status">{{ flash.success }}</div>{% endif %}
             {% if flash.error %}<div class="alert alert-error" role="alert">{{ flash.error }}</div>{% endif %}
             {% block content %}{% endblock %}

@@ -62,7 +62,8 @@
     {% elif can_comment %}
     <form action="{{ base }}/{{ id }}/comments{{ list_query }}" method="POST">
         {{ csrf_field() | safe }}
-        <textarea name="content" rows="3" maxlength="2000" required placeholder="댓글을 입력하세요 (최대 2000자)"></textarea>
+        <label class="sr-only" for="comment-content">댓글</label>
+        <textarea id="comment-content" name="content" rows="3" maxlength="2000" required placeholder="댓글을 입력하세요 (최대 2000자)"></textarea>
         {% include "_antispam.html" %}
         <button type="submit" class="btn">등록</button>
     </form>

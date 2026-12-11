@@ -9,12 +9,12 @@
         <label for="url">주소 <small>(https:// 로 시작)</small></label>
         <input id="url" type="url" name="url" maxlength="255" required placeholder="https://hooks.slack.com/services/…" value="{{ old('url', '') }}">
     </div>
-    <div class="field">
-        <label>이벤트</label>
+    <fieldset class="field">
+        <legend>이벤트</legend>
         {% for e in events %}
         <label><input type="checkbox" name="ev_{{ e.name | replace('.', '_') }}" value="1" checked> {{ e.label }} <small>({{ e.name }})</small></label>
         {% endfor %}
-    </div>
+    </fieldset>
     <div class="field">
         <label for="secret">시크릿 <small>(선택, 64자 이하. 저장 후에는 다시 보이지 않습니다)</small></label>
         <input id="secret" type="password" name="secret" maxlength="64" autocomplete="off">

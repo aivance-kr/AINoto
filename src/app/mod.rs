@@ -1,4 +1,6 @@
 #[cfg(test)]
+mod a11y_tests;
+#[cfg(test)]
 mod admin_board_tests;
 #[cfg(test)]
 mod admin_log_tests;

@@ -19,6 +19,12 @@ img { max-width: 100%; height: auto; }
 .site-nav a { color: var(--text); text-decoration: none; padding: 8px 2px; }
 .site-nav a:hover { color: var(--accent); }
 
+/* 반복 영역 건너뛰기(접근성, #152). 포커스를 받을 때만 보인다 */
+.skip-link { position: absolute; left: 8px; top: -64px; z-index: 100; padding: 10px 16px; border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font-weight: 700; border: 2px solid var(--accent); }
+.skip-link:focus { top: 8px; }
+main:focus { outline: none; }
+
 main.container { padding-top: 24px; padding-bottom: 48px; min-height: 60vh; }
 .site-footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; padding: 20px 0; }
 

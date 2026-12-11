@@ -417,7 +417,7 @@ async fn builtin_samples_render_and_serve_css() {
         }
         let id = theme_id(&pool, "default").await;
         assert!(svc::activate(&pool, id).await.unwrap());
-        assert!(!c.get("/").await.body.contains("main-content"));
+        assert!(!c.get("/").await.body.contains("/public/themes/"));
     })
     .await;
 }

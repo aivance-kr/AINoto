@@ -42,4 +42,5 @@ postgres = ["aileno/postgres", "sqlx/postgres"]
 wasm = ["aileno/wasm"]
 
 [dev-dependencies]
+scraper = "0.29.0"
 tower = { version = "0.5", features = ["util"] }
