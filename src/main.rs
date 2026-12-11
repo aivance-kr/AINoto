@@ -146,6 +146,9 @@ fn routes(app: App, config: &AppConfig) -> App {
         .get("/og/:file", app::controllers::seo::og_image)
         .get("/b/:slug", app::controllers::board::index)
         // 글쓰기·수정·삭제 (이슈 #76). 권한(로그인 포함)은 컨트롤러가 policy 로 판정한다
+        .get("/b/:slug/popular", app::controllers::board::popular)
+        .get("/b/:slug/tags", app::controllers::board::tags)
+        .get("/b/:slug/archive/:ym", app::controllers::board::archive)
         .get("/b/:slug/write", app::controllers::board_write::write_form)
         .post("/b/:slug/write", app::controllers::board_write::store)
         .get(

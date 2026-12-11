@@ -1,0 +1,12 @@
+{% extends "layouts/base.html" %}
+{% block title %}인기글 · {{ board.name }} · {{ app_name }}{% endblock %}
+{% block head %}<meta name="robots" content="noindex, follow">{% endblock %}
+{% block content %}
+<h1>{{ board.name }} 인기글</h1>
+<p><a href="{{ base }}">← 목록으로</a></p>
+{% if posts %}
+{% include "board/_post_list.html" %}
+{% else %}
+<p class="empty">아직 인기글이 없습니다.</p>
+{% endif %}
+{% endblock %}

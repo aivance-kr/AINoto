@@ -1,0 +1,17 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ ym }} 아카이브 · {{ board.name }} · {{ app_name }}{% endblock %}
+{% block head %}<meta name="robots" content="noindex, follow">{% endblock %}
+{% block content %}
+<h1>{{ board.name }} · {{ ym }}</h1>
+<p><a href="{{ base }}">← 목록으로</a></p>
+{% if archive_months %}
+<p class="muted board-links">월 선택:{% for m in archive_months %} <a href="{{ base }}/archive/{{ m.ym }}"{% if m.ym == ym %} aria-current="page"{% endif %}>{{ m.ym }}</a> ({{ m.count }}){% endfor %}</p>
+{% endif %}
+<p class="muted">전체 {{ total }}건</p>
+{% if posts %}
+{% include "board/_post_list.html" %}
+{% else %}
+<p class="empty">이 달에 게시글이 없습니다.</p>
+{% endif %}
+{% include "board/_pager.html" %}
+{% endblock %}

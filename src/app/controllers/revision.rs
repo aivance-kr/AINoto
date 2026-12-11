@@ -5,7 +5,7 @@ use super::board::{load_board, not_found_counted, NOT_FOUND_POST};
 use super::board_write::{load_post, submit_index_now};
 use crate::app::models::{board::Board, post::Post, post_revision::PostRevision};
 use crate::app::services::{
-    board_search::seoul_datetime,
+    board_search::{self, seoul_datetime},
     html_sanitizer,
     policy::{self, Viewer},
     post_revision::{self, MAX_REVISIONS},
@@ -160,6 +160,7 @@ pub async fn restore(ctx: Ctx) -> AppResult {
     };
     post_write::update_post(&ctx.db, post.id, post.user_id, editor_id, &input).await?;
     seo::forget_caches(&ctx).await;
+    board_search::forget_board_caches(&ctx, board.id).await;
     submit_index_now(&ctx, &board, post.id).await;
     ctx.session
         .set_flashdata("success", "이전 버전으로 복구했습니다.")

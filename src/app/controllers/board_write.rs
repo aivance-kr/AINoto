@@ -5,7 +5,7 @@ use super::board::{load_board, not_found_counted, NOT_FOUND_POST};
 use crate::app::jobs::index_now::{self, IndexNowJob};
 use crate::app::models::{board::Board, post::Post};
 use crate::app::services::{
-    board_search::seoul_datetime,
+    board_search::{self, seoul_datetime},
     board_url::ListQuery,
     policy::{self, Viewer},
     post_write::{self, PostInput},
@@ -295,6 +295,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
     let post_id = post_write::create_post(&ctx.db, board.id, uid, &input).await?;
     save_attachments(&ctx, post_id, uid).await;
     seo::forget_caches(&ctx).await;
+    board_search::forget_board_caches(&ctx, board.id).await;
     submit_index_now(&ctx, &board, post_id).await;
     ctx.session
         .set_flashdata("success", "글을 등록했습니다.")
@@ -398,6 +399,7 @@ pub async fn update(ctx: Ctx) -> AppResult {
     post_write::update_post(&ctx.db, post.id, post.user_id, editor_id, &input).await?;
     save_attachments(&ctx, post.id, post.user_id).await;
     seo::forget_caches(&ctx).await;
+    board_search::forget_board_caches(&ctx, board.id).await;
     submit_index_now(&ctx, &board, post.id).await;
     ctx.session
         .set_flashdata("success", "글을 수정했습니다.")
@@ -419,6 +421,7 @@ pub async fn delete(ctx: Ctx) -> AppResult {
     }
     post_write::trash_post(&ctx.db, post.id).await?;
     seo::forget_caches(&ctx).await;
+    board_search::forget_board_caches(&ctx, board.id).await;
     ctx.session
         .set_flashdata("success", "휴지통으로 이동했습니다.")
         .await?;

@@ -15,6 +15,8 @@ mod auth_tests;
 #[cfg(test)]
 mod blocked_word_tests;
 #[cfg(test)]
+mod board_extras_tests;
+#[cfg(test)]
 mod board_tests;
 #[cfg(test)]
 mod comment_spam_tests;

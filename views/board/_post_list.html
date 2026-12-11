@@ -1,0 +1,31 @@
+{% if posts %}
+{% if board.skin == "blog" %}
+<div class="post-cards">
+    {% for p in posts %}
+    <article class="post-card">
+        {% if p.thumbnail %}<a class="post-card-thumb" href="{{ base }}/{{ p.id }}" tabindex="-1" aria-hidden="true"><img src="{{ p.thumbnail }}" alt="" loading="lazy"></a>{% endif %}
+        <div class="post-card-body">
+            <h2>{% if p.locked %}<span class="muted">🔒 {{ p.title }}</span>{% else %}<a href="{{ base }}/{{ p.id }}">{{ p.title }}</a>{% endif %}</h2>
+            {% if p.summary %}<p>{{ p.summary }}</p>{% endif %}
+            <p class="muted">{{ p.nickname }} · {{ p.created_at }} · 조회 {{ p.view_count }}{% if p.comment_count > 0 %} · 댓글 {{ p.comment_count }}{% endif %} · 공감 {{ p.like_count }}</p>
+        </div>
+    </article>
+    {% endfor %}
+</div>
+{% else %}
+<table class="board-table">
+    <thead><tr><th>제목</th><th class="col-meta">작성자</th><th class="col-meta">작성일</th><th class="col-num">조회</th><th class="col-num">공감</th></tr></thead>
+    <tbody>
+    {% for p in posts %}
+        <tr>
+            <td>{% if p.locked %}<span class="muted">🔒 {{ p.title }}</span>{% else %}<a href="{{ base }}/{{ p.id }}">{{ p.title }}</a>{% endif %}{% if p.comment_count > 0 %} <span class="muted">[{{ p.comment_count }}]</span>{% endif %}</td>
+            <td class="col-meta">{{ p.nickname }}</td>
+            <td class="col-meta">{{ p.created_at }}</td>
+            <td class="col-num">{{ p.view_count }}</td>
+            <td class="col-num">{{ p.like_count }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endif %}
+{% endif %}

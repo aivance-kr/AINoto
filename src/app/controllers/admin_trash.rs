@@ -102,8 +102,12 @@ pub async fn index(ctx: Ctx) -> AppResult {
 }
 
 pub async fn restore_post(ctx: Ctx) -> AppResult {
-    let done = post_write::restore_post(&ctx.db, id(&ctx)?).await?;
+    let post_id = id(&ctx)?;
+    let done = post_write::restore_post(&ctx.db, post_id).await?;
     seo::forget_caches(&ctx).await;
+    if let Some(p) = crate::app::models::post::Post::find(&ctx.db, post_id).await? {
+        crate::app::services::board_search::forget_board_caches(&ctx, p.board_id).await;
+    }
     back(&ctx, Kind::Post, done, "글을 복원했습니다.").await
 }
 

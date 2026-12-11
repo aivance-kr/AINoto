@@ -1,0 +1,15 @@
+{% extends "layouts/base.html" %}
+{% block title %}태그 · {{ board.name }} · {{ app_name }}{% endblock %}
+{% block head %}<meta name="robots" content="noindex, follow">{% endblock %}
+{% block content %}
+<h1>{{ board.name }} 태그</h1>
+<p><a href="{{ base }}">← 목록으로</a></p>
+{% if tags %}
+<ul class="tag-index">
+    {% for t in tags %}<li><a class="tag" href="{{ t.url }}">#{{ t.name }}</a> <span class="muted">({{ t.count }})</span></li>
+    {% endfor %}
+</ul>
+{% else %}
+<p class="empty">아직 태그가 없습니다.</p>
+{% endif %}
+{% endblock %}

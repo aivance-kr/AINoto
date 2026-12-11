@@ -1,0 +1,1 @@
+<p class="board-links muted"><a href="{{ base }}/popular">인기글</a> · <a href="{{ base }}/tags">태그</a>{% if archive_months %} · 아카이브:{% for m in archive_months %} <a href="{{ base }}/archive/{{ m.ym }}">{{ m.ym }}</a> ({{ m.count }}){% endfor %}{% endif %}</p>

@@ -3,6 +3,7 @@
 use super::board::{load_board, not_found_counted, NOT_FOUND_POST};
 use crate::app::models::post::Post;
 use crate::app::services::{
+    board_search,
     board_url::ListQuery,
     like as svc,
     policy::{self, Viewer},
@@ -38,6 +39,7 @@ pub async fn toggle(ctx: Ctx) -> AppResult {
         return Err(policy::denied(viewer, &back));
     };
     let liked = svc::toggle_like(&ctx.db, post.id, uid).await?;
+    board_search::forget_board_caches(&ctx, board.id).await;
     let msg = if liked {
         "공감했습니다."
     } else {
