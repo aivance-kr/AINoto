@@ -3,3 +3,4 @@ pub mod admin_log;
 pub mod auth_filter;
 pub mod ip_block;
 pub mod theme_sync;
+pub mod visit_stats;

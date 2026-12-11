@@ -15,6 +15,7 @@ pub mod admin_word;
 pub mod auth;
 pub mod board;
 // 레거시 CI4 `tb_*` 읽기 API: MySQL 전용(이슈 #117 비목표)
+pub mod admin_stats;
 #[cfg(feature = "mysql")]
 pub mod board_api;
 pub mod board_write;

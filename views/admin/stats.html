@@ -1,0 +1,54 @@
+{% extends "layouts/admin.html" %}
+{% block title %}방문 통계{% endblock %}
+{% block content %}
+<h1>방문 통계</h1>
+<p>같은 방문자(IP 해시)가 같은 페이지를 하루에 여러 번 봐도 1회로 셉니다. 원문 IP는 저장하지 않으며 기록은 90일 뒤 자동으로 삭제됩니다. 날짜는 서울 기준입니다.</p>
+<p>
+    기간:
+    {% for d in allowed_days %}
+        {% if d == days %}<strong>최근 {{ d }}일</strong>{% else %}<a href="/admin/stats?days={{ d }}">최근 {{ d }}일</a>{% endif %}{% if not loop.last %} · {% endif %}
+    {% endfor %}
+</p>
+
+<h2>일별 방문</h2>
+{% if daily %}
+<table class="admin-table">
+    <thead><tr><th>날짜</th><th>방문</th></tr></thead>
+    <tbody>
+    {% for d in daily %}
+        <tr><td>{{ d.day }}</td><td>{{ d.visits }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>기록이 없습니다.</p>
+{% endif %}
+
+<h2>인기 페이지 (상위 20)</h2>
+{% if paths %}
+<table class="admin-table">
+    <thead><tr><th>경로</th><th>방문</th></tr></thead>
+    <tbody>
+    {% for p in paths %}
+        <tr><td>{{ p.path }}</td><td>{{ p.visits }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>기록이 없습니다.</p>
+{% endif %}
+
+<h2>유입 사이트 (상위 20)</h2>
+{% if referrers %}
+<table class="admin-table">
+    <thead><tr><th>호스트</th><th>방문</th></tr></thead>
+    <tbody>
+    {% for r in referrers %}
+        <tr><td>{{ r.host }}</td><td>{{ r.visits }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>외부 유입 기록이 없습니다.</p>
+{% endif %}
+{% endblock %}

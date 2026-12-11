@@ -32,4 +32,5 @@ pub mod trash_admin;
 pub mod upload;
 pub mod view_count;
 
+pub mod page_visit;
 pub mod password_reset;

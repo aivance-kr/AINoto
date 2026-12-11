@@ -9,7 +9,7 @@ pub use aileno as framework;
 
 use app::filters::{
     admin_filter::AdminFilter, admin_log::AdminLogFilter, auth_filter::AuthFilter,
-    ip_block::IpBlockFilter, theme_sync::ThemeSyncFilter,
+    ip_block::IpBlockFilter, theme_sync::ThemeSyncFilter, visit_stats::VisitStatsFilter,
 };
 use framework::{
     config::AppConfig,
@@ -29,12 +29,15 @@ fn routes(app: App, config: &AppConfig) -> App {
         IpBlockFilter::with_db_cache(app.db_handle(), app.cache_handle(), config.trust_proxy);
     let rate_limit = RateLimitFilter::from_config(app.cache_handle(), "global");
     let theme_sync = ThemeSyncFilter::with_db(app.db_handle());
+    let visit_stats = VisitStatsFilter::with_db(app.db_handle(), config.trust_proxy);
     let app = app
         .register_job::<app::jobs::send_mail::SendMailJob>()
         .register_job::<app::jobs::index_now::IndexNowJob>()
         // 차단 IP·스캐너 경로는 속도 제한보다 먼저 막는다(이슈 #125)
         .global_filter(ip_block)
         .global_filter(rate_limit)
+        // 방문 통계 수집(이슈 #140). 속도 제한을 통과한 요청만 센다
+        .global_filter(visit_stats)
         .global_filter(CsrfFilter::boxed())
         // 다른 인스턴스가 바꾼 활성 테마를 최대 5초 안에 따라간다(이슈 #116)
         .global_filter(theme_sync)
@@ -70,10 +73,12 @@ fn routes(app: App, config: &AppConfig) -> App {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_blocked_ip as abi, admin_board as ab,
                 admin_comment as ac, admin_log as al, admin_member as am, admin_plugin as ap,
-                admin_post as apo, admin_redirect as ar, admin_theme as at, admin_totp as at2,
-                admin_trash as atr, admin_word as aw,
+                admin_post as apo, admin_redirect as ar, admin_stats as ast, admin_theme as at,
+                admin_totp as at2, admin_trash as atr, admin_word as aw,
             };
             g.get("/", a::index)
+                // 방문 통계 (이슈 #140)
+                .get("/stats", ast::index)
                 .get("/login", aa::login_form)
                 .post("/login", aa::login)
                 .post("/logout", aa::logout)
@@ -281,6 +286,13 @@ async fn main() {
                 match app::services::view_count::purge_old(&state.db, today).await {
                     Ok(n) => tracing::info!(deleted = n, "post_views 정리 완료"),
                     Err(e) => tracing::warn!(error = %e, "post_views 정리 실패"),
+                }
+            })
+            .cron("purge_page_visits", "0 0 4 * * *", |state| async move {
+                let today = app::services::view_count::seoul_today(chrono::Utc::now());
+                match app::services::page_visit::purge_old(&state.db, today).await {
+                    Ok(n) => tracing::info!(deleted = n, "page_visits 정리 완료"),
+                    Err(e) => tracing::warn!(error = %e, "page_visits 정리 실패"),
                 }
             })
             .cron("purge_orphan_files", "0 45 4 * * *", |state| async move {

@@ -8,6 +8,7 @@ pub mod board;
 pub mod comment;
 pub mod email_token;
 pub mod file;
+pub mod page_visit;
 pub mod plugin;
 pub mod post;
 pub mod post_like;

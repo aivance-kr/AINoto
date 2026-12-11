@@ -166,6 +166,11 @@ impl Client {
         self.send(Method::GET, path, None, None).await
     }
 
+    /// `Referer` 헤더를 붙인 GET (방문 통계 유입 테스트용)
+    pub(super) async fn get_with_referer(&mut self, path: &str, referer: &str) -> Res {
+        self.send(Method::GET, path, None, Some(referer)).await
+    }
+
     pub(super) async fn csrf(&mut self) -> String {
         // `/register` 는 캡차 정답을 새로 써서 쓰지 않는다
         let html = self.get("/password/forgot").await.body;
