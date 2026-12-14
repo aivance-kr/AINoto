@@ -11,6 +11,7 @@ pub struct PageVisit {
     pub ip_hash: String,
     pub visit_date: NaiveDate,
     pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
 }
 
 impl Model for PageVisit {

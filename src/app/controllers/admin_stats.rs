@@ -10,6 +10,7 @@ pub async fn index(ctx: Ctx) -> AppResult {
     let daily = page_visit::daily(&ctx.db, today, days).await?;
     let paths = page_visit::top_paths(&ctx.db, today, days).await?;
     let referrers = page_visit::top_referrers(&ctx.db, today, days).await?;
+    let exits = page_visit::top_exits(&ctx.db, today, days).await?;
     ctx.view(
         "admin/stats.html",
         minijinja::context! {
@@ -18,6 +19,7 @@ pub async fn index(ctx: Ctx) -> AppResult {
             daily,
             paths,
             referrers,
+            exits,
         },
     )
 }

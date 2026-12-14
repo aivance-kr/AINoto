@@ -191,3 +191,55 @@ async fn stats_page_is_admin_only_and_shows_three_sections() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn exit_page_is_last_seen_and_rows_do_not_grow() {
+    with_app(|c, pool| async move {
+        let t0 = Utc::now() - Duration::minutes(10);
+        let t = |m| t0 + Duration::minutes(m);
+        assert!(page_visit::record(&pool, "/a", None, "1.1.1.1", "s", t(0))
+            .await
+            .unwrap());
+        assert!(page_visit::record(&pool, "/b", None, "1.1.1.1", "s", t(1))
+            .await
+            .unwrap());
+        // A 재방문: 신규 행 없음, last_seen_at 만 갱신
+        assert!(!page_visit::record(&pool, "/a", None, "1.1.1.1", "s", t(2))
+            .await
+            .unwrap());
+        assert_eq!(count(&pool, "SELECT COUNT(*) FROM page_visits").await, 2);
+        // 다른 방문자는 따로 센다
+        page_visit::record(&pool, "/b", None, "2.2.2.2", "s", t(3))
+            .await
+            .unwrap();
+        // /p/ 토큰 경로는 수집되지 않는다
+        let mut cl = c.with_ip("203.0.113.9");
+        cl.get("/p/abcdef0123456789").await;
+        let today = crate::app::services::view_count::seoul_today(Utc::now());
+        let exits = page_visit::top_exits(&pool, today, 7).await.unwrap();
+        let got: Vec<(String, i64)> = exits.into_iter().map(|p| (p.path, p.visits)).collect();
+        assert_eq!(got, vec![("/a".to_string(), 1), ("/b".to_string(), 1)]);
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT COUNT(*) FROM page_visits WHERE path LIKE '/p/%'"
+            )
+            .await,
+            0
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn stats_page_shows_exit_section() {
+    with_app(|c, pool| async move {
+        page_visit::record(&pool, "/exit-here", None, "1.1.1.1", "s", Utc::now())
+            .await
+            .unwrap();
+        let mut a = admin(&c, &pool).await;
+        let r = a.get("/admin/stats").await;
+        assert!(r.body.contains("이탈 페이지") && r.body.contains("/exit-here"));
+    })
+    .await;
+}

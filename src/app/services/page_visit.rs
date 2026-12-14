@@ -52,7 +52,8 @@ pub fn host_of(referrer: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// 기록 한 건(중복이면 무시). 새로 들어갔으면 `true`.
+/// 기록 한 건. 새로 들어갔으면 `true`, 이미 있는 (경로, IP 해시, 날짜) 행이면 `last_seen_at` 만 갱신하고 `false`.
+/// 경합으로 갱신이 누락될 수 있으나 통계 근사 범위라 허용한다.
 pub async fn record(
     pool: &DbPool,
     path: &str,
@@ -62,16 +63,34 @@ pub async fn record(
     now: DateTime<Utc>,
 ) -> Result<bool, sqlx::Error> {
     let path: String = path.chars().take(MAX_CHARS).collect();
+    let hash = view_count::ip_hash(ip, salt);
+    let day = seoul_today(now);
+    // MySQL 은 값이 같으면(같은 초) 영향 행이 0 이므로, 0 이면 insert_ignore 로 넘어가도 중복이라 무시되어 `false` 가 된다.
+    let updated = crate::framework::dialect::query(
+        "UPDATE page_visits SET last_seen_at = ? WHERE path = ? AND ip_hash = ? AND visit_date = ?",
+    )
+    .bind(now)
+    .bind(path.clone())
+    .bind(hash.clone())
+    .bind(day)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if updated > 0 {
+        return Ok(false);
+    }
     Ok(
         crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
             "page_visits",
-            "path, referrer, ip_hash, visit_date",
-            "?, ?, ?, ?",
+            "path, referrer, ip_hash, visit_date, created_at, last_seen_at",
+            "?, ?, ?, ?, ?, ?",
         ))
         .bind(path)
         .bind(referrer.map(str::to_string))
-        .bind(view_count::ip_hash(ip, salt))
-        .bind(seoul_today(now))
+        .bind(hash)
+        .bind(day)
+        .bind(now)
+        .bind(now)
         .execute(pool)
         .await?
         .rows_affected()
@@ -185,6 +204,47 @@ pub async fn top_referrers(
     Ok(fold_hosts(rows))
 }
 
+/// (날짜, IP 해시)별로 `last_seen_at` 이 가장 늦은 행(같으면 `id` 큰 쪽)의 경로를 이탈 페이지로 보고
+/// 경로별 건수를 센 뒤 많은 순으로 `TOP_N` 개만 남긴다.
+/// 세션 단위가 아니라 (IP 해시 × 날짜) 단위 근사다: 하루에 여러 번 나가도 1회, 공유 IP 는 한 방문자로 합쳐진다.
+/// 행: `(visit_date, ip_hash, path, last_seen_at, id)`.
+pub fn fold_exits(rows: Vec<(NaiveDate, String, String, DateTime<Utc>, i64)>) -> Vec<PathCount> {
+    let mut last: HashMap<(NaiveDate, String), (DateTime<Utc>, i64, String)> = HashMap::new();
+    for (day, ip, path, seen, id) in rows {
+        let e = last.entry((day, ip)).or_insert((seen, id, path.clone()));
+        if (seen, id) > (e.0, e.1) {
+            *e = (seen, id, path);
+        }
+    }
+    let mut by_path: HashMap<String, i64> = HashMap::new();
+    for (_, _, path) in last.into_values() {
+        *by_path.entry(path).or_default() += 1;
+    }
+    let mut out: Vec<PathCount> = by_path
+        .into_iter()
+        .map(|(path, visits)| PathCount { path, visits })
+        .collect();
+    out.sort_by(|a, b| b.visits.cmp(&a.visits).then_with(|| a.path.cmp(&b.path)));
+    out.truncate(TOP_N as usize);
+    out
+}
+
+/// 이탈 페이지 상위 `TOP_N` (근사: `fold_exits` 참고).
+pub async fn top_exits(
+    pool: &DbPool,
+    today: NaiveDate,
+    days: i64,
+) -> Result<Vec<PathCount>, sqlx::Error> {
+    let rows: Vec<(NaiveDate, String, String, DateTime<Utc>, i64)> =
+        crate::framework::dialect::query_as(
+            "SELECT visit_date, ip_hash, path, last_seen_at, id FROM page_visits WHERE visit_date >= ?",
+        )
+        .bind(since(today, days))
+        .fetch_all(pool)
+        .await?;
+    Ok(fold_exits(rows))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,6 +342,24 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn exits_pick_last_page_per_visitor_day() {
+        let d = NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+        let t = |s: i64| DateTime::<Utc>::from_timestamp(1_800_000_000 + s, 0).unwrap();
+        let out = fold_exits(vec![
+            (d, "a".into(), "/a".into(), t(30), 1),
+            (d, "a".into(), "/b".into(), t(10), 2),
+            // 같은 초 → id 큰 쪽
+            (d, "b".into(), "/x".into(), t(5), 3),
+            (d, "b".into(), "/y".into(), t(5), 4),
+            // 다른 날짜는 따로
+            (d2, "a".into(), "/b".into(), t(1), 5),
+        ]);
+        let got: Vec<(&str, i64)> = out.iter().map(|p| (p.path.as_str(), p.visits)).collect();
+        assert_eq!(got, vec![("/a", 1), ("/b", 1), ("/y", 1)]);
     }
 
     #[test]
