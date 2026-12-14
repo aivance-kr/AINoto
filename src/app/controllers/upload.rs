@@ -94,7 +94,7 @@ fn not_found() -> AppError {
 
 /// 파일을 찾지 못한 404. IP 별로 세어 반복되면 자동 차단한다(이슈 #125).
 async fn not_found_counted(ctx: &Ctx) -> AppError {
-    ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip).await;
+    ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip, &ctx.path).await;
     not_found()
 }
 

@@ -53,7 +53,7 @@ pub(super) async fn not_found_counted(
     ctx: &Ctx,
     err: (StatusCode, &'static str),
 ) -> crate::framework::core::AppError {
-    ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip).await;
+    ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip, &ctx.path).await;
     err.into()
 }
 

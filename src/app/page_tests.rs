@@ -105,9 +105,11 @@ async fn disabled_or_missing_page_is_404_and_counted() {
         raw_insert(&pool, "hidden", "<p>비공개</p>", false).await;
         let mut v = c.fresh().with_ip("203.0.113.77");
         assert_eq!(v.get("/page/hidden").await.status, StatusCode::NOT_FOUND);
-        assert_eq!(v.get("/page/none-1").await.status, StatusCode::NOT_FOUND);
-        assert_eq!(v.get("/page/none-2").await.status, StatusCode::NOT_FOUND);
-        // 3회 404 는 기존 규칙대로 자동 차단된다
+        for i in 1..=9 {
+            let r = v.get(&format!("/page/none-{i}")).await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND);
+        }
+        // 서로 다른 경로 10개의 404 는 자동 차단된다
         assert_eq!(v.get("/").await.status, StatusCode::FORBIDDEN);
     })
     .await;

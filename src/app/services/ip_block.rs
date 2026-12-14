@@ -15,7 +15,10 @@ const CACHE_TTL_SECS: u64 = 60;
 pub const AUTO_BLOCK_HOURS: i64 = 24;
 /// 404 누적 창(초)과 차단 임계값
 const NOT_FOUND_WINDOW_SECS: u64 = 3600;
-const NOT_FOUND_LIMIT: i64 = 3;
+/// 서로 다른 경로에서 이만큼 404 가 나면 차단한다(같은 경로 반복은 1회). 정책 수치 — 운영자 검토 대상.
+const NOT_FOUND_LIMIT: i64 = 10;
+/// 삭제·누락된 이미지/첨부는 정상 사용에서도 404 가 나므로 세지 않는 경로 접두사
+const NOT_FOUND_EXEMPT_PREFIXES: &[&str] = &["/img/", "/files/"];
 
 /// 첫 번째 경로 세그먼트가 이 값이면 스캐너로 본다(정상 게시판은 `/b/<slug>` 라 첫 세그먼트가 `b`).
 const SCANNER_FIRST_SEGMENTS: &[&str] = &[
@@ -64,17 +67,32 @@ pub fn is_scanner_path(path: &str) -> bool {
         })
 }
 
-/// 지금 유효한 차단 IP 전체.
+/// IP 문자열을 비교·저장용 표준형으로 만든다. IPv4-mapped IPv6(`::ffff:1.2.3.4`)는 IPv4 로 바꾼다.
+/// 파싱할 수 없는 값(`unknown` 등)은 그대로 둔다.
+pub fn normalize_ip(ip: &str) -> String {
+    match ip.trim().parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(v6)) => v6
+            .to_ipv4_mapped()
+            .map_or_else(|| v6.to_string(), |v4| v4.to_string()),
+        Ok(addr) => addr.to_string(),
+        Err(_) => ip.to_string(),
+    }
+}
+
+/// 지금 유효한 차단 IP 전체(정규화된 표기). DB 에 `::ffff:` 형태 행이 남아 있어도 같은 IP 로 본다.
 async fn active_ips(pool: &DbPool) -> Result<Vec<String>, sqlx::Error> {
-    query_scalar::<String>(&format!(
+    let rows = query_scalar::<String>(&format!(
         "SELECT ip FROM blocked_ips WHERE blocked_until IS NULL OR blocked_until > {UTC_NOW}"
     ))
     .fetch_all(pool)
-    .await
+    .await?;
+    Ok(rows.iter().map(|i| normalize_ip(i)).collect())
 }
 
 /// 캐시 우선으로 차단 여부를 본다. 캐시 오류·미스면 DB 를 읽고, DB 오류는 호출자에게 돌려준다.
 pub async fn is_blocked(cache: &Cache, pool: &DbPool, ip: &str) -> Result<bool, sqlx::Error> {
+    let ip = normalize_ip(ip);
+    let ip = ip.as_str();
     if let Ok(Some(list)) = cache.get::<Vec<String>>(CACHE_KEY).await {
         return Ok(list.iter().any(|i| i == ip));
     }
@@ -103,6 +121,8 @@ pub async fn block_ip(
     admin_id: Option<i64>,
     note: &str,
 ) -> Result<(), sqlx::Error> {
+    let ip = normalize_ip(ip);
+    let ip = ip.as_str();
     let note: String = note.chars().take(255).collect();
     let until = match hours {
         Some(_) => format!("{UTC_NOW} + {}", interval("?", "HOUR")),
@@ -138,11 +158,38 @@ pub async fn block_ip(
     Ok(())
 }
 
-/// 앱 코드가 404 를 내는 지점에서 부른다. 1시간 안에 3번째 404 면 24시간 차단한다.
+/// 404 집계에서 뺄 경로인지(이미지·첨부).
+fn is_not_found_exempt(path: &str) -> bool {
+    NOT_FOUND_EXEMPT_PREFIXES
+        .iter()
+        .any(|p| path.starts_with(p))
+}
+
+/// 캐시 키에 사용자 입력이 그대로 들어가지 않게 경로를 해시한다(FNV-1a 64).
+fn path_key(path: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in path.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+/// 앱 코드가 404 를 내는 지점에서 부른다. 1시간 안에 서로 다른 경로 `NOT_FOUND_LIMIT` 개에서
+/// 404 가 나면 24시간 차단한다. 같은 경로 반복과 이미지·첨부 경로는 세지 않는다.
 /// 카운터·DB 오류는 로그만 남기고 삼킨다(원래 404 응답은 그대로 나가야 한다).
-pub async fn record_not_found(cache: &Cache, pool: &DbPool, ip: &str) {
-    if ip == crate::app::filters::ip_block::UNKNOWN_IP {
+pub async fn record_not_found(cache: &Cache, pool: &DbPool, ip: &str, path: &str) {
+    if ip == crate::app::filters::ip_block::UNKNOWN_IP || is_not_found_exempt(path) {
         return;
+    }
+    let ip = normalize_ip(ip);
+    // 이미 센 경로면 건너뛴다. 확인·기록 오류는 카운트를 포기하지 않고 새 경로로 취급한다.
+    let seen_key = format!("nf404p:{ip}:{}", path_key(path));
+    if matches!(cache.get::<u8>(&seen_key).await, Ok(Some(_))) {
+        return;
+    }
+    if let Err(e) = cache.set(&seen_key, &1_u8, NOT_FOUND_WINDOW_SECS).await {
+        tracing::warn!(error = %e, "404 경로 기록 실패");
     }
     let n = match cache
         .incr(&format!("nf404:{ip}"), 1, NOT_FOUND_WINDOW_SECS)
@@ -150,19 +197,26 @@ pub async fn record_not_found(cache: &Cache, pool: &DbPool, ip: &str) {
     {
         Ok(n) => n,
         Err(e) => {
-            tracing::warn!(error = %e, "404 카운터 실패");
+            tracing::error!(error = %e, "404 카운터 실패");
             return;
         }
     };
-    if n == NOT_FOUND_LIMIT {
+    // 증가 한 번이 실패해 임계값을 건너뛰어도 다음 새 경로에서 차단되도록 `>=` 로 비교한다.
+    if n >= NOT_FOUND_LIMIT {
+        // 이미 차단 중이면 다시 호출해 만료 시각을 연장하지 않는다.
+        match is_blocked(cache, pool, &ip).await {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(e) => tracing::error!(error = %e, "차단 여부 조회 실패"),
+        }
         if let Err(e) = block_ip(
             cache,
             pool,
-            ip,
+            &ip,
             Reason::NotFound,
             Some(AUTO_BLOCK_HOURS),
             None,
-            "1시간 내 404 3회",
+            "1시간 내 서로 다른 경로 404 반복",
         )
         .await
         {
@@ -230,6 +284,31 @@ pub async fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ipv4_mapped_는_ipv4_로_정규화한다() {
+        assert_eq!(normalize_ip("::ffff:1.2.3.4"), "1.2.3.4");
+        assert_eq!(normalize_ip("1.2.3.4"), "1.2.3.4");
+        assert_eq!(normalize_ip("2001:db8::1"), "2001:db8::1");
+        assert_eq!(normalize_ip("2001:0DB8:0:0:0:0:0:1"), "2001:db8::1");
+        assert_eq!(normalize_ip("unknown"), "unknown");
+    }
+
+    #[test]
+    fn 이미지_첨부_경로는_404_집계에서_뺀다() {
+        assert!(is_not_found_exempt("/img/5"));
+        assert!(is_not_found_exempt("/files/5"));
+        assert!(!is_not_found_exempt("/b/free/9"));
+        assert!(!is_not_found_exempt("/images"));
+    }
+
+    #[test]
+    fn 경로_키는_해시라_입력이_그대로_들어가지_않는다() {
+        let k = path_key("/b/x y?z");
+        assert_eq!(k.len(), 16);
+        assert!(k.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(path_key("/a"), path_key("/b"));
+    }
 
     #[test]
     fn 스캐너_경로를_판정한다() {

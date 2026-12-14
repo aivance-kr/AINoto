@@ -175,17 +175,19 @@ async fn blocked_ip_cannot_reach_admin_login() {
 }
 
 #[tokio::test]
-async fn three_app_404s_block_ip_but_two_do_not() {
+async fn ten_distinct_app_404s_block_ip_but_nine_do_not() {
     with_app(|c, pool| async move {
         setup(&pool).await;
         let mut v = c.fresh().with_ip(VISITOR_IP);
-        assert_eq!(v.get("/b/nope-board").await.status, StatusCode::NOT_FOUND);
-        assert_eq!(v.get("/b/free/9999").await.status, StatusCode::NOT_FOUND);
-        // 2회까지는 차단되지 않는다
+        for i in 0..9 {
+            let r = v.get(&format!("/b/free/{}", 9000 + i)).await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND);
+        }
+        // 9개 경로까지는 차단되지 않는다
         assert!(row(&pool, VISITOR_IP).await.is_none());
         assert_eq!(v.get("/").await.status, StatusCode::OK);
-        // 3번째 404 자체는 그대로 404 이고, 이후부터 막힌다
-        assert_eq!(v.get("/files/12345").await.status, StatusCode::NOT_FOUND);
+        // 10번째 서로 다른 경로의 404 자체는 그대로 404 이고, 이후부터 막힌다
+        assert_eq!(v.get("/b/nope-board").await.status, StatusCode::NOT_FOUND);
         assert_eq!(
             row(&pool, VISITOR_IP).await,
             Some(("not_found".into(), true))
@@ -193,10 +195,83 @@ async fn three_app_404s_block_ip_but_two_do_not() {
         assert_eq!(v.get("/").await.status, StatusCode::FORBIDDEN);
         // 라우트 미매칭 404 는 세지 않는다
         let mut w = c.fresh().with_ip("203.0.113.30");
-        for _ in 0..5 {
+        for _ in 0..15 {
             assert_eq!(w.get("/no/such/route").await.status, StatusCode::NOT_FOUND);
         }
         assert!(row(&pool, "203.0.113.30").await.is_none());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn same_path_and_asset_404s_do_not_block() {
+    with_app(|c, pool| async move {
+        setup(&pool).await;
+        let mut v = c.fresh().with_ip("203.0.113.40");
+        for _ in 0..15 {
+            assert_eq!(v.get("/b/free/9999").await.status, StatusCode::NOT_FOUND);
+        }
+        for i in 0..15 {
+            let r = v.get(&format!("/files/{}", 900_000 + i)).await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND);
+            let r = v.get(&format!("/img/{}", 900_000 + i)).await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND);
+        }
+        assert!(row(&pool, "203.0.113.40").await.is_none());
+        assert_eq!(v.get("/").await.status, StatusCode::OK);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn mapped_ipv6_manual_block_matches_ipv4() {
+    with_app(|c, pool| async move {
+        setup(&pool).await;
+        // 반대 방향(캐시 적재 전에 넣는다): DB 에 mapped 표기로 남은 행도 IPv4 접속을 막는다
+        crate::framework::dialect::query(
+            "INSERT INTO blocked_ips (ip, reason, note) VALUES ('::ffff:203.0.113.56', 'manual', '')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut a = admin(&c).await;
+        let r = a
+            .post(BASE, &[("ip", "::ffff:203.0.113.55"), ("note", "")])
+            .await;
+        assert_eq!(r.location(), Some(BASE));
+        assert!(row(&pool, "203.0.113.55").await.is_some());
+        assert!(row(&pool, "::ffff:203.0.113.55").await.is_none());
+        let mut v = c.fresh().with_ip("203.0.113.55");
+        assert_eq!(v.get("/").await.status, StatusCode::FORBIDDEN);
+        let mut w = c.fresh().with_ip("203.0.113.56");
+        assert_eq!(w.get("/").await.status, StatusCode::FORBIDDEN);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn counter_past_limit_still_blocks_without_extending_expiry() {
+    with_app(|c, pool| async move {
+        setup(&pool).await;
+        let cache = crate::framework::cache::Cache::memory();
+        let ip = "203.0.113.60";
+        // 임계값을 건너뛴 카운터(캐시 오류로 정확히 10 을 놓친 상황)
+        cache.set(&format!("nf404:{ip}"), &12_i64, 3600).await.ok();
+        let _ = &c;
+        crate::app::services::ip_block::record_not_found(&cache, &pool, ip, "/x/1").await;
+        assert_eq!(row(&pool, ip).await, Some(("not_found".into(), true)));
+        let until = |pool: DbPool| async move {
+            crate::framework::dialect::query_scalar::<chrono::DateTime<chrono::Utc>>(
+                "SELECT blocked_until FROM blocked_ips WHERE ip = '203.0.113.60'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        let first = until(pool.clone()).await;
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        crate::app::services::ip_block::record_not_found(&cache, &pool, ip, "/x/2").await;
+        assert_eq!(first, until(pool.clone()).await, "만료 시각이 연장됨");
     })
     .await;
 }

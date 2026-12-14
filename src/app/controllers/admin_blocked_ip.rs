@@ -52,7 +52,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
     ip_block::block_ip(
         &ctx.cache,
         &ctx.db,
-        &ip.to_string(),
+        &ip_block::normalize_ip(&ip.to_string()),
         Reason::Manual,
         None,
         admin_id,

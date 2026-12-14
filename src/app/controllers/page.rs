@@ -27,7 +27,7 @@ pub async fn show(ctx: Ctx) -> AppResult {
     if let Some(r) = redirect::response_for_404(&ctx.db, &ctx.method, &ctx.path).await {
         return Err(AppError::Response(r));
     }
-    ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip).await;
+    ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip, &ctx.path).await;
     Err(AppError::Status(
         StatusCode::NOT_FOUND,
         "페이지를 찾을 수 없습니다.".into(),
