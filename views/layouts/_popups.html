@@ -1,0 +1,18 @@
+{% if promo is defined and promo.popups %}
+{% for p in promo.popups %}
+<dialog class="popup" data-popup-id="{{ p.id }}" aria-modal="true" aria-labelledby="popup-title-{{ p.id }}">
+    <h2 id="popup-title-{{ p.id }}">{{ p.title }}</h2>
+    {% if p.image_url %}
+    {% if p.link_url %}<a href="{{ p.link_url }}"{% if p.external %} target="_blank" rel="noopener noreferrer"{% endif %}><img src="{{ p.image_url }}" alt="{{ p.title }}">{% if p.external %}<span class="sr-only"> (새 창)</span>{% endif %}</a>{% else %}<img src="{{ p.image_url }}" alt="{{ p.title }}">{% endif %}
+    {% elif p.link_url %}
+    <p><a href="{{ p.link_url }}"{% if p.external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ p.title }} 바로가기{% if p.external %}<span class="sr-only"> (새 창)</span>{% endif %}</a></p>
+    {% endif %}
+    {% if p.content %}<div class="banner-body">{{ p.content | safe }}</div>{% endif %}
+    <p class="popup-actions">
+        <button type="button" class="btn btn-secondary" data-popup-hide-today>오늘 하루 보지 않기</button>
+        <button type="button" class="btn" data-popup-close>닫기</button>
+    </p>
+</dialog>
+{% endfor %}
+<script src="/public/js/popup.js"></script>
+{% endif %}

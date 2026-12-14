@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod admin_auth;
 pub mod admin_backup;
+pub mod admin_banner;
 pub mod admin_blocked_ip;
 pub mod admin_board;
 pub mod admin_comment;

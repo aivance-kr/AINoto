@@ -1,4 +1,4 @@
-use crate::app::services::site::refresh;
+use crate::app::services::{banner, site};
 use crate::framework::core::{AppSession, BoxedFilter, Filter};
 use crate::framework::db::DbPool;
 use async_trait::async_trait;
@@ -52,7 +52,11 @@ impl Filter for SiteSyncFilter {
         }
         let now = chrono::Utc::now().timestamp();
         if try_claim(&LAST_SYNC, now) {
-            match tokio::time::timeout(SYNC_TIMEOUT, refresh(&self.db)).await {
+            let sync = async {
+                site::refresh(&self.db).await?;
+                banner::refresh(&self.db).await
+            };
+            match tokio::time::timeout(SYNC_TIMEOUT, sync).await {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => tracing::warn!(error = %e, "사이트 설정 동기화 실패"),
                 Err(_) => tracing::warn!("사이트 설정 동기화 시간 초과"),

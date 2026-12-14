@@ -26,6 +26,7 @@
     <main class="container" id="main-content" tabindex="-1">
         {% if flash.success %}<div class="alert alert-success" role="status">{{ flash.success }}</div>{% endif %}
         {% if flash.error %}<div class="alert alert-error" role="alert">{{ flash.error }}</div>{% endif %}
+        {% set banner_pos = "site_top" %}{% include "layouts/_banners.html" %}
         {% block content %}{% endblock %}
     </main>
 
@@ -35,6 +36,7 @@
             {% if site is defined and site.sns %}<ul class="footer-sns">{% for s in site.sns %}<li><a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.label }}<span class="sr-only"> (새 창)</span></a></li>{% endfor %}</ul>{% endif %}
         </div>
     </footer>
+    {% include "layouts/_popups.html" %}
     <script src="/public/js/confirm.js"></script>
     {% block scripts %}{% endblock %}
 </body>

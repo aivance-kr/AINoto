@@ -1,0 +1,38 @@
+{% extends "layouts/admin.html" %}
+{% block title %}배너·팝업{% endblock %}
+{% block content %}
+<h1>배너·팝업</h1>
+<p>기간은 서울 시각입니다. 팝업은 방문자에게 한 번에 하나씩, 순서 번호가 작은 것부터 보입니다.</p>
+<p><a class="btn" href="{{ base }}/new">새로 만들기</a></p>
+{% if items %}
+<table class="admin-table">
+    <thead><tr><th>종류</th><th>제목</th><th>위치</th><th>기간</th><th>순서</th><th>상태</th><th>관리</th></tr></thead>
+    <tbody>
+    {% for b in items %}
+        <tr>
+            <td>{{ b.kind }}</td>
+            <td>{{ b.title }}</td>
+            <td>{{ b.position or "-" }}</td>
+            <td>{{ b.period }}</td>
+            <td>{{ b.sort_order }}</td>
+            <td>{% if not b.enabled %}꺼짐{% elif b.showing %}게시 중{% else %}기간 밖{% endif %}</td>
+            <td>
+                <a class="btn" href="{{ base }}/{{ b.id }}/edit">수정</a>
+                <form class="inline-form" action="{{ base }}/{{ b.id }}/toggle" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-secondary">{% if b.enabled %}끄기{% else %}켜기{% endif %}</button>
+                </form>
+                <form class="inline-form" action="{{ base }}/{{ b.id }}/delete" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-danger" data-confirm="삭제할까요? 올린 이미지도 지워집니다.">삭제</button>
+                </form>
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>등록된 배너·팝업이 없습니다.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}

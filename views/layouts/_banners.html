@@ -1,0 +1,10 @@
+{% if promo is defined %}{% for b in promo[banner_pos] %}
+<aside class="banner" aria-label="{{ b.title }}">
+    {% if b.image_url %}
+    {% if b.link_url %}<a href="{{ b.link_url }}"{% if b.external %} target="_blank" rel="noopener noreferrer"{% endif %}><img src="{{ b.image_url }}" alt="{{ b.title }}">{% if b.external %}<span class="sr-only"> (새 창)</span>{% endif %}</a>{% else %}<img src="{{ b.image_url }}" alt="{{ b.title }}">{% endif %}
+    {% elif b.link_url %}
+    <p><a href="{{ b.link_url }}"{% if b.external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ b.title }}{% if b.external %}<span class="sr-only"> (새 창)</span>{% endif %}</a></p>
+    {% endif %}
+    {% if b.content %}<div class="banner-body">{{ b.content | safe }}</div>{% endif %}
+</aside>
+{% endfor %}{% endif %}

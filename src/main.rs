@@ -77,12 +77,12 @@ fn routes(app: App, config: &AppConfig) -> App {
         // 로그 필터는 AdminFilter 뒤라 인증을 통과한 요청만 기록한다(이슈 #123)
         .group("/admin", &[admin, admin_log], |g| {
             use app::controllers::{
-                admin as a, admin_auth as aa, admin_backup as abk, admin_blocked_ip as abi,
-                admin_board as ab, admin_comment as ac, admin_log as al, admin_media as amd,
-                admin_member as am, admin_menu as amn, admin_page as apg, admin_plugin as ap,
-                admin_post as apo, admin_redirect as ar, admin_site as asi, admin_stats as ast,
-                admin_theme as at, admin_totp as at2, admin_trash as atr, admin_webhook as awh,
-                admin_word as aw,
+                admin as a, admin_auth as aa, admin_backup as abk, admin_banner as abn,
+                admin_blocked_ip as abi, admin_board as ab, admin_comment as ac, admin_log as al,
+                admin_media as amd, admin_member as am, admin_menu as amn, admin_page as apg,
+                admin_plugin as ap, admin_post as apo, admin_redirect as ar, admin_site as asi,
+                admin_stats as ast, admin_theme as at, admin_totp as at2, admin_trash as atr,
+                admin_webhook as awh, admin_word as aw,
             };
             g.get("/", a::index)
                 // 동적 페이지 (이슈 #153). 정적 경로(/pages/new)가 `:id` 보다 우선한다
@@ -92,6 +92,14 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .get("/pages/:id/edit", apg::edit_form)
                 .post("/pages/:id", apg::update)
                 .post("/pages/:id/delete", apg::delete)
+                // 배너·팝업 (이슈 #154)
+                .get("/banners", abn::index)
+                .post("/banners", abn::store)
+                .get("/banners/new", abn::create_form)
+                .get("/banners/:id/edit", abn::edit_form)
+                .post("/banners/:id", abn::update)
+                .post("/banners/:id/toggle", abn::toggle)
+                .post("/banners/:id/delete", abn::delete)
                 // GNB 메뉴 (이슈 #153)
                 .get("/menus", amn::index)
                 .post("/menus", amn::store)
@@ -313,6 +321,10 @@ async fn main() {
         // 사이트 설정·메뉴(이슈 #153)
         if let Err(e) = app::services::site::refresh(&app.db_handle()).await {
             tracing::warn!(error = %e, "사이트 설정 초기 로드 실패");
+        }
+        // 배너·팝업(이슈 #154)
+        if let Err(e) = app::services::banner::refresh(&app.db_handle()).await {
+            tracing::warn!(error = %e, "배너 초기 로드 실패");
         }
         app::filters::site_sync::mark_synced();
         // 크론은 routes() 가 아니라 여기서 등록한다(routes() 는 부수효과 금지)

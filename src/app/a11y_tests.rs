@@ -749,6 +749,52 @@ async fn admin_pages_are_accessible() {
     .await;
 }
 
+struct ResetPromo;
+impl Drop for ResetPromo {
+    fn drop(&mut self) {
+        crate::app::services::banner::reset_for_tests();
+    }
+}
+
+/// 모든 위치의 배너와 팝업(이슈 #154). 전역 뷰 값이므로 단독 실행 테스트에서만 부른다.
+async fn seed_banners(pool: &DbPool) {
+    exec(
+        pool,
+        "INSERT INTO banners (kind, title, content, image_path, link_url, position, enabled) VALUES \
+         ('banner', '공통 배너', '', '/public/uploads/a.png', 'https://example.com', 'site_top', TRUE), \
+         ('banner', '홈 배너', '<p>홈</p>', NULL, '/b/list', 'home_top', TRUE), \
+         ('banner', '아래 배너', '<p>아래</p>', NULL, NULL, 'home_bottom', TRUE), \
+         ('banner', '게시판 배너', '<p>게시판</p>', NULL, NULL, 'board_top', TRUE), \
+         ('popup', '안내 팝업', '<p>팝업 본문</p>', NULL, '/b/list', 'popup', TRUE)",
+    )
+    .await;
+    crate::app::services::banner::refresh(pool).await.unwrap();
+}
+
+#[tokio::test]
+async fn banner_and_popup_pages_are_accessible() {
+    with_app_exclusive(|mut c, pool| async move {
+        seed(&pool).await;
+        let _reset = ResetPromo;
+        seed_banners(&pool).await;
+        let mut report = Report::default();
+        report.get(&mut c, "/", "안내 팝업").await;
+        report.get(&mut c, "/b/list", "게시판 배너").await;
+        admin_login(&mut c).await;
+        let id: i64 = crate::framework::dialect::query_scalar("SELECT MIN(id) FROM banners")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        report.get(&mut c, "/admin/banners", "공통 배너").await;
+        report.get(&mut c, "/admin/banners/new", "게시 시작").await;
+        report
+            .get(&mut c, &format!("/admin/banners/{id}/edit"), "현재 이미지")
+            .await;
+        report.finish();
+    })
+    .await;
+}
+
 /// 내장 테마는 레이아웃을 통째로 바꾸므로 따로 본다. 전역 오버레이를 바꾸므로 단독 실행.
 #[tokio::test]
 async fn builtin_theme_layouts_are_accessible() {
@@ -756,6 +802,8 @@ async fn builtin_theme_layouts_are_accessible() {
     crate::resources::register();
     with_app_exclusive(|mut c, pool| async move {
         seed(&pool).await;
+        let _reset = ResetPromo;
+        seed_banners(&pool).await;
         let themes: Vec<_> = theme::list(&pool)
             .await
             .unwrap()

@@ -151,3 +151,14 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
 .revision-meta dd { margin: 0; }
 .revision-meta del { color: #8a1f1f; }
 .revision-meta ins { color: #1f6b3a; text-decoration: none; }
+
+/* 배너·팝업 (이슈 #154) */
+.banner { margin: 16px 0; }
+.banner img, .popup img { display: block; }
+.banner-preview { max-width: 240px; }
+.popup { width: min(92vw, 32rem); max-height: 85vh; overflow: auto; padding: 20px; color: var(--text);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.popup::backdrop { background: rgba(0, 0, 0, .5); }
+.popup h2 { margin-top: 0; }
+.popup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-bottom: 0; }
+body:has(dialog.popup[open]) { overflow: hidden; }
