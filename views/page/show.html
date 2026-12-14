@@ -1,0 +1,9 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ title }} · {{ app_name }}{% endblock %}
+{% block head %}{% include "layouts/_seo.html" %}{% endblock %}
+{% block content %}
+<article class="post">
+    <h1>{{ title }}</h1>
+    <div class="post-content">{{ content | safe }}</div>
+</article>
+{% endblock %}

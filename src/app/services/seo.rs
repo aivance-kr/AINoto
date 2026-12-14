@@ -1,6 +1,6 @@
 //! 검색·공유용 `<head>` 메타 값 (이슈 #129)·llms.txt (이슈 #131). 순수 함수로 두고 컨트롤러는 결과를 뷰에 넘긴다.
 
-use crate::app::models::{board::Board, post::Post};
+use crate::app::models::{board::Board, page::Page, post::Post};
 use crate::app::services::og;
 use crate::app::services::post_write::effective_description;
 use crate::framework::db::DbPool;
@@ -16,7 +16,7 @@ pub fn site_base_url() -> String {
 }
 
 pub fn site_name() -> String {
-    crate::framework::config::AppConfig::get().app_name.clone()
+    crate::app::services::site::site_name()
 }
 
 /// `layouts/_seo.html` 이 그리는 값
@@ -88,6 +88,19 @@ pub fn for_post(board: &Board, post: &Post) -> Seo {
         }),
         published: Some(post.created_at.to_rfc3339()),
         noindex: !public,
+    }
+}
+
+/// 동적 페이지(이슈 #153). 공개(활성) 페이지만 이 화면에 오므로 색인 대상이다.
+pub fn for_page(page: &Page, summary: &str) -> Seo {
+    Seo {
+        title: page.title.clone(),
+        description: effective_description(None, summary, &site_name()),
+        canonical: format!("{}/page/{}", site_base_url(), page.slug),
+        og_type: "website",
+        image: None,
+        published: None,
+        noindex: false,
     }
 }
 
@@ -166,6 +179,12 @@ pub struct SitemapPost {
 }
 
 #[derive(Debug, FromRow)]
+pub struct SitemapPage {
+    pub slug: String,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, FromRow)]
 pub struct LlmsBoard {
     pub slug: String,
     pub name: String,
@@ -188,6 +207,16 @@ pub async fn sitemap_boards(pool: &DbPool) -> Result<Vec<SitemapBoard>, sqlx::Er
         "SELECT b.slug, b.updated_at FROM boards b \
          WHERE b.perm_list = 'all' AND b.perm_read = 'all' ORDER BY b.id",
     )
+    .fetch_all(pool)
+    .await
+}
+
+/// 공개(활성) 동적 페이지(이슈 #153)
+pub async fn sitemap_pages(pool: &DbPool) -> Result<Vec<SitemapPage>, sqlx::Error> {
+    crate::framework::dialect::query_as::<SitemapPage>(
+        "SELECT slug, updated_at FROM pages WHERE enabled = ? ORDER BY id",
+    )
+    .bind(true)
     .fetch_all(pool)
     .await
 }
@@ -230,7 +259,12 @@ pub async fn feed_items(pool: &DbPool, limit: i64) -> Result<Vec<FeedItem>, sqlx
 }
 
 /// `sitemap.xml` 본문. 모든 `<loc>` 은 `base` 기준 절대 URL.
-pub fn build_sitemap(base: &str, boards: &[SitemapBoard], posts: &[SitemapPost]) -> String {
+pub fn build_sitemap(
+    base: &str,
+    boards: &[SitemapBoard],
+    posts: &[SitemapPost],
+    pages: &[SitemapPage],
+) -> String {
     let mut x = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
@@ -253,6 +287,9 @@ pub fn build_sitemap(base: &str, boards: &[SitemapBoard], posts: &[SitemapPost])
             "weekly",
             "0.6",
         );
+    }
+    for p in pages {
+        entry(format!("/page/{}", p.slug), p.updated_at, "weekly", "0.5");
     }
     x.push_str("</urlset>\n");
     x
@@ -481,7 +518,12 @@ mod tests {
                 slug: "news".into(),
                 updated_at: t,
             }],
+            &[SitemapPage {
+                slug: "about".into(),
+                updated_at: t,
+            }],
         );
+        assert!(sm.contains("<loc>http://x.dev/page/about</loc>"));
         assert!(sm.contains("<loc>http://x.dev/b/news</loc>"));
         assert!(sm.contains("<loc>http://x.dev/b/news/5</loc>"));
         assert!(sm.contains("<priority>0.8</priority>") && sm.contains("<priority>0.6</priority>"));

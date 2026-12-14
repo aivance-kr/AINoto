@@ -1,0 +1,23 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{% if id %}페이지 수정{% else %}새 페이지{% endif %}{% endblock %}
+{% block content %}
+<h1>{% if id %}페이지 수정{% else %}새 페이지{% endif %}</h1>
+{% if error %}<div class="alert alert-error" role="alert">{{ error }}</div>{% endif %}
+<form class="form" action="{% if id %}{{ base }}/{{ id }}{% else %}{{ base }}{% endif %}" method="POST">
+    {{ csrf_field() | safe }}
+    <p><label for="title">제목</label>
+    <input id="title" type="text" name="title" maxlength="200" required value="{{ p.title if p else '' }}"></p>
+    <p><label for="slug">슬러그 (영소문자·숫자·하이픈 2~100자)</label>
+    <input id="slug" type="text" name="slug" maxlength="100" required value="{{ p.slug if p else '' }}"></p>
+    {% if id %}<p class="muted">슬러그를 바꾸면 옛 주소는 404 가 됩니다. 옛 주소를 유지하려면 리다이렉트 화면에서 <code>/page/옛슬러그</code> → <code>/page/새슬러그</code> 를 등록하세요.</p>{% endif %}
+    <p><label for="content">본문</label>
+    <textarea id="content" name="content" rows="16" data-editor="tinymce" data-images="off">{{ p.content if p else '' }}</textarea></p>
+    <p><label><input type="checkbox" name="enabled" value="1"{% if not p or p.enabled %} checked{% endif %}> 공개</label></p>
+    <button type="submit" class="btn">저장</button>
+    <a href="{{ base }}">취소</a>
+</form>
+{% endblock %}
+{% block scripts %}
+<script src="/public/vendor/tinymce/tinymce.min.js" referrerpolicy="origin"></script>
+<script src="/public/js/post-editor.js"></script>
+{% endblock %}

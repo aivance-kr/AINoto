@@ -46,11 +46,15 @@ mod like_tests;
 mod login_tests;
 #[cfg(test)]
 mod me_tests;
+#[cfg(test)]
+mod menu_tests;
 pub mod models;
 #[cfg(test)]
 mod notice_tests;
 #[cfg(test)]
 mod og_tests;
+#[cfg(test)]
+mod page_tests;
 #[cfg(test)]
 mod page_visit_tests;
 #[cfg(test)]
@@ -74,6 +78,8 @@ mod seo_tests;
 #[cfg(test)]
 mod series_tests;
 pub mod services;
+#[cfg(test)]
+mod site_tests;
 #[cfg(test)]
 mod sitemap_tests;
 #[cfg(test)]

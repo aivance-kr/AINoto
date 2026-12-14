@@ -1,0 +1,17 @@
+{% extends "layouts/admin.html" %}
+{% block title %}메뉴 수정{% endblock %}
+{% block content %}
+<h1>메뉴 수정</h1>
+<form class="form" action="{{ base }}/{{ m.id }}" method="POST">
+    {{ csrf_field() | safe }}
+    <p><label for="label">이름</label>
+    <input id="label" type="text" name="label" maxlength="40" required value="{{ m.label }}"></p>
+    <p><label for="url">주소</label>
+    <input id="url" type="text" name="url" maxlength="500" required value="{{ m.url }}"></p>
+    <p><label for="sort_order">순서</label>
+    <input id="sort_order" type="number" name="sort_order" value="{{ m.sort_order }}"></p>
+    <p><label><input type="checkbox" name="enabled" value="1"{% if m.enabled %} checked{% endif %}> 사용</label></p>
+    <button type="submit" class="btn">저장</button>
+    <a href="{{ base }}">취소</a>
+</form>
+{% endblock %}

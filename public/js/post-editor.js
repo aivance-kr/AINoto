@@ -1,6 +1,9 @@
 // TinyMCE 초기화 (설치형: /public/vendor/tinymce, CDN 미사용). 서버가 저장 전에 ammonia 로 다시 정화한다.
 (function () {
   if (!window.tinymce) return;
+  // data-images="off" 인 편집기(동적 페이지)는 이미지 버튼·업로드를 끈다
+  var src0 = document.querySelector('textarea[data-editor="tinymce"]');
+  var noImages = !!src0 && src0.getAttribute('data-images') === 'off';
   tinymce.init({
     selector: 'textarea[data-editor="tinymce"]',
     base_url: '/public/vendor/tinymce',
@@ -10,11 +13,13 @@
     branding: false,
     height: 420,
     menubar: false,
-    plugins: 'link lists table code image',
-    toolbar: 'undo redo | blocks | bold italic underline strikethrough | bullist numlist blockquote | link image table | code',
+    plugins: noImages ? 'link lists table code' : 'link lists table code image',
+    toolbar: noImages
+      ? 'undo redo | blocks | bold italic underline strikethrough | bullist numlist blockquote | link table | code'
+      : 'undo redo | blocks | bold italic underline strikethrough | bullist numlist blockquote | link image table | code',
     block_formats: '본문=p; 제목 1=h1; 제목 2=h2; 제목 3=h3; 제목 4=h4',
     // 이미지 업로드: POST /upload/image (CSRF 헤더), 응답 {location}
-    automatic_uploads: true,
+    automatic_uploads: !noImages,
     images_file_types: 'jpg,jpeg,png,gif,webp',
     images_upload_handler: function (blob) {
       return new Promise(function (resolve, reject) {

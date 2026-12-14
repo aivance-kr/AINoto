@@ -9,7 +9,8 @@ pub use aileno as framework;
 
 use app::filters::{
     admin_filter::AdminFilter, admin_log::AdminLogFilter, auth_filter::AuthFilter,
-    ip_block::IpBlockFilter, theme_sync::ThemeSyncFilter, visit_stats::VisitStatsFilter,
+    ip_block::IpBlockFilter, site_sync::SiteSyncFilter, theme_sync::ThemeSyncFilter,
+    visit_stats::VisitStatsFilter,
 };
 use framework::{
     config::AppConfig,
@@ -29,6 +30,7 @@ fn routes(app: App, config: &AppConfig) -> App {
         IpBlockFilter::with_db_cache(app.db_handle(), app.cache_handle(), config.trust_proxy);
     let rate_limit = RateLimitFilter::from_config(app.cache_handle(), "global");
     let theme_sync = ThemeSyncFilter::with_db(app.db_handle());
+    let site_sync = SiteSyncFilter::with_db(app.db_handle());
     let visit_stats = VisitStatsFilter::with_db(app.db_handle(), config.trust_proxy);
     let app = app
         .register_job::<app::jobs::send_mail::SendMailJob>()
@@ -43,6 +45,8 @@ fn routes(app: App, config: &AppConfig) -> App {
         .global_filter(CsrfFilter::boxed())
         // 다른 인스턴스가 바꾼 활성 테마를 최대 5초 안에 따라간다(이슈 #116)
         .global_filter(theme_sync)
+        // 사이트 설정·메뉴도 다른 인스턴스의 변경을 최대 5초 안에 따라간다(이슈 #153)
+        .global_filter(site_sync)
         // 홈
         .get("/", app::controllers::home::index)
         // 회원가입 + 이메일 인증 (이슈 #70)
@@ -75,11 +79,28 @@ fn routes(app: App, config: &AppConfig) -> App {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_backup as abk, admin_blocked_ip as abi,
                 admin_board as ab, admin_comment as ac, admin_log as al, admin_media as amd,
-                admin_member as am, admin_plugin as ap, admin_post as apo, admin_redirect as ar,
-                admin_stats as ast, admin_theme as at, admin_totp as at2, admin_trash as atr,
-                admin_webhook as awh, admin_word as aw,
+                admin_member as am, admin_menu as amn, admin_page as apg, admin_plugin as ap,
+                admin_post as apo, admin_redirect as ar, admin_site as asi, admin_stats as ast,
+                admin_theme as at, admin_totp as at2, admin_trash as atr, admin_webhook as awh,
+                admin_word as aw,
             };
             g.get("/", a::index)
+                // 동적 페이지 (이슈 #153). 정적 경로(/pages/new)가 `:id` 보다 우선한다
+                .get("/pages", apg::index)
+                .get("/pages/new", apg::create_form)
+                .post("/pages", apg::store)
+                .get("/pages/:id/edit", apg::edit_form)
+                .post("/pages/:id", apg::update)
+                .post("/pages/:id/delete", apg::delete)
+                // GNB 메뉴 (이슈 #153)
+                .get("/menus", amn::index)
+                .post("/menus", amn::store)
+                .get("/menus/:id/edit", amn::edit_form)
+                .post("/menus/:id", amn::update)
+                .post("/menus/:id/delete", amn::delete)
+                // 사이트 설정 (이슈 #153)
+                .get("/settings", asi::index)
+                .post("/settings", asi::update)
                 // 방문 통계 (이슈 #140)
                 .get("/stats", ast::index)
                 .get("/login", aa::login_form)
@@ -203,6 +224,8 @@ fn routes(app: App, config: &AppConfig) -> App {
             "/b/:slug/:id/revisions/:rid/restore",
             app::controllers::revision::restore,
         )
+        // 동적 페이지 (이슈 #153). 공개(활성)만
+        .get("/page/:slug", app::controllers::page::show)
         // 미리보기 공유 링크 (이슈 #135). 발급·폐기는 작성자·운영자만, `/p/:token` 은 토큰이 곧 권한이다
         .get("/p/:token", app::controllers::preview::show)
         .post("/b/:slug/:id/preview", app::controllers::preview::issue)
@@ -287,6 +310,11 @@ async fn main() {
             tracing::warn!(error = %e, "부팅 시 활성 테마 적용 실패: 기본 테마로 시작");
         }
         app::filters::theme_sync::mark_synced();
+        // 사이트 설정·메뉴(이슈 #153)
+        if let Err(e) = app::services::site::refresh(&app.db_handle()).await {
+            tracing::warn!(error = %e, "사이트 설정 초기 로드 실패");
+        }
+        app::filters::site_sync::mark_synced();
         // 크론은 routes() 가 아니라 여기서 등록한다(routes() 는 부수효과 금지)
         let scheduler = Scheduler::new()
             .cron(

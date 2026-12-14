@@ -1,0 +1,31 @@
+{% extends "layouts/admin.html" %}
+{% block title %}사이트 설정{% endblock %}
+{% block content %}
+<h1>사이트 설정</h1>
+<p>비워 두면 기본값을 씁니다. 사이트명의 기본값은 <code>APP_NAME</code> 환경변수입니다.</p>
+<form class="form" action="/admin/settings" method="POST" enctype="multipart/form-data" novalidate>
+    {{ csrf_field() | safe }}
+    <p><label for="site_name">사이트명 (최대 60자)</label>
+    <input id="site_name" type="text" name="site_name" maxlength="60" value="{{ s.site_name or '' }}" placeholder="{{ default_name }}"></p>
+    <p><label for="logo">로고 (png·jpg·webp, 1MB 이하)</label>
+    <input id="logo" type="file" name="logo" accept="image/png,image/jpeg,image/webp"></p>
+    {% if s.logo_url %}
+    <p><img class="brand-logo" src="{{ s.logo_url }}" alt="현재 로고">
+    <label><input type="checkbox" name="remove_logo" value="1"> 로고 삭제</label></p>
+    {% endif %}
+    <p><label for="footer_text">푸터 문구 (최대 500자)</label>
+    <textarea id="footer_text" name="footer_text" rows="3" maxlength="500">{{ s.footer_text or '' }}</textarea></p>
+    <fieldset>
+        <legend>SNS 링크 (최대 6개, http:// 또는 https://)</legend>
+        {% for row in sns_rows %}
+        <p>
+            <label for="sns_label_{{ row.n }}">이름 {{ row.n }}</label>
+            <input id="sns_label_{{ row.n }}" type="text" name="sns_label_{{ row.n }}" maxlength="20" value="{{ row.label }}">
+            <label for="sns_url_{{ row.n }}">주소 {{ row.n }}</label>
+            <input id="sns_url_{{ row.n }}" type="text" name="sns_url_{{ row.n }}" maxlength="500" value="{{ row.url }}">
+        </p>
+        {% endfor %}
+    </fieldset>
+    <button type="submit" class="btn">저장</button>
+</form>
+{% endblock %}

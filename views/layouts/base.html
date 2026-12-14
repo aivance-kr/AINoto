@@ -11,9 +11,9 @@
     <a class="skip-link" href="#main-content">본문 바로가기</a>
     <header class="site-header">
         <div class="container">
-            <a class="brand" href="/">{{ app_name }}</a>
+            <a class="brand" href="/">{% if site is defined and site.logo_url %}<img class="brand-logo" src="{{ site.logo_url }}" alt="{{ app_name }}">{% else %}{{ app_name }}{% endif %}</a>
             <nav class="site-nav" aria-label="주 메뉴">
-                {% block nav %}<a href="/">홈</a>{% endblock %}
+                {% block nav %}{% if site is defined and site.menus %}{% for m in site.menus %}<a href="{{ m.url }}"{% if m.external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ m.label }}{% if m.external %}<span class="sr-only"> (새 창)</span>{% endif %}</a>{% endfor %}{% else %}<a href="/">홈</a>{% endif %}{% endblock %}
                 {% if user %}
                 <form class="inline-form" action="/logout" method="POST">{{ csrf_field() | safe }}<button type="submit" class="link-btn">로그아웃</button></form>
                 {% else %}
@@ -30,7 +30,10 @@
     </main>
 
     <footer class="site-footer">
-        <div class="container">{{ app_name }}</div>
+        <div class="container">
+            {% if site is defined and site.footer_text %}<p class="footer-text">{{ site.footer_text }}</p>{% else %}{{ app_name }}{% endif %}
+            {% if site is defined and site.sns %}<ul class="footer-sns">{% for s in site.sns %}<li><a href="{{ s.url }}" target="_blank" rel="noopener noreferrer">{{ s.label }}<span class="sr-only"> (새 창)</span></a></li>{% endfor %}</ul>{% endif %}
+        </div>
     </footer>
     <script src="/public/js/confirm.js"></script>
     {% block scripts %}{% endblock %}

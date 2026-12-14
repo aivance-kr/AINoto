@@ -27,7 +27,13 @@ pub async fn sitemap(ctx: Ctx) -> AppResult {
         .remember(seo::SITEMAP_KEY, seo::SITEMAP_TTL, || async {
             let boards = seo::sitemap_boards(&ctx.db).await?;
             let posts = seo::sitemap_posts(&ctx.db, seo::SITEMAP_POST_LIMIT).await?;
-            Ok::<_, AppError>(seo::build_sitemap(&seo::site_base_url(), &boards, &posts))
+            let pages = seo::sitemap_pages(&ctx.db).await?;
+            Ok::<_, AppError>(seo::build_sitemap(
+                &seo::site_base_url(),
+                &boards,
+                &posts,
+                &pages,
+            ))
         })
         .await?;
     Ok(respond(
@@ -63,7 +69,7 @@ pub async fn feed(ctx: Ctx) -> AppResult {
         .cache
         .remember(seo::FEED_KEY, seo::FEED_TTL, || async {
             let items = seo::feed_items(&ctx.db, seo::FEED_LIMIT).await?;
-            let name = crate::framework::config::AppConfig::get().app_name.clone();
+            let name = seo::site_name();
             Ok::<_, AppError>(seo::build_feed(&seo::site_base_url(), &name, &items))
         })
         .await?;
@@ -81,7 +87,7 @@ pub async fn llms(ctx: Ctx) -> AppResult {
         .remember(seo::LLMS_KEY, seo::LLMS_TTL, || async {
             let boards = seo::llms_boards(&ctx.db).await?;
             let items = seo::feed_items(&ctx.db, seo::LLMS_POST_LIMIT).await?;
-            let name = crate::framework::config::AppConfig::get().app_name.clone();
+            let name = seo::site_name();
             // 사이트 설명 기본값은 #129 의 홈 메타와 같다(APP_NAME)
             Ok::<_, AppError>(seo::build_llms(
                 &seo::site_base_url(),

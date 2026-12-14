@@ -614,6 +614,13 @@ async fn anonymous_pages_are_accessible() {
         report
             .get(&mut c, &format!("/b/list/{}", s.post), "댓글 approved")
             .await;
+        exec(
+            &pool,
+            "INSERT INTO pages (slug, title, content, enabled) \
+             VALUES ('about', '회사소개', '<h2>소개</h2><p>본문 내용</p>', TRUE)",
+        )
+        .await;
+        report.get(&mut c, "/page/about", "본문 내용").await;
         report.get(&mut c, "/series", "연재").await;
         report
             .get(&mut c, &format!("/series/{}", s.series), "연재")
@@ -698,6 +705,10 @@ async fn admin_pages_are_accessible() {
         admin_login(&mut c).await;
         for (path, marker) in [
             ("/admin".to_string(), "최근 글"),
+            ("/admin/settings".into(), "사이트명"),
+            ("/admin/menus".into(), "메뉴"),
+            ("/admin/pages".into(), "페이지"),
+            ("/admin/pages/new".into(), "슬러그"),
             ("/admin/boards".into(), "게시판 관리"),
             ("/admin/boards/new".into(), "스킨"),
             (format!("/admin/boards/{}/edit", s.board), "스킨"),

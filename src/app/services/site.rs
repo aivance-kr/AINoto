@@ -1,0 +1,248 @@
+//! 사이트 설정·메뉴 스냅샷 (이슈 #153). DB 값을 읽어 전역 뷰 값(`site`, `app_name`)으로 등록한다.
+//! 다중 인스턴스는 `SiteSyncFilter` 가 주기적으로 다시 읽는다(테마 오버레이와 같은 방식).
+
+use crate::app::models::menu::Menu;
+use crate::app::services::redirect;
+use crate::framework::db::DbPool;
+use crate::framework::view_globals;
+use serde::Serialize;
+use serde_json::json;
+use std::sync::RwLock;
+
+pub const KEY_SITE_NAME: &str = "site_name";
+pub const KEY_LOGO: &str = "logo";
+pub const KEY_FOOTER: &str = "footer_text";
+pub const KEY_SNS: &str = "sns";
+
+pub const MAX_SITE_NAME: usize = 60;
+pub const MAX_FOOTER: usize = 500;
+pub const MAX_SNS: usize = 6;
+pub const MAX_SNS_LABEL: usize = 20;
+pub const MAX_URL: usize = 500;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct SnsLink {
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MenuLink {
+    pub label: String,
+    pub url: String,
+    pub external: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SiteSnapshot {
+    pub site_name: Option<String>,
+    pub logo_url: Option<String>,
+    pub footer_text: Option<String>,
+    pub sns: Vec<SnsLink>,
+    pub menus: Vec<MenuLink>,
+}
+
+static SNAPSHOT: RwLock<Option<SiteSnapshot>> = RwLock::new(None);
+
+/// 사이트명이 설정돼 있으면 그 값, 없으면 `APP_NAME`.
+pub fn site_name() -> String {
+    SNAPSHOT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|s| s.site_name.clone())
+        .unwrap_or_else(|| crate::framework::config::AppConfig::get().app_name.clone())
+}
+
+/// 설정과 활성 메뉴를 DB 에서 읽는다.
+pub async fn load(pool: &DbPool) -> Result<SiteSnapshot, sqlx::Error> {
+    let rows: Vec<(String, String)> =
+        crate::framework::dialect::query_as("SELECT setting_key, value FROM site_settings")
+            .fetch_all(pool)
+            .await?;
+    let get = |k: &str| {
+        rows.iter()
+            .find(|(key, _)| key == k)
+            .map(|(_, v)| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let sns = get(KEY_SNS)
+        .and_then(|j| serde_json::from_str::<Vec<SnsLink>>(&j).ok())
+        .unwrap_or_default();
+    let menus: Vec<Menu> = crate::framework::dialect::query_as(
+        "SELECT * FROM menus WHERE enabled = ? ORDER BY sort_order, id",
+    )
+    .bind(true)
+    .fetch_all(pool)
+    .await?;
+    Ok(SiteSnapshot {
+        site_name: get(KEY_SITE_NAME),
+        logo_url: get(KEY_LOGO),
+        footer_text: get(KEY_FOOTER),
+        sns,
+        menus: menus
+            .into_iter()
+            .map(|m| MenuLink {
+                external: is_external(&m.url),
+                label: m.label,
+                url: m.url,
+            })
+            .collect(),
+    })
+}
+
+/// 스냅샷을 보관하고 전역 뷰 값(`site`, `app_name`)으로 등록한다.
+pub fn publish(s: &SiteSnapshot) {
+    view_globals::set(
+        "site",
+        minijinja::Value::from_serialize(json!({
+            "logo_url": s.logo_url,
+            "footer_text": s.footer_text,
+            "sns": s.sns,
+            "menus": s.menus,
+        })),
+    );
+    match &s.site_name {
+        Some(n) => view_globals::set("app_name", minijinja::Value::from(n.clone())),
+        None => view_globals::remove("app_name"),
+    }
+    *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = Some(s.clone());
+}
+
+/// DB 를 다시 읽어 등록한다. 실패하면 직전 값을 그대로 둔다.
+pub async fn refresh(pool: &DbPool) -> Result<(), sqlx::Error> {
+    let s = load(pool).await?;
+    publish(&s);
+    Ok(())
+}
+
+/// 설정 한 줄을 저장한다. `None`·빈 문자열이면 행을 지운다.
+pub async fn set_setting(pool: &DbPool, key: &str, value: Option<&str>) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    crate::framework::dialect::query("DELETE FROM site_settings WHERE setting_key = ?")
+        .bind(key)
+        .execute(&mut *tx)
+        .await?;
+    if let Some(v) = value.filter(|v| !v.is_empty()) {
+        crate::framework::dialect::query(
+            "INSERT INTO site_settings (setting_key, value) VALUES (?, ?)",
+        )
+        .bind(key)
+        .bind(v)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}
+
+/// 테스트 정리용: 보관 스냅샷과 전역 뷰 값을 지운다.
+#[cfg(test)]
+pub fn reset_for_tests() {
+    *SNAPSHOT.write().unwrap_or_else(|e| e.into_inner()) = None;
+    view_globals::remove("site");
+    view_globals::remove("app_name");
+}
+
+pub fn is_external(url: &str) -> bool {
+    let l = url.trim_start().to_ascii_lowercase();
+    l.starts_with("http://") || l.starts_with("https://")
+}
+
+/// 사이트명: 앞뒤 공백 제거 후 1~60자.
+pub fn validate_site_name(raw: &str) -> Result<String, &'static str> {
+    let v = raw.trim();
+    if v.is_empty() {
+        return Err("사이트명을 입력하세요.");
+    }
+    if v.chars().count() > MAX_SITE_NAME {
+        return Err("사이트명은 60자 이하여야 합니다.");
+    }
+    Ok(v.to_string())
+}
+
+/// 푸터 문구: 줄바꿈을 `\n` 으로 통일, 500자 이하. 빈 문자열은 "설정 없음"이다.
+pub fn validate_footer(raw: &str) -> Result<String, &'static str> {
+    let v = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let v = v.trim();
+    if v.chars().count() > MAX_FOOTER {
+        return Err("푸터 문구는 500자 이하여야 합니다.");
+    }
+    Ok(v.to_string())
+}
+
+fn bad_chars(v: &str) -> bool {
+    v.chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+}
+
+/// 외부 주소: `http(s)://호스트…` 만, 공백·제어문자·`\` 없음, 500자 이하.
+fn validate_external(v: &str) -> Result<String, &'static str> {
+    if v.chars().count() > MAX_URL || bad_chars(v) {
+        return Err("주소에 공백·제어문자를 쓸 수 없고 500자 이하여야 합니다.");
+    }
+    let rest = v.split_once("://").map(|(_, r)| r).unwrap_or_default();
+    if rest.is_empty() || rest.starts_with('/') {
+        return Err("주소에 호스트가 없습니다.");
+    }
+    Ok(v.to_string())
+}
+
+/// 메뉴 링크: 내부 경로(`/`로 시작, 쿼리·`#` 없음) 또는 `http(s)` 주소만.
+pub fn validate_link(raw: &str) -> Result<String, &'static str> {
+    let v = raw.trim();
+    if v.is_empty() {
+        return Err("주소를 입력하세요.");
+    }
+    if is_external(v) {
+        return validate_external(v);
+    }
+    redirect::validate_path(v)
+        .map_err(|_| "주소는 /로 시작하는 내부 경로이거나 http(s):// 주소여야 합니다.")
+}
+
+/// SNS 입력(이름, URL 쌍). 둘 다 빈 쌍은 건너뛰고, 하나만 비면 거부한다. 최대 6개.
+pub fn validate_sns(pairs: &[(String, String)]) -> Result<Vec<SnsLink>, &'static str> {
+    let mut out = Vec::new();
+    for (label, url) in pairs {
+        let (label, url) = (label.trim(), url.trim());
+        if label.is_empty() && url.is_empty() {
+            continue;
+        }
+        if label.is_empty() || url.is_empty() {
+            return Err("SNS 는 이름과 주소를 함께 입력하세요.");
+        }
+        if label.chars().count() > MAX_SNS_LABEL || label.chars().any(char::is_control) {
+            return Err("SNS 이름은 20자 이하여야 합니다.");
+        }
+        if !is_external(url) {
+            return Err("SNS 주소는 http:// 또는 https:// 로 시작해야 합니다.");
+        }
+        out.push(SnsLink {
+            label: label.to_string(),
+            url: validate_external(url)?,
+        });
+    }
+    if out.len() > MAX_SNS {
+        return Err("SNS 는 최대 6개입니다.");
+    }
+    Ok(out)
+}
+
+const LOGO_EXTS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+const LOGO_MIMES: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
+pub const MAX_LOGO_BYTES: usize = 1024 * 1024;
+
+/// 로고 업로드 검증: png·jpg·webp, 1MB 이하, 매직 바이트가 확장자와 맞아야 한다.
+pub fn validate_logo(f: &crate::framework::upload::UploadedFile) -> Result<(), String> {
+    let ext = f.extension();
+    if !LOGO_EXTS.contains(&ext.as_str()) || !f.is_valid_mime(&LOGO_MIMES) {
+        return Err("로고는 png, jpg, webp 이미지만 올릴 수 있습니다.".to_string());
+    }
+    if f.size() == 0 || f.size() > MAX_LOGO_BYTES {
+        return Err("로고는 1MB 이하만 올릴 수 있습니다.".to_string());
+    }
+    if !crate::app::services::upload::image_magic_ok(&ext, &f.bytes) {
+        return Err("이미지 파일이 올바르지 않습니다.".to_string());
+    }
+    Ok(())
+}

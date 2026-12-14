@@ -26,6 +26,9 @@ img { max-width: 100%; height: auto; }
 main:focus { outline: none; }
 
 main.container { padding-top: 24px; padding-bottom: 48px; min-height: 60vh; }
+.brand-logo { max-height: 36px; width: auto; vertical-align: middle; }
+.footer-text { margin: 0; white-space: pre-line; }
+.footer-sns { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; padding: 0; }
 .site-footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; padding: 20px 0; }
 
 .alert { padding: 12px 16px; border-radius: var(--radius); margin-bottom: 20px; border: 1px solid; }

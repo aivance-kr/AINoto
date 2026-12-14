@@ -1,0 +1,42 @@
+{% extends "layouts/admin.html" %}
+{% block title %}메뉴{% endblock %}
+{% block content %}
+<h1>메뉴</h1>
+<p>상단 메뉴입니다. 활성 메뉴가 하나라도 있으면 "홈" 링크 대신 이 목록이 보입니다(최대 {{ max }}개). 주소는 <code>/로 시작하는 내부 경로</code> 또는 <code>http(s)://</code> 주소입니다. 번호가 작을수록 앞에 놓입니다.</p>
+<form class="board-search" action="{{ base }}" method="POST">
+    {{ csrf_field() | safe }}
+    <label class="sr-only" for="label">이름</label>
+    <input id="label" type="text" name="label" maxlength="40" required placeholder="회사소개">
+    <label class="sr-only" for="url">주소</label>
+    <input id="url" type="text" name="url" maxlength="500" required placeholder="/page/about">
+    <label class="sr-only" for="sort_order">순서</label>
+    <input id="sort_order" type="number" name="sort_order" value="0" aria-label="순서">
+    <label><input type="checkbox" name="enabled" value="1" checked> 사용</label>
+    <button type="submit" class="btn">추가</button>
+</form>
+{% if items %}
+<table class="admin-table">
+    <thead><tr><th>순서</th><th>이름</th><th>주소</th><th>사용</th><th>관리</th></tr></thead>
+    <tbody>
+    {% for m in items %}
+        <tr>
+            <td>{{ m.sort_order }}</td>
+            <td>{{ m.label }}</td>
+            <td>{{ m.url }}</td>
+            <td>{% if m.enabled %}사용{% else %}숨김{% endif %}</td>
+            <td>
+                <a class="btn" href="{{ base }}/{{ m.id }}/edit">수정</a>
+                <form class="inline-form" action="{{ base }}/{{ m.id }}/delete" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-danger" data-confirm="이 메뉴를 삭제할까요?">삭제</button>
+                </form>
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>등록된 메뉴가 없습니다.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}

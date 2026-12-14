@@ -105,7 +105,7 @@ pub fn attachment_max_bytes() -> usize {
 }
 
 /// 파일 앞부분(매직 바이트)이 확장자가 말하는 이미지 형식과 맞는지
-fn image_magic_ok(ext: &str, b: &[u8]) -> bool {
+pub(crate) fn image_magic_ok(ext: &str, b: &[u8]) -> bool {
     match ext {
         "jpg" | "jpeg" => b.starts_with(&[0xFF, 0xD8, 0xFF]),
         "png" => b.starts_with(&[0x89, b'P', b'N', b'G']),
