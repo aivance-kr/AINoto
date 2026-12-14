@@ -15,6 +15,13 @@ const SELECT_ITEM: &str = "SELECT p.id, p.title, p.summary, CASE WHEN f.path LIK
      FROM posts p LEFT JOIN users u ON u.id = p.user_id \
      LEFT JOIN files f ON f.id = p.thumbnail_file_id";
 
+/// FAQ 스킨 전용 SELECT: `SELECT_ITEM` 과 컬럼 목록이 같고 `p.content` 만 끝에 더한다.
+/// 컬럼을 바꾸면 `SELECT_ITEM`·`Row` 와 함께 고친다. 목록·공지 외 경로(인기글·관련 글·아카이브)는 쓰지 않는다.
+const SELECT_ITEM_WITH_CONTENT: &str = "SELECT p.id, p.title, p.summary, CASE WHEN f.path LIKE 'storage/%' THEN CONCAT('/img/', f.id) ELSE f.path END AS thumbnail, p.view_count, p.comment_count, p.like_count, \
+     p.created_at, COALESCE(u.nickname, '') AS nickname, p.is_secret, p.user_id, p.content \
+     FROM posts p LEFT JOIN users u ON u.id = p.user_id \
+     LEFT JOIN files f ON f.id = p.thumbnail_file_id";
+
 #[derive(Debug, FromRow)]
 struct Row {
     id: i64,
@@ -28,6 +35,14 @@ struct Row {
     nickname: String,
     is_secret: bool,
     user_id: i64,
+}
+
+/// `Row` + 본문 (FAQ 스킨 전용)
+#[derive(Debug, FromRow)]
+struct RowWithContent {
+    #[sqlx(flatten)]
+    row: Row,
+    content: String,
 }
 
 /// 템플릿에 넘기는 목록 항목 (날짜는 Asia/Seoul 문자열)
@@ -47,6 +62,10 @@ pub struct PostItem {
     pub user_id: i64,
     /// 열람 권한 없는 비밀글. 제목·요약·썸네일은 가려져 있고 상세 링크를 걸지 않는다.
     pub locked: bool,
+    /// 정화된 본문 HTML. FAQ 스킨 경로에서만 채워지고, 그 외 경로·`locked` 항목은 빈 문자열이다.
+    /// 구버전 캐시(인기글) JSON 에 없는 필드라 `default` 로 흡수한다.
+    #[serde(default)]
+    pub content_html: String,
 }
 
 /// `locked` 항목에 제목 대신 보여 주는 문구
@@ -94,6 +113,7 @@ pub async fn search(
     q: &ListQuery,
     per_page: u32,
     viewer: Viewer,
+    include_content: bool,
 ) -> Result<(Vec<PostItem>, i64), sqlx::Error> {
     let (mut cond, n) = filter(q);
     // 검색 결과·건수에서는 비밀글을 아예 뺀다(매칭 여부만으로 내용이 드러난다).
@@ -124,21 +144,45 @@ pub async fn search(
     let total = cq.fetch_one(pool).await?;
 
     let offset = u64::from(q.page - 1) * u64::from(per_page);
-    let sql =
-        format!("{SELECT_ITEM} WHERE p.board_id = ?{cond} ORDER BY p.id DESC LIMIT ? OFFSET ?");
-    let mut lq = crate::framework::dialect::query_as::<Row>(&sql).bind(board_id);
-    for _ in 0..n {
-        lq = lq.bind(&pattern);
-    }
-    if let Some(id) = owner {
-        lq = lq.bind(id);
-    }
-    let rows = lq
-        .bind(i64::from(per_page))
-        .bind(offset as i64)
-        .fetch_all(pool)
-        .await?;
-    let items = rows.into_iter().map(|r| PostItem::new(r, viewer)).collect();
+    let select = if include_content {
+        SELECT_ITEM_WITH_CONTENT
+    } else {
+        SELECT_ITEM
+    };
+    let sql = format!("{select} WHERE p.board_id = ?{cond} ORDER BY p.id DESC LIMIT ? OFFSET ?");
+    let items = if include_content {
+        let mut lq = crate::framework::dialect::query_as::<RowWithContent>(&sql).bind(board_id);
+        for _ in 0..n {
+            lq = lq.bind(&pattern);
+        }
+        if let Some(id) = owner {
+            lq = lq.bind(id);
+        }
+        let rows = lq
+            .bind(i64::from(per_page))
+            .bind(offset as i64)
+            .fetch_all(pool)
+            .await?;
+        rows.into_iter()
+            .map(|r| PostItem::new(r.row, Some(r.content), viewer))
+            .collect()
+    } else {
+        let mut lq = crate::framework::dialect::query_as::<Row>(&sql).bind(board_id);
+        for _ in 0..n {
+            lq = lq.bind(&pattern);
+        }
+        if let Some(id) = owner {
+            lq = lq.bind(id);
+        }
+        let rows = lq
+            .bind(i64::from(per_page))
+            .bind(offset as i64)
+            .fetch_all(pool)
+            .await?;
+        rows.into_iter()
+            .map(|r| PostItem::new(r, None, viewer))
+            .collect()
+    };
     Ok((items, total))
 }
 
@@ -148,31 +192,60 @@ pub async fn notices(
     pool: &DbPool,
     board_id: i64,
     viewer: Viewer,
+    include_content: bool,
 ) -> Result<Vec<PostItem>, sqlx::Error> {
     let (secret, owner) = secret_filter(viewer);
+    let select = if include_content {
+        SELECT_ITEM_WITH_CONTENT
+    } else {
+        SELECT_ITEM
+    };
     let sql = format!(
-        "{SELECT_ITEM} WHERE p.board_id = ? AND p.is_notice = TRUE AND p.deleted_at IS NULL{secret}{} \
+        "{select} WHERE p.board_id = ? AND p.is_notice = TRUE AND p.deleted_at IS NULL{secret}{} \
          ORDER BY p.id DESC LIMIT ?",
         scheduled_publish::viewer_filter("p", viewer)
     );
-    let mut q = crate::framework::dialect::query_as::<Row>(&sql).bind(board_id);
-    if let Some(id) = owner {
-        q = q.bind(id);
+    if include_content {
+        let mut q = crate::framework::dialect::query_as::<RowWithContent>(&sql).bind(board_id);
+        if let Some(id) = owner {
+            q = q.bind(id);
+        }
+        let rows = q
+            .bind(super::post_write::MAX_NOTICES)
+            .fetch_all(pool)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| PostItem::new(r.row, Some(r.content), viewer))
+            .collect())
+    } else {
+        let mut q = crate::framework::dialect::query_as::<Row>(&sql).bind(board_id);
+        if let Some(id) = owner {
+            q = q.bind(id);
+        }
+        let rows = q
+            .bind(super::post_write::MAX_NOTICES)
+            .fetch_all(pool)
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| PostItem::new(r, None, viewer))
+            .collect())
     }
-    let rows = q
-        .bind(super::post_write::MAX_NOTICES)
-        .fetch_all(pool)
-        .await?;
-    Ok(rows.into_iter().map(|r| PostItem::new(r, viewer)).collect())
 }
 
 impl PostItem {
-    fn new(r: Row, viewer: Viewer) -> Self {
+    /// `content` 는 FAQ 경로에서만 넘긴다. 비밀글 `locked` 이면 비우고, 아니면 상세 화면과 같이 렌더 시점에 정화한다.
+    fn new(r: Row, content: Option<String>, viewer: Viewer) -> Self {
         let locked = !policy::can_read_secret(r.is_secret, r.user_id, viewer);
         let (title, summary, thumbnail) = if locked {
             (SECRET_TITLE.to_string(), String::new(), None)
         } else {
             (r.title, r.summary, r.thumbnail)
+        };
+        let content_html = match content {
+            Some(c) if !locked => super::html_sanitizer::sanitize(&c),
+            _ => String::new(),
         };
         PostItem {
             id: r.id,
@@ -187,6 +260,7 @@ impl PostItem {
             is_secret: r.is_secret,
             user_id: r.user_id,
             locked,
+            content_html,
         }
     }
 }
@@ -254,7 +328,7 @@ async fn popular(pool: &DbPool, board_id: i64) -> Result<Vec<PostItem>, sqlx::Er
         .await?;
     Ok(rows
         .into_iter()
-        .map(|r| PostItem::new(r, Viewer::Guest))
+        .map(|r| PostItem::new(r, None, Viewer::Guest))
         .collect())
 }
 
@@ -292,7 +366,7 @@ pub async fn related(
         .into_iter()
         .filter_map(|r| {
             let pos = ids.iter().position(|i| *i == r.id)?;
-            Some((pos, PostItem::new(r, Viewer::Guest)))
+            Some((pos, PostItem::new(r, None, Viewer::Guest)))
         })
         .collect();
     items.sort_by_key(|(pos, _)| *pos);
@@ -364,7 +438,9 @@ pub async fn archive(
     .fetch_all(pool)
     .await?;
     Ok((
-        rows.into_iter().map(|r| PostItem::new(r, viewer)).collect(),
+        rows.into_iter()
+            .map(|r| PostItem::new(r, None, viewer))
+            .collect(),
         total,
     ))
 }

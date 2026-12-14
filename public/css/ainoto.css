@@ -119,6 +119,7 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
 .faq-notice { background: #eef3fb; }
 .faq-answer { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .faq-answer p { margin: 4px 0; }
+.faq-answer img { max-width: 100%; height: auto; }
 .post-content { margin: 24px 0; overflow-wrap: anywhere; }
 .post-content img { max-width: 100%; height: auto; }
 .tag { margin-right: 6px; }

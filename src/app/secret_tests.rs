@@ -83,6 +83,12 @@ async fn list_masks_secret_posts_in_both_skins() {
                 let r = as_user(&c, email).await.get(&url).await;
                 assert!(r.body.contains("숨김제목"), "{skin} {email}");
                 assert!(r.body.contains(&link), "{skin} {email}");
+                // FAQ 는 목록에 본문까지 싣는다. 열람 권한이 있는 작성자·운영자에게는 보여야 한다.
+                assert_eq!(
+                    r.body.contains("숨김본문"),
+                    skin == "faq",
+                    "{skin} {email} 본문"
+                );
             }
         }
     })
@@ -106,6 +112,11 @@ async fn secret_notice_is_hidden_from_unauthorized() {
                 let r = as_user(&c, email).await.get(&url).await;
                 assert!(r.body.contains("data-notice"), "{skin} {email}");
                 assert!(r.body.contains("숨김제목"), "{skin} {email}");
+                assert_eq!(
+                    r.body.contains("숨김본문"),
+                    skin == "faq",
+                    "{skin} {email} 본문"
+                );
             }
         }
     })

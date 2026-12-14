@@ -194,6 +194,57 @@ async fn all_skins_render() {
 }
 
 #[tokio::test]
+async fn faq_list_embeds_sanitized_content_only_for_faq() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let evil = r#"<p>FAQ고유본문</p><script>alert(1)</script><img src="/x.png" onerror="alert(2)"><a href="javascript:alert(3)">클릭</a>"#;
+        for (slug, skin) in [("qna", "faq"), ("plain", "list"), ("blogs", "blog"), ("gal", "gallery")] {
+            let b = add_board(&pool, slug, skin, "all", "all").await;
+            let p = add_post(&pool, b, u, "질문", evil).await;
+            // 공지도 본문을 펼친다
+            crate::framework::dialect::query("UPDATE posts SET is_notice = TRUE WHERE id = ?")
+                .bind(p)
+                .execute(&pool)
+                .await
+                .unwrap();
+            add_post(&pool, b, u, "일반질문", evil).await;
+            let r = c.get(&format!("/b/{slug}")).await;
+            assert_eq!(r.status, 200);
+            if skin == "faq" {
+                assert_eq!(r.body.matches("<p>FAQ고유본문</p>").count(), 2, "공지·일반 모두: {}", r.body);
+                let list = r.body.split("faq-list").nth(1).and_then(|t| t.split("</main>").next()).unwrap_or_default();
+                for bad in ["<script", "alert(", "onerror", "javascript:"] {
+                    assert!(!list.contains(bad), "{bad} 가 남아 있다: {}", r.body);
+                }
+            } else {
+                assert!(!r.body.contains("FAQ고유본문"), "{skin} 에는 본문이 실리면 안 된다");
+            }
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn faq_list_hides_content_without_read_permission() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let b = add_board(&pool, "qna", "faq", "all", "member").await;
+        add_post(&pool, b, u, "질문", "<p>회원전용본문</p>").await;
+        let r = c.get("/b/qna").await;
+        assert_eq!(r.status, 200);
+        assert!(r.body.contains("질문"));
+        assert!(!r.body.contains("회원전용본문"), "비회원 목록에 본문 노출");
+        login(&mut c, "a@test.dev").await;
+        let r = c.get("/b/qna").await;
+        assert!(
+            r.body.contains("회원전용본문"),
+            "회원 목록에는 본문이 있어야 한다"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn not_found_cases() {
     with_app(|mut c, pool| async move {
         let u = add_user(&pool, "a@test.dev", "active").await;

@@ -108,6 +108,22 @@ pub(crate) fn page_links_with(
         .collect()
 }
 
+/// FAQ 스킨은 목록에 본문 전체를 싣는다. 한 글 본문이 최대 1MB(`MAX_CONTENT_BYTES`)이고
+/// 공지(최대 `MAX_NOTICES`건)도 함께 실리므로, 일반 상한(100건)을 그대로 쓰면 응답이 지나치게 커진다.
+/// 그래서 FAQ 스킨만 페이지당 건수를 이 값으로 한 번 더 제한한다(관리자 폼 검증은 다른 스킨과 공유하므로 그대로 둔다).
+/// 운영 데이터를 보고 조정할 수 있게 상수 한 곳에서만 바꾼다.
+const FAQ_MAX_PER_PAGE: u32 = 20;
+
+/// 스킨별 실제 페이지당 건수
+fn effective_per_page(skin: &str, per_page: i16) -> u32 {
+    let n = u32::try_from(per_page).unwrap_or(20).clamp(1, 100);
+    if skin == "faq" {
+        n.min(FAQ_MAX_PER_PAGE)
+    } else {
+        n
+    }
+}
+
 pub async fn index(ctx: Ctx) -> AppResult {
     let board = load_board(&ctx).await?;
     let viewer = policy::viewer(&ctx).await;
@@ -117,11 +133,14 @@ pub async fn index(ctx: Ctx) -> AppResult {
         return Err(policy::denied(viewer, &format!("{base}{}", lq.to_query())));
     }
 
-    let per_page = u32::try_from(board.per_page).unwrap_or(20).clamp(1, 100);
-    let (posts, total) = board_search::search(&ctx.db, board.id, &lq, per_page, viewer).await?;
+    let per_page = effective_per_page(&board.skin, board.per_page);
+    // 본문은 FAQ 스킨이고 상세 열람 권한(perm_read)도 있을 때만 싣는다(목록만 볼 수 있는 열람자에게 본문이 새지 않게)
+    let include_content = board.skin == "faq" && policy::can_read(&board, viewer);
+    let (posts, total) =
+        board_search::search(&ctx.db, board.id, &lq, per_page, viewer, include_content).await?;
     // 공지는 검색이 아닌 1페이지에서만 상단에 고정한다
     let notices = if lq.page == 1 && !lq.has_search() {
-        board_search::notices(&ctx.db, board.id, viewer).await?
+        board_search::notices(&ctx.db, board.id, viewer, include_content).await?
     } else {
         Vec::new()
     };
@@ -455,6 +474,14 @@ pub(super) async fn render_detail(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn faq_per_page_is_capped_but_others_are_not() {
+        assert_eq!(effective_per_page("faq", 100), FAQ_MAX_PER_PAGE);
+        assert_eq!(effective_per_page("faq", 5), 5);
+        assert_eq!(effective_per_page("list", 100), 100);
+        assert_eq!(effective_per_page("blog", 0), 1);
+    }
 
     #[test]
     fn slug_rules() {

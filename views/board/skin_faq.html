@@ -13,7 +13,7 @@
     {% for p in notices %}
     <details class="faq-item faq-notice" data-notice>
         <summary id="faq-q-{{ p.id }}"><span class="badge-notice">공지</span> {{ p.title }}</summary>
-        <div class="faq-answer">{% if p.summary %}<p>{{ p.summary }}</p>{% endif %}<p><a id="faq-a-{{ p.id }}" href="{{ base }}/{{ p.id }}{{ list_query }}" aria-labelledby="faq-q-{{ p.id }} faq-a-{{ p.id }}">자세히 보기</a></p></div>
+        <div class="faq-answer">{% if p.content_html %}{{ p.content_html | safe }}{% elif p.summary %}<p>{{ p.summary }}</p>{% endif %}<p><a id="faq-a-{{ p.id }}" href="{{ base }}/{{ p.id }}{{ list_query }}" aria-labelledby="faq-q-{{ p.id }} faq-a-{{ p.id }}">자세히 보기</a></p></div>
     </details>
     {% endfor %}
     {% for p in posts %}
@@ -22,7 +22,7 @@
     {% else %}
     <details class="faq-item">
         <summary id="faq-q-{{ p.id }}">{{ p.title }}</summary>
-        <div class="faq-answer">{% if p.summary %}<p>{{ p.summary }}</p>{% endif %}<p><a id="faq-a-{{ p.id }}" href="{{ base }}/{{ p.id }}{{ list_query }}" aria-labelledby="faq-q-{{ p.id }} faq-a-{{ p.id }}">자세히 보기</a> <span class="muted">· {{ p.created_at }}</span></p></div>
+        <div class="faq-answer">{% if p.content_html %}{{ p.content_html | safe }}{% elif p.summary %}<p>{{ p.summary }}</p>{% endif %}<p><a id="faq-a-{{ p.id }}" href="{{ base }}/{{ p.id }}{{ list_query }}" aria-labelledby="faq-q-{{ p.id }} faq-a-{{ p.id }}">자세히 보기</a> <span class="muted">· {{ p.created_at }}</span></p></div>
     </details>
     {% endif %}
     {% endfor %}
