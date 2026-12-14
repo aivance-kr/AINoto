@@ -1,0 +1,36 @@
+{% extends "layouts/base.html" %}
+{% block title %}소셜 계정 연동 · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>소셜 계정 연동</h1>
+
+{% if is_admin %}
+<p>운영자 계정은 소셜 연동을 쓸 수 없습니다.</p>
+{% else %}
+<h2>연동된 계정</h2>
+{% if linked %}
+<ul class="social-linked">
+    {% for p in linked %}
+    <li>
+        {{ p.label }}
+        <form action="/me/social/{{ p.slug }}/unlink" method="POST">
+            {{ csrf_field() | safe }}
+            <button type="submit" class="btn btn-secondary">연동 해제</button>
+        </form>
+    </li>
+    {% endfor %}
+</ul>
+{% else %}
+<p>연동된 소셜 계정이 없습니다.</p>
+{% endif %}
+
+{% if connectable %}
+<h2>연동할 수 있는 계정</h2>
+<div class="social-login">
+    {% for p in connectable %}<a class="btn btn-secondary" href="/auth/{{ p.slug }}?mode=link">{{ p.label }} 연동하기</a>
+    {% endfor %}
+</div>
+{% endif %}
+{% endif %}
+
+<p><a href="/me">내 정보로 돌아가기</a></p>
+{% endblock %}

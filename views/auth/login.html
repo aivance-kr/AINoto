@@ -16,5 +16,11 @@
     </div>
     <button type="submit" class="btn">로그인</button>
 </form>
+{% if social_providers %}
+<div class="social-login">
+    {% for p in social_providers %}<a class="btn btn-secondary" href="{{ p.href }}">{{ p.label }}로 계속하기</a>
+    {% endfor %}
+</div>
+{% endif %}
 <p><a href="/register">회원가입</a> · <a href="/verify-email/resend">인증 메일 다시 받기</a></p>
 {% endblock %}

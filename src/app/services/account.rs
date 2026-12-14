@@ -41,7 +41,7 @@ pub async fn set_password_hash(
 }
 
 /// 회원을 탈퇴 처리한다: 행은 남기고 이메일·닉네임을 익명화, 비밀번호 해시를 비우며,
-/// 미사용 이메일 토큰을 폐기한다(한 트랜잭션). 글·댓글은 user_id 로 그대로 남는다.
+/// 미사용 이메일 토큰·소셜 연동을 폐기한다(한 트랜잭션). 글·댓글은 user_id 로 그대로 남는다.
 /// 이미 탈퇴했거나 없는 회원이면 `false`(멱등). 세션 파기는 호출자 몫이며,
 /// 남은 세션은 `AuthFilter` 가 다음 요청에서 상태를 재확인해 거부한다.
 pub async fn withdraw_user(pool: &DbPool, user_id: i64) -> Result<bool, sqlx::Error> {
@@ -71,6 +71,10 @@ pub async fn withdraw_user_tx(
         return Ok(false);
     }
     crate::framework::dialect::query("DELETE FROM email_tokens WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    crate::framework::dialect::query("DELETE FROM social_accounts WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut **tx)
         .await?;

@@ -143,6 +143,7 @@ async fn migrations_apply_and_roll_back() {
             "series",
             "series_posts",
             "site_settings",
+            "social_accounts",
             "tags",
             "themes",
             "users",

@@ -307,10 +307,28 @@ where
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
     let _lock = APP_LOCK.write().await;
-    run_app(body).await;
+    run_app_with(|app| app, body).await;
+}
+
+/// `with_app_exclusive` 와 같지만 테스트 전용 라우트를 `extra` 로 덧붙인다(세션 값을 직접 조작하는 테스트용).
+pub(super) async fn with_app_exclusive_extra<F, Fut>(extra: fn(App) -> App, body: F)
+where
+    F: FnOnce(Client, DbPool) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let _lock = APP_LOCK.write().await;
+    run_app_with(extra, body).await;
 }
 
 async fn run_app<F, Fut>(body: F)
+where
+    F: FnOnce(Client, DbPool) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    run_app_with(|app| app, body).await;
+}
+
+async fn run_app_with<F, Fut>(extra: fn(App) -> App, body: F)
 where
     F: FnOnce(Client, DbPool) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
@@ -320,7 +338,8 @@ where
         let config = AppConfig::get();
         let app = App::with_pool(config, pool.clone()).view_dir("views");
         let guard = AuthFilter::with_db(app.db_handle());
-        let app = crate::routes(app, config).group("/my", &[guard], |g| g.get("/page", protected));
+        let app =
+            extra(crate::routes(app, config)).group("/my", &[guard], |g| g.get("/page", protected));
         let client = Client {
             router: app.into_router(),
             cookies: BTreeMap::new(),

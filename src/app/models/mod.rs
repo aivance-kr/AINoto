@@ -22,6 +22,7 @@ pub mod preview_token;
 pub mod series;
 pub mod series_post;
 pub mod site_setting;
+pub mod social_account;
 pub mod tag;
 pub mod theme;
 pub mod user;

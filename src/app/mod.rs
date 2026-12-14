@@ -85,6 +85,8 @@ mod site_tests;
 #[cfg(test)]
 mod sitemap_tests;
 #[cfg(test)]
+mod social_tests;
+#[cfg(test)]
 mod theme_tests;
 #[cfg(test)]
 mod trash_tests;

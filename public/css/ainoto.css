@@ -162,3 +162,4 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
 .popup h2 { margin-top: 0; }
 .popup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-bottom: 0; }
 body:has(dialog.popup[open]) { overflow: hidden; }
+.social-login { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }

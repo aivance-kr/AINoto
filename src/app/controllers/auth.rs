@@ -1,9 +1,10 @@
 //! 회원가입 + 이메일 인증 (PRD M-01·M-02, TRD §5.1).
 
 use crate::app::jobs::send_mail::SendMailJob;
-use crate::app::services::auth::{referer_path, safe_next, verify_password};
+use crate::app::services::auth::{percent_encode, referer_path, safe_next, verify_password};
 use crate::app::services::email_verification as ev;
 use crate::app::services::policy::{viewer, Viewer};
+use crate::app::services::social_config::enabled_providers;
 
 use crate::app::services::password_reset as pr;
 use crate::app::services::spam;
@@ -47,11 +48,28 @@ async fn send_verify_mail(ctx: &Ctx, to: &str, nickname: &str, raw: &str) {
     .await;
 }
 
+/// 설정된 소셜 로그인 제공자 목록(`[{slug,label,href}]`). 화면 버튼용.
+/// `next` 는 호출부에서 이미 검증된 값이며 여기서 퍼센트 인코딩해 `href` 에 붙인다.
+fn social_providers(next: &str) -> Vec<minijinja::Value> {
+    let q = percent_encode(next);
+    enabled_providers()
+        .into_iter()
+        .map(|p| {
+            let href = format!("/auth/{}?next={q}", p.slug());
+            minijinja::context! { slug => p.slug(), label => p.label(), href }
+        })
+        .collect()
+}
+
 pub async fn register_form(ctx: Ctx) -> AppResult {
     let captcha_question = spam::issue_captcha(&ctx).await?;
+    let next = ctx
+        .get("next")
+        .and_then(|n| safe_next(n))
+        .unwrap_or_else(|| "/".to_string());
     ctx.view(
         "auth/register.html",
-        minijinja::context! { captcha_question },
+        minijinja::context! { captcha_question, next, social_providers => social_providers(&next) },
     )
 }
 
@@ -241,10 +259,19 @@ fn resolve_next(ctx: &Ctx, requested: Option<&str>) -> String {
         .unwrap_or_else(|| "/".to_string())
 }
 
-fn login_view(ctx: &Ctx, next: &str, email: &str, error: Option<&str>, pending: bool) -> AppResult {
+pub(super) fn login_view(
+    ctx: &Ctx,
+    next: &str,
+    email: &str,
+    error: Option<&str>,
+    pending: bool,
+) -> AppResult {
     ctx.view(
         "auth/login.html",
-        minijinja::context! { next, email, login_error => error, pending },
+        minijinja::context! {
+            next, email, login_error => error, pending,
+            social_providers => social_providers(next),
+        },
     )
 }
 

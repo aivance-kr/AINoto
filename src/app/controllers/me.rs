@@ -4,11 +4,16 @@ use crate::app::services::account;
 use crate::app::services::auth::verify_password;
 use crate::app::services::email_verification as ev;
 use crate::app::services::policy::{viewer, Viewer};
+use crate::app::services::social_auth::{self, UnlinkResult};
+use crate::app::services::social_config::{enabled_providers, Provider};
 use crate::framework::core::{AppError, AppResult, Ctx};
+use axum::http::StatusCode;
 
 /// 현재 비밀번호 시도 제한(계정당)
 const PW_MAX: i64 = 5;
 const PW_WINDOW_SECS: u64 = 900;
+/// 소셜 연동 관리 화면
+const SOCIAL_PAGE: &str = "/me/social";
 
 /// 로그인 회원 id. 필터가 이미 막지만 DB 재확인 결과가 Guest 면 로그인으로 보낸다.
 async fn current_id(ctx: &Ctx) -> Option<i64> {
@@ -170,4 +175,79 @@ pub async fn withdraw(ctx: Ctx) -> AppResult {
     }
     ctx.session.destroy().await;
     ctx.redirect("/")
+}
+
+/// 화면에 넘기는 제공자 한 줄(slug·표시 이름)
+#[derive(serde::Serialize)]
+struct ProviderItem {
+    slug: &'static str,
+    label: &'static str,
+}
+
+impl From<Provider> for ProviderItem {
+    fn from(p: Provider) -> Self {
+        ProviderItem {
+            slug: p.slug(),
+            label: p.label(),
+        }
+    }
+}
+
+/// GET /me/social — 연동된 제공자(해제 버튼)와 연동할 수 있는 제공자(연동 링크) 목록 (#145, spec §5.8)
+pub async fn social(ctx: Ctx) -> AppResult {
+    let (id, is_admin) = match viewer(&ctx).await {
+        Viewer::Member(id) => (id, false),
+        Viewer::Admin(id) => (id, true),
+        Viewer::Guest => return ctx.redirect("/login"),
+    };
+    // 운영자 계정은 소셜 연동을 쓰지 않는다(spec §5.2): 목록·버튼 없이 안내만
+    let (linked, connectable) = if is_admin {
+        (Vec::new(), Vec::new())
+    } else {
+        // 설정이 빠진 제공자라도 이미 연동돼 있으면 해제할 수 있게 보여 준다
+        let linked: Vec<Provider> = social_auth::linked_providers(&ctx.db, id)
+            .await?
+            .iter()
+            .filter_map(|s| Provider::parse(s))
+            .collect();
+        let connectable: Vec<ProviderItem> = enabled_providers()
+            .into_iter()
+            .filter(|p| !linked.contains(p))
+            .map(ProviderItem::from)
+            .collect();
+        let linked: Vec<ProviderItem> = linked.into_iter().map(ProviderItem::from).collect();
+        (linked, connectable)
+    };
+    ctx.view(
+        "me/social.html",
+        minijinja::context! { user => true, is_admin, linked, connectable },
+    )
+}
+
+/// POST /me/social/:provider/unlink — 연동 해제(spec §5.9). 미지원 제공자는 404.
+pub async fn social_unlink(ctx: Ctx) -> AppResult {
+    let p = ctx
+        .param("provider")
+        .and_then(|s| Provider::parse(s))
+        .ok_or((StatusCode::NOT_FOUND, "페이지를 찾을 수 없습니다."))?;
+    let id = match viewer(&ctx).await {
+        Viewer::Member(id) => id,
+        Viewer::Admin(_) => {
+            ctx.session
+                .set_flashdata("error", "운영자 계정은 소셜 연동을 쓸 수 없습니다.")
+                .await?;
+            return ctx.redirect(SOCIAL_PAGE);
+        }
+        Viewer::Guest => return ctx.redirect("/login"),
+    };
+    let (kind, msg) = match social_auth::unlink_account(&ctx.db, id, p).await? {
+        UnlinkResult::Unlinked => ("success", format!("{} 연동을 해제했습니다.", p.label())),
+        UnlinkResult::NotLinked => ("error", "연동되지 않은 계정입니다.".to_string()),
+        UnlinkResult::LastLoginMethod => (
+            "error",
+            "마지막 로그인 수단이라 해제할 수 없습니다. 비밀번호를 먼저 설정하세요(로그아웃 후 '비밀번호 찾기'에서 설정할 수 있습니다).".to_string(),
+        ),
+    };
+    ctx.session.set_flashdata(kind, msg).await?;
+    ctx.redirect(SOCIAL_PAGE)
 }

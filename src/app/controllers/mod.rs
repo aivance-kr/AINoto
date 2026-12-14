@@ -36,4 +36,5 @@ pub mod preview;
 pub mod revision;
 pub mod seo;
 pub mod series;
+pub mod social_auth;
 pub mod upload;
