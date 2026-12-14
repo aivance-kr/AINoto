@@ -69,11 +69,6 @@ async fn render_form(
 ) -> AppResult {
     let viewer = policy::viewer(ctx).await;
     let is_admin = matches!(viewer, Viewer::Admin(_));
-    let captcha_question = if spam::needs_captcha(ctx, viewer).await? {
-        Some(spam::issue_captcha(ctx).await?)
-    } else {
-        None
-    };
     let attachment_count = match post_id {
         Some(id) => upload::attachment_count(&ctx.db, id).await?,
         None => 0,
@@ -128,7 +123,6 @@ async fn render_form(
             is_notice => v.is_notice,
             is_secret => v.is_secret,
             is_admin,
-            captcha_question,
             attachment_count,
             form_error => error,
             cancel_url => format!("/b/{}{}", board.slug, lq.to_query()),
@@ -277,8 +271,6 @@ async fn emit_post_deleted(ctx: &Ctx, board: &Board, post: &Post) {
     .await;
 }
 
-const CAPTCHA_ERROR: &str = "자동가입 방지 답이 올바르지 않습니다.";
-
 pub async fn write_form(ctx: Ctx) -> AppResult {
     let board = load_board(&ctx).await?;
     let viewer = policy::viewer(&ctx).await;
@@ -319,18 +311,6 @@ pub async fn store(ctx: Ctx) -> AppResult {
             .set_flashdata("success", "글을 등록했습니다.")
             .await?;
         return ctx.redirect(&format!("/b/{}{}", board.slug, lq.with_page(1).to_query()));
-    }
-    if spam::needs_captcha(&ctx, viewer).await? && !spam::verify_captcha(&ctx).await? {
-        return render_form(
-            &ctx,
-            &board,
-            &lq,
-            &action,
-            None,
-            form_values(&ctx),
-            Some(CAPTCHA_ERROR.into()),
-        )
-        .await;
     }
     let input = match build_input(&ctx, matches!(viewer, Viewer::Admin(_))) {
         Ok(i) => i,
@@ -418,18 +398,6 @@ pub async fn update(ctx: Ctx) -> AppResult {
             .set_flashdata("success", "글을 수정했습니다.")
             .await?;
         return ctx.redirect(&format!("/b/{}/{}{}", board.slug, post.id, lq.to_query()));
-    }
-    if spam::needs_captcha(&ctx, viewer).await? && !spam::verify_captcha(&ctx).await? {
-        return render_form(
-            &ctx,
-            &board,
-            &lq,
-            &action,
-            Some(post.id),
-            form_values(&ctx),
-            Some(CAPTCHA_ERROR.into()),
-        )
-        .await;
     }
     let input = match build_input(&ctx, matches!(viewer, Viewer::Admin(_))) {
         Ok(i) => i,

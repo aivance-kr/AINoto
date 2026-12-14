@@ -1,13 +1,10 @@
 //! 스팸 방지 (이슈 #122): 허니팟 · 산수 캡차 · 금칙어/링크 수 판정.
+//! 산수 캡차는 가입 폼 전용이다(글·댓글 폼은 허니팟만, 이슈 #205).
 
-use crate::app::services::policy::Viewer;
 use crate::framework::core::{AppError, Ctx};
 use crate::framework::db::DbPool;
-use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-/// 가입 후 이 기간 안의 회원은 글·댓글 작성 때 캡차를 푼다
-pub const NEW_MEMBER_DAYS: i64 = 7;
 /// 링크가 이보다 많은 댓글은 승인 대기
 pub const MAX_LINKS: usize = 2;
 /// 금칙어 한 개의 최대 글자 수(`blocked_words.word` 컬럼 길이)
@@ -72,24 +69,6 @@ pub async fn add_blocked_word(pool: &DbPool, word: &str) -> Result<bool, sqlx::E
     }
 }
 
-pub fn is_new_member(created_at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
-    now - created_at < chrono::Duration::days(NEW_MEMBER_DAYS)
-}
-
-/// 글·댓글 작성에 캡차가 필요한 신규회원인지. 운영자·비회원은 대상이 아니다(비회원은 작성 권한이 없다).
-/// 가입일은 세션이 아니라 DB 에서 읽고, 행이 없으면 대상으로 본다.
-pub async fn needs_captcha(ctx: &Ctx, viewer: Viewer) -> Result<bool, AppError> {
-    let Viewer::Member(uid) = viewer else {
-        return Ok(false);
-    };
-    let created_at: Option<DateTime<Utc>> =
-        crate::framework::dialect::query_scalar("SELECT created_at FROM users WHERE id = ?")
-            .bind(uid)
-            .fetch_optional(&ctx.db)
-            .await?;
-    Ok(created_at.is_none_or(|t| is_new_member(t, Utc::now())))
-}
-
 /// 새 문제를 만들어 정답을 세션에 두고 질문 문자열을 돌려준다.
 pub async fn issue_captcha(ctx: &Ctx) -> Result<String, AppError> {
     let bytes = *Uuid::new_v4().as_bytes();
@@ -134,17 +113,5 @@ mod tests {
         assert!(validate_word(" \t ").is_err());
         assert!(validate_word(&"가".repeat(MAX_WORD_LEN)).is_ok());
         assert!(validate_word(&"가".repeat(MAX_WORD_LEN + 1)).is_err());
-    }
-
-    #[test]
-    fn new_member_boundary() {
-        let now = Utc::now();
-        let week = chrono::Duration::days(NEW_MEMBER_DAYS);
-        assert!(is_new_member(now, now));
-        assert!(is_new_member(
-            now - week + chrono::Duration::seconds(1),
-            now
-        ));
-        assert!(!is_new_member(now - week, now));
     }
 }

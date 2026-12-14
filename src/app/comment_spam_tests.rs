@@ -145,101 +145,54 @@ async fn register_requires_captcha_and_keeps_input() {
 }
 
 #[tokio::test]
-async fn new_member_comment_captcha_is_single_use() {
+async fn new_member_comment_has_no_captcha() {
     with_app(|mut c, pool| async move {
         let uid = add_user(&pool, "n@test.dev", "active").await;
         make_new(&pool, uid).await;
         let pid = add_post(&pool, uid).await;
         login(&mut c, "n@test.dev").await;
-        let path = format!("/b/free/{pid}/comments");
 
-        c.get(&format!("/b/free/{pid}")).await;
-        c.post(&path, &[("content", "오답"), ("captcha_answer", "0")])
+        // 로그인한 신규회원에게는 캡차 입력란이 없다(자동가입 방지는 가입 폼 몫)
+        let r = c.get(&format!("/b/free/{pid}")).await;
+        assert!(!r.body.contains("captcha_answer"));
+        assert!(!r.body.contains("자동가입 방지"));
+
+        c.post(&format!("/b/free/{pid}/comments"), &[("content", "안녕")])
             .await;
-        c.post(&path, &[("content", "답 없음")]).await;
-        assert_eq!(comments(&pool).await, 0);
-
-        let answer = solve_captcha(&c.get(&format!("/b/free/{pid}")).await.body);
-        let form = [("content", "정답"), ("captcha_answer", answer.as_str())];
-        c.post(&path, &form).await;
-        assert_eq!(comments(&pool).await, 1);
-        // 같은 정답을 다시 내면 거부
-        c.post(&path, &form).await;
-        assert_eq!(comments(&pool).await, 1);
+        assert_eq!(status_of(&pool, "안녕").await.1, "approved");
+        assert_eq!(comment_count(&pool).await, 1);
     })
     .await;
 }
 
 #[tokio::test]
-async fn new_member_write_and_edit_need_captcha() {
+async fn new_member_write_and_edit_have_no_captcha() {
     with_app(|mut c, pool| async move {
         let uid = add_user(&pool, "n@test.dev", "active").await;
         make_new(&pool, uid).await;
         let pid = add_post(&pool, uid).await;
         login(&mut c, "n@test.dev").await;
         let posts = "SELECT COUNT(*) FROM posts";
+        let edit = format!("/b/free/{pid}/edit");
 
-        // 오답: 저장하지 않고 입력값을 유지한 폼을 다시 보여 준다
-        c.get("/b/free/write").await;
-        let r = c
-            .post(
-                "/b/free/write",
-                &[
-                    ("title", "새 글"),
-                    ("content", "<p>x</p>"),
-                    ("captcha_answer", "0"),
-                ],
-            )
-            .await;
-        assert!(r.body.contains("자동가입 방지 답이 올바르지 않습니다."));
-        assert!(r.body.contains("value=\"새 글\""));
-        assert_eq!(count(&pool, posts).await, 1);
+        for form in [c.get("/b/free/write").await, c.get(&edit).await] {
+            assert!(!form.body.contains("captcha_answer"));
+            assert!(!form.body.contains("자동가입 방지"));
+            // 허니팟은 그대로 남는다
+            assert!(form.body.contains("name=\"website\""));
+        }
 
-        let answer = solve_captcha(&r.body);
         c.post(
             "/b/free/write",
-            &[
-                ("title", "새 글"),
-                ("content", "<p>x</p>"),
-                ("captcha_answer", &answer),
-            ],
+            &[("title", "새 글"), ("content", "<p>x</p>")],
         )
         .await;
         assert_eq!(count(&pool, posts).await, 2);
 
-        let edit = format!("/b/free/{pid}/edit");
         c.post(&edit, &[("title", "수정"), ("content", "<p>y</p>")])
             .await;
         let edited = "SELECT COUNT(*) FROM posts WHERE title = '수정'";
-        assert_eq!(count(&pool, edited).await, 0);
-        let answer = solve_captcha(&c.get(&edit).await.body);
-        c.post(
-            &edit,
-            &[
-                ("title", "수정"),
-                ("content", "<p>y</p>"),
-                ("captcha_answer", &answer),
-            ],
-        )
-        .await;
         assert_eq!(count(&pool, edited).await, 1);
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn old_member_has_no_captcha() {
-    with_app(|mut c, pool| async move {
-        let uid = add_user(&pool, "w@test.dev", "active").await;
-        let pid = add_post(&pool, uid).await;
-        login(&mut c, "w@test.dev").await;
-        let r = c.get(&format!("/b/free/{pid}")).await;
-        assert!(!r.body.contains("captcha_answer"));
-        assert!(!c.get("/b/free/write").await.body.contains("captcha_answer"));
-        c.post(&format!("/b/free/{pid}/comments"), &[("content", "안녕")])
-            .await;
-        assert_eq!(status_of(&pool, "안녕").await.1, "approved");
-        assert_eq!(comment_count(&pool).await, 1);
     })
     .await;
 }

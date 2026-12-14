@@ -7,7 +7,7 @@ use crate::app::services::{
     board_url::ListQuery,
     html_sanitizer, ip_block,
     policy::{self, Viewer},
-    redirect, scheduled_publish, seo, series, spam, view_count,
+    redirect, scheduled_publish, seo, series, view_count,
 };
 use crate::framework::core::{AppResult, Ctx};
 use crate::framework::db::Model;
@@ -410,11 +410,6 @@ pub(super) async fn render_detail(
         .collect();
     let list_query = lq.to_query();
     let can_comment = !preview && policy::can_comment(board, viewer);
-    let captcha_question = if can_comment && spam::needs_captcha(ctx, viewer).await? {
-        Some(spam::issue_captcha(ctx).await?)
-    } else {
-        None
-    };
     let seo = seo::for_post(board, post);
     // 공감 여부는 회원만 조회한다(미리보기는 비회원 취급)
     let liked = match viewer {
@@ -450,7 +445,6 @@ pub(super) async fn render_detail(
             attachments,
             comments,
             can_comment,
-            captcha_question,
             board,
             list_url => format!("{base}{list_query}"),
             list_query,

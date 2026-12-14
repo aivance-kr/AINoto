@@ -74,12 +74,6 @@ pub async fn store(ctx: Ctx) -> AppResult {
             .await?;
         return ctx.redirect_back();
     }
-    if spam::needs_captcha(&ctx, viewer).await? && !spam::verify_captcha(&ctx).await? {
-        ctx.session
-            .set_flashdata("error", "자동가입 방지 답이 올바르지 않습니다.")
-            .await?;
-        return ctx.redirect_back();
-    }
     match svc::validate(ctx.post("content").map(String::as_str).unwrap_or("")) {
         Ok(content) => {
             let blocked = spam::blocked_words(&ctx.db).await?;

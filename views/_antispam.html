@@ -1,4 +1,4 @@
-{# 스팸 방지 입력란 (이슈 #122). 폼 안에서 include 한다. captcha_question 이 없으면 캡차는 그리지 않는다. #}
+{# 스팸 방지 입력란 (이슈 #122). 폼 안에서 include 한다. 허니팟은 항상 그린다. 캡차는 captcha_question 이 있을 때만 그리며 가입 폼만 넘긴다(글·댓글 폼은 허니팟만, 이슈 #205). #}
 <div style="position:absolute;left:-9999px" aria-hidden="true">
     <label for="website">웹사이트</label>
     <input id="website" type="text" name="website" tabindex="-1" autocomplete="off">
