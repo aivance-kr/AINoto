@@ -13,6 +13,13 @@
         <label for="content">내용</label>
         <textarea id="content" name="content" rows="16" data-editor="tinymce" data-board="{{ board.slug }}">{{ content }}</textarea>
     </div>
+    {% if ai_enabled %}
+    <div class="field ai-assist" id="ai-assist" data-url="/ai/suggest">
+        <button type="button" class="btn btn-secondary" id="ai-suggest-btn">AI 제안</button>
+        <small class="muted">제목·요약·태그를 제안합니다. 본문 일부(개인정보 마스킹)가 외부 AI 서비스로 전송되며, 적용을 누른 항목만 반영됩니다.</small>
+        <div id="ai-suggest-result" role="status" aria-live="polite"></div>
+    </div>
+    {% endif %}
     <div class="field">
         <label for="tags">태그</label>
         <input id="tags" type="text" name="tags" value="{{ tags }}" placeholder="쉼표로 구분 (최대 10개, 각 20자 이내)">
@@ -89,4 +96,5 @@
 {% block scripts %}
 <script src="/public/vendor/tinymce/tinymce.min.js" referrerpolicy="origin"></script>
 <script src="/public/js/post-editor.js"></script>
+{% if ai_enabled %}<script src="/public/js/ai-assist.js"></script>{% endif %}
 {% endblock %}

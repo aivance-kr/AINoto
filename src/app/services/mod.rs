@@ -2,6 +2,7 @@ pub mod account;
 pub mod admin_log;
 pub mod admin_stats;
 pub mod admin_totp;
+pub mod ai_assist;
 pub mod auth;
 pub mod backup;
 pub mod backup_core;

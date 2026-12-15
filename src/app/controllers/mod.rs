@@ -19,6 +19,7 @@ pub mod admin_theme;
 pub mod admin_totp;
 pub mod admin_trash;
 pub mod admin_word;
+pub mod ai_assist;
 pub mod auth;
 pub mod board;
 // 레거시 CI4 `tb_*` 읽기 API: MySQL 전용(이슈 #117 비목표)

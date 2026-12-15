@@ -123,6 +123,7 @@ async fn render_form(
             is_notice => v.is_notice,
             is_secret => v.is_secret,
             is_admin,
+            ai_enabled => crate::app::services::ai_assist::is_configured(),
             attachment_count,
             form_error => error,
             cancel_url => format!("/b/{}{}", board.slug, lq.to_query()),

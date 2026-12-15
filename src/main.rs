@@ -277,6 +277,8 @@ fn routes(app: App, config: &AppConfig) -> App {
         .post("/b/:slug/:id/delete", app::controllers::board_write::delete)
         .get("/b/:slug/:id", app::controllers::board::show)
         // 이미지·첨부 업로드/다운로드 (이슈 #77). 권한은 컨트롤러가 판정한다(fetch 용 JSON 응답)
+        // AI 제안 (이슈 #151). 키 미설정이면 404
+        .post("/ai/suggest", app::controllers::ai_assist::suggest)
         .post("/upload/image", app::controllers::upload::image)
         .get("/files/:id", app::controllers::upload::download)
         .get("/img/:id", app::controllers::upload::image_show)
