@@ -1,0 +1,13 @@
+{% extends "layouts/base.html" %}
+{% block title %}뉴스레터 · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>뉴스레터</h1>
+{% if kind == "confirm" %}
+    {% if ok %}<p>구독이 완료되었습니다. 새 글이 공개되면 메일로 알려 드립니다.</p>
+    {% else %}<p>확인 링크가 올바르지 않거나 이미 사용되었습니다. 구독 폼에서 다시 신청해 주세요.</p>{% endif %}
+{% else %}
+    {% if ok %}<p>구독이 해지되었습니다. 더 이상 메일을 보내지 않습니다.</p>
+    {% else %}<p>해지 링크가 올바르지 않습니다.</p>{% endif %}
+{% endif %}
+<p><a href="/newsletter">구독 폼으로</a></p>
+{% endblock %}

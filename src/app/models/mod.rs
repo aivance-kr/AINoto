@@ -11,6 +11,7 @@ pub mod comment;
 pub mod email_token;
 pub mod file;
 pub mod menu;
+pub mod newsletter;
 pub mod page;
 pub mod page_visit;
 pub mod plugin;

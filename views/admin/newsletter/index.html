@@ -1,0 +1,38 @@
+{% extends "layouts/admin.html" %}
+{% block title %}뉴스레터 구독자{% endblock %}
+{% block content %}
+<h1>뉴스레터 구독자</h1>
+<p>
+    {% for c in counts %}<a href="{{ base }}?status={{ c[0] }}">{{ c[0] }} {{ c[1] }}명</a>{% if not loop.last %} · {% endif %}{% endfor %}
+    · <a href="{{ base }}">전체</a>
+</p>
+<p><a class="btn" href="{{ base }}/export.csv">CSV 내려받기</a></p>
+{% if items %}
+<table class="admin-table">
+    <thead><tr><th>이메일</th><th>상태</th><th>확인</th><th>신청</th><th>관리</th></tr></thead>
+    <tbody>
+    {% for s in items %}
+        <tr>
+            <td>{{ s.email }}</td>
+            <td>{{ s.status }}</td>
+            <td>{{ s.confirmed_at or "-" }}</td>
+            <td>{{ s.created_at }}</td>
+            <td>
+                <form class="inline-form" action="{{ base }}/{{ s.id }}/delete" method="POST">
+                    {{ csrf_field() | safe }}
+                    <button type="submit" class="btn btn-danger" data-confirm="구독자를 삭제할까요?">삭제</button>
+                </form>
+            </td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+<p>
+    {% if page > 1 %}<a href="{{ base }}?page={{ prev }}{% if status %}&status={{ status }}{% endif %}">이전</a>{% endif %}
+    {% if has_next %}<a href="{{ base }}?page={{ next }}{% if status %}&status={{ status }}{% endif %}">다음</a>{% endif %}
+</p>
+{% else %}
+<p>구독자가 없습니다.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}

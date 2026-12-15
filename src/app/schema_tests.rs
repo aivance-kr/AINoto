@@ -130,6 +130,8 @@ async fn migrations_apply_and_roll_back() {
             "email_tokens",
             "files",
             "menus",
+            "newsletter_posts",
+            "newsletter_subscribers",
             "page_visits",
             "pages",
             "plugins",
