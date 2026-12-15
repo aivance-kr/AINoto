@@ -14,6 +14,7 @@ pub mod comment_admin;
 pub mod email_verification;
 pub mod hooks;
 pub mod html_sanitizer;
+pub mod i18n;
 pub mod ip_block;
 pub mod legacy_image_migration;
 pub mod like;

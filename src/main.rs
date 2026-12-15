@@ -352,6 +352,8 @@ async fn main() {
             tracing::warn!(error = %e, "배너 초기 로드 실패");
         }
         app::filters::site_sync::mark_synced();
+        // 뷰 전역 번역 함수 t() (이슈 #147)
+        app::services::i18n::register();
         // 크론은 routes() 가 아니라 여기서 등록한다(routes() 는 부수효과 금지)
         let scheduler = Scheduler::new()
             .cron(
