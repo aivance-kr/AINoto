@@ -1,9 +1,9 @@
 //! 어떤 라우트에도 맞지 않는 요청의 404 (이슈 #125).
 //! axum 의 기본 404 는 전역 필터를 거치지 않아 스캐너 경로(`/wp-login.php` 등)를 IP 차단 필터가 볼 수 없다.
 //! 마지막 순위의 catch-all 라우트로 받아 필터를 거치게 하고, 응답은 기본 404(빈 본문)와 같게 유지한다.
-//! 이 404 는 "1시간 내 404 3회" 카운터에 세지 않는다(브리프 결정).
+//! 이 404 도 "1시간 내 서로 다른 경로 10개" 카운터에 센다(임의 경로 스캔 방어, 이슈 #243).
 
-use crate::app::services::redirect;
+use crate::app::services::{ip_block, redirect};
 use crate::framework::core::{AppResult, Ctx};
 use axum::{http::StatusCode, response::IntoResponse};
 
@@ -12,5 +12,6 @@ pub async fn index(ctx: Ctx) -> AppResult {
     if let Some(r) = redirect::response_for_404(&ctx.db, &ctx.method, &ctx.path).await {
         return Ok(r);
     }
+    ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip, &ctx.path).await;
     Ok(StatusCode::NOT_FOUND.into_response())
 }

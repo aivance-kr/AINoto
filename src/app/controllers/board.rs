@@ -48,7 +48,7 @@ pub(super) async fn load_board(ctx: &Ctx) -> Result<Board, crate::framework::cor
     }
 }
 
-/// 앱 코드가 내는 404 를 IP 별로 센다(1시간 내 3회면 자동 차단, 이슈 #125). 응답은 그대로 404 다.
+/// 앱 코드가 내는 404 를 IP 별로 센다(1시간 내 서로 다른 경로 10개면 자동 차단, 이슈 #125). 응답은 그대로 404 다.
 pub(super) async fn not_found_counted(
     ctx: &Ctx,
     err: (StatusCode, &'static str),

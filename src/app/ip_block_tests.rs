@@ -193,12 +193,37 @@ async fn ten_distinct_app_404s_block_ip_but_nine_do_not() {
             Some(("not_found".into(), true))
         );
         assert_eq!(v.get("/").await.status, StatusCode::FORBIDDEN);
-        // 라우트 미매칭 404 는 세지 않는다
+        // 라우트 미매칭(catch-all) 404 도 서로 다른 경로 10개에서 차단한다(이슈 #243)
         let mut w = c.fresh().with_ip("203.0.113.30");
-        for _ in 0..15 {
-            assert_eq!(w.get("/no/such/route").await.status, StatusCode::NOT_FOUND);
+        for i in 0..9 {
+            let r = w.get(&format!("/no/such/route/{i}")).await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND);
         }
         assert!(row(&pool, "203.0.113.30").await.is_none());
+        assert_eq!(
+            w.get("/no/such/route/9").await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            row(&pool, "203.0.113.30").await,
+            Some(("not_found".into(), true))
+        );
+        assert_eq!(w.get("/").await.status, StatusCode::FORBIDDEN);
+        // 같은 미매칭 경로 반복과 favicon·robots 는 세지 않는다
+        let mut x = c.fresh().with_ip("203.0.113.31");
+        for _ in 0..15 {
+            assert_eq!(x.get("/no/such/route").await.status, StatusCode::NOT_FOUND);
+        }
+        for p in [
+            "/favicon.ico",
+            "/robots.txt",
+            "/apple-touch-icon.png",
+            "/sitemap-1.xml",
+            "/.well-known/x",
+        ] {
+            x.get(p).await;
+        }
+        assert!(row(&pool, "203.0.113.31").await.is_none());
     })
     .await;
 }

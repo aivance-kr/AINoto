@@ -17,8 +17,16 @@ pub const AUTO_BLOCK_HOURS: i64 = 24;
 const NOT_FOUND_WINDOW_SECS: u64 = 3600;
 /// 서로 다른 경로에서 이만큼 404 가 나면 차단한다(같은 경로 반복은 1회). 정책 수치 — 운영자 검토 대상.
 const NOT_FOUND_LIMIT: i64 = 10;
-/// 삭제·누락된 이미지/첨부는 정상 사용에서도 404 가 나므로 세지 않는 경로 접두사
-const NOT_FOUND_EXEMPT_PREFIXES: &[&str] = &["/img/", "/files/"];
+/// 삭제·누락된 이미지/첨부, 브라우저·크롤러가 자동으로 묻는 파일은 정상 사용에서도 404 가 나므로 세지 않는 경로 접두사
+const NOT_FOUND_EXEMPT_PREFIXES: &[&str] = &[
+    "/img/",
+    "/files/",
+    "/favicon.ico",
+    "/apple-touch-icon",
+    "/robots.txt",
+    "/sitemap",
+    "/.well-known/",
+];
 
 /// 첫 번째 경로 세그먼트가 이 값이면 스캐너로 본다(정상 게시판은 `/b/<slug>` 라 첫 세그먼트가 `b`).
 const SCANNER_FIRST_SEGMENTS: &[&str] = &[

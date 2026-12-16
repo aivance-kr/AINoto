@@ -2,7 +2,7 @@
 {% block title %}IP 차단{% endblock %}
 {% block content %}
 <h1>IP 차단</h1>
-<p>차단된 IP는 사이트의 모든 경로가 403으로 막힙니다(<code>/healthz</code>·<code>/readyz</code> 제외). 스캐너 경로(<code>wp-login.php</code>, <code>.env</code> 등) 요청과 1시간 내 404 3회는 24시간 자동 차단되며, 수동 차단은 해제할 때까지 유지됩니다. 변경은 최대 60초 안에 반영됩니다.</p>
+<p>차단된 IP는 사이트의 모든 경로가 403으로 막힙니다(<code>/healthz</code>·<code>/readyz</code> 제외). 스캐너 경로(<code>wp-login.php</code>, <code>.env</code> 등) 요청과 1시간 내 서로 다른 경로 404 10개는 24시간 자동 차단되며, 수동 차단은 해제할 때까지 유지됩니다. 변경은 최대 60초 안에 반영됩니다.</p>
 <form class="board-search" action="{{ base }}" method="POST">
     {{ csrf_field() | safe }}
     <label class="sr-only" for="ip">차단할 IP</label>
