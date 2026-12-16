@@ -7,12 +7,127 @@ use crate::framework::db::DbPool;
 use crate::framework::view_globals;
 use serde::Serialize;
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::sync::RwLock;
 
 pub const KEY_SITE_NAME: &str = "site_name";
 pub const KEY_LOGO: &str = "logo";
 pub const KEY_FOOTER: &str = "footer_text";
 pub const KEY_SNS: &str = "sns";
+pub const KEY_INDEXNOW: &str = "indexnow_key";
+pub const KEY_UPLOAD_IMAGE_MB: &str = "upload_image_max_mb";
+pub const KEY_UPLOAD_FILE_MB: &str = "upload_file_max_mb";
+pub const KEY_UPLOAD_ORPHAN: &str = "upload_orphan_max";
+pub const KEY_UPLOAD_ORPHAN_MB: &str = "upload_orphan_max_mb";
+pub const KEY_UPLOAD_RATE: &str = "upload_rate_per_min";
+
+/// 운영자가 화면에서 바꾸는 업로드 한도. 값 순서: DB → `env`(구버전 `.env` 호환) → `default`
+pub struct Limit {
+    pub key: &'static str,
+    pub env: &'static str,
+    pub default: u64,
+    pub label: &'static str,
+    /// 요청 본문 크기(MB) 항목은 `MAX_BODY_MB` 를 넘길 수 없다
+    pub body_bound: bool,
+}
+
+const fn limit(
+    key: &'static str,
+    env: &'static str,
+    default: u64,
+    label: &'static str,
+    body_bound: bool,
+) -> Limit {
+    Limit {
+        key,
+        env,
+        default,
+        label,
+        body_bound,
+    }
+}
+
+pub const LIMITS: [Limit; 5] = [
+    limit(
+        KEY_UPLOAD_IMAGE_MB,
+        "UPLOAD_IMAGE_MAX_MB",
+        5,
+        "이미지 1개 최대 크기(MB)",
+        true,
+    ),
+    limit(
+        KEY_UPLOAD_FILE_MB,
+        "UPLOAD_FILE_MAX_MB",
+        10,
+        "첨부파일 1개 최대 크기(MB)",
+        true,
+    ),
+    limit(
+        KEY_UPLOAD_ORPHAN,
+        "UPLOAD_ORPHAN_MAX",
+        20,
+        "글에 쓰지 않은 이미지 개수 한도(회원별)",
+        false,
+    ),
+    limit(
+        KEY_UPLOAD_ORPHAN_MB,
+        "UPLOAD_ORPHAN_MAX_MB",
+        50,
+        "글에 쓰지 않은 이미지 용량 한도(회원별, MB)",
+        false,
+    ),
+    limit(
+        KEY_UPLOAD_RATE,
+        "UPLOAD_RATE_PER_MIN",
+        30,
+        "분당 이미지 업로드 횟수(회원별)",
+        false,
+    ),
+];
+/// 본문 크기와 무관한 한도 항목의 상한
+pub const MAX_LIMIT: u64 = 10_000;
+
+/// DB 값이 없을 때 쓰는 값: `.env` → 기본값
+pub fn limit_fallback(l: &Limit) -> u64 {
+    std::env::var(l.env)
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(l.default)
+}
+
+/// 지금 적용되는 업로드 한도
+pub fn limit_value(key: &str) -> u64 {
+    let l = LIMITS
+        .iter()
+        .find(|l| l.key == key)
+        .expect("LIMITS 에 등록된 키");
+    option(key)
+        .and_then(|v| v.parse().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or_else(|| limit_fallback(l))
+}
+
+/// 스냅샷에 담긴 운영 설정 값(한도·IndexNow 키). DB 에 없으면 `None`
+pub fn option(key: &str) -> Option<String> {
+    SNAPSHOT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|s| s.options.get(key).cloned())
+}
+
+/// 한도 입력값: 빈 값은 "설정 없음", 그 외에는 1~`max` 정수
+pub fn validate_limit(raw: &str, max: u64) -> Result<Option<String>, ()> {
+    let v = raw.trim();
+    if v.is_empty() {
+        return Ok(None);
+    }
+    match v.parse::<u64>() {
+        Ok(n) if (1..=max).contains(&n) => Ok(Some(n.to_string())),
+        _ => Err(()),
+    }
+}
 
 pub const MAX_SITE_NAME: usize = 60;
 pub const MAX_FOOTER: usize = 500;
@@ -40,6 +155,7 @@ pub struct SiteSnapshot {
     pub footer_text: Option<String>,
     pub sns: Vec<SnsLink>,
     pub menus: Vec<MenuLink>,
+    pub options: BTreeMap<String, String>,
 }
 
 static SNAPSHOT: RwLock<Option<SiteSnapshot>> = RwLock::new(None);
@@ -75,7 +191,14 @@ pub async fn load(pool: &DbPool) -> Result<SiteSnapshot, sqlx::Error> {
     .bind(true)
     .fetch_all(pool)
     .await?;
+    let options = LIMITS
+        .iter()
+        .map(|l| l.key)
+        .chain([KEY_INDEXNOW])
+        .filter_map(|k| get(k).map(|v| (k.to_string(), v)))
+        .collect();
     Ok(SiteSnapshot {
+        options,
         site_name: get(KEY_SITE_NAME),
         logo_url: get(KEY_LOGO),
         footer_text: get(KEY_FOOTER),

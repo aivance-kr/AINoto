@@ -1,10 +1,28 @@
-//! 운영자 사이트 설정 (이슈 #153): 사이트명·로고·푸터·SNS. 인증은 `/admin` 그룹의 AdminFilter 가 맡는다.
+//! 운영자 사이트 설정 (이슈 #153): 사이트명·로고·푸터·SNS·업로드 한도·IndexNow 키. 인증은 `/admin` 그룹의 AdminFilter 가 맡는다.
 
+use crate::app::jobs::index_now;
 use crate::app::services::{seo, site, upload};
 use crate::framework::core::{AppResult, Ctx};
 use serde::Serialize;
 
 const BASE: &str = "/admin/settings";
+
+#[derive(Serialize)]
+struct LimitRow {
+    key: &'static str,
+    label: &'static str,
+    value: String,
+    fallback: u64,
+    max: u64,
+}
+
+fn limit_max(l: &site::Limit) -> u64 {
+    if l.body_bound {
+        crate::framework::config::AppConfig::get().max_body_mb as u64
+    } else {
+        site::MAX_LIMIT
+    }
+}
 
 #[derive(Serialize)]
 struct SnsRow {
@@ -27,6 +45,16 @@ pub async fn index(ctx: Ctx) -> AppResult {
             url: s.sns.get(i).map(|l| l.url.clone()).unwrap_or_default(),
         })
         .collect();
+    let limit_rows: Vec<LimitRow> = site::LIMITS
+        .iter()
+        .map(|l| LimitRow {
+            key: l.key,
+            label: l.label,
+            value: s.options.get(l.key).cloned().unwrap_or_default(),
+            fallback: site::limit_fallback(l),
+            max: limit_max(l),
+        })
+        .collect();
     ctx.view(
         "admin/site/index.html",
         minijinja::context! {
@@ -36,6 +64,8 @@ pub async fn index(ctx: Ctx) -> AppResult {
                 footer_text => s.footer_text,
             },
             sns_rows,
+            limit_rows,
+            indexnow_key => s.options.get(site::KEY_INDEXNOW),
             default_name => crate::framework::config::AppConfig::get().app_name.clone(),
         },
     )
@@ -64,6 +94,27 @@ pub async fn update(ctx: Ctx) -> AppResult {
         Ok(v) => v,
         Err(m) => return back(&ctx, "error", m).await,
     };
+    let mut options: Vec<(&str, Option<String>)> = vec![];
+    for l in &site::LIMITS {
+        let max = limit_max(l);
+        match site::validate_limit(&get(l.key), max) {
+            Ok(v) => options.push((l.key, v)),
+            Err(()) => {
+                let msg = format!("{}: 1~{max} 사이의 숫자를 입력하세요.", l.label);
+                return back(&ctx, "error", &msg).await;
+            }
+        }
+    }
+    let indexnow = get(site::KEY_INDEXNOW).trim().to_string();
+    if !indexnow.is_empty() && !index_now::valid_key(&indexnow) {
+        return back(
+            &ctx,
+            "error",
+            "IndexNow 키는 8~128자의 영문·숫자·- 만 쓸 수 있습니다.",
+        )
+        .await;
+    }
+    options.push((site::KEY_INDEXNOW, Some(indexnow)));
     let new_logo = ctx.file("logo").filter(|f| !f.filename.is_empty());
     if let Some(f) = new_logo {
         if let Err(m) = site::validate_logo(f) {
@@ -90,6 +141,9 @@ pub async fn update(ctx: Ctx) -> AppResult {
         )
     };
     site::set_setting(&ctx.db, site::KEY_SNS, sns_json.as_deref()).await?;
+    for (key, value) in &options {
+        site::set_setting(&ctx.db, key, value.as_deref()).await?;
+    }
     if let Some(change) = &logo_change {
         site::set_setting(&ctx.db, site::KEY_LOGO, change.as_deref()).await?;
         if let Some(old) = old_logo {

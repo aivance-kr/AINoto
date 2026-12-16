@@ -6,14 +6,17 @@ use serde::{Deserialize, Serialize};
 
 const ENDPOINT: &str = "https://api.indexnow.org/indexnow";
 
-/// IndexNow 키(`INDEXNOW_KEY`). 비었거나 프로토콜 규격(8~128자, 영숫자·`-`)에 맞지 않으면 `None`
+/// IndexNow 키(운영자 사이트 설정, 없으면 `INDEXNOW_KEY`). 비었거나 프로토콜 규격(8~128자, 영숫자·`-`)에 맞지 않으면 `None`
 /// → 제출하지 않는다. 키는 URL 경로에 쓰이므로 규격 밖의 값은 거른다.
 pub fn key() -> Option<String> {
-    let k = crate::framework::config::env("INDEXNOW_KEY", "");
+    let k = crate::app::services::site::option(crate::app::services::site::KEY_INDEXNOW)
+        .unwrap_or_else(|| crate::framework::config::env("INDEXNOW_KEY", ""));
     let k = k.trim();
-    let ok =
-        (8..=128).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-    ok.then(|| k.to_string())
+    valid_key(k).then(|| k.to_string())
+}
+
+pub fn valid_key(k: &str) -> bool {
+    (8..=128).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 /// 비회원에게 공개된 글인가: 게시판 읽기 `all` + 비밀글·휴지통·예약 발행 전이 아님.

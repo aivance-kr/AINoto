@@ -6,6 +6,7 @@
 //!   `can_read` 확인 후에만 내려준다. (#101 이전 업로드는 `public/uploads/board/img/` 에 남아 있다 — 레거시)
 //! - 첨부파일: `storage/attachments/` (정적 서빙 밖). `GET /files/:id` 가 `can_read` 확인 후에만 내려준다.
 
+use crate::app::services::site;
 use crate::framework::db::DbPool;
 use crate::framework::dialect::{interval, SIGNED};
 use crate::framework::upload::UploadedFile;
@@ -51,41 +52,28 @@ const ATTACH_MIMES: &[&str] = &[
     "image/webp",
 ];
 
-fn max_bytes(key: &str, default_mb: usize) -> usize {
-    std::env::var(key)
-        .ok()
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(default_mb)
-        * 1024
-        * 1024
+fn mb(key: &str) -> usize {
+    site::limit_value(key) as usize * 1024 * 1024
 }
 
+/// 업로드 한도는 운영자 사이트 설정에서 바꾼다(`site::LIMITS`)
 pub fn image_max_bytes() -> usize {
-    max_bytes("UPLOAD_IMAGE_MAX_MB", 5)
+    mb(site::KEY_UPLOAD_IMAGE_MB)
 }
 
-/// 글에 연결되지 않은 이미지 한도(사용자별 개수, 이슈 #102). `UPLOAD_ORPHAN_MAX` (기본 20)
+/// 글에 연결되지 않은 이미지 한도(사용자별 개수, 이슈 #102)
 pub fn orphan_max_count() -> i64 {
-    std::env::var("UPLOAD_ORPHAN_MAX")
-        .ok()
-        .and_then(|v| v.trim().parse::<i64>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(20)
+    site::limit_value(site::KEY_UPLOAD_ORPHAN) as i64
 }
 
-/// 글에 연결되지 않은 이미지 총용량 한도(사용자별). `UPLOAD_ORPHAN_MAX_MB` (기본 50)
+/// 글에 연결되지 않은 이미지 총용량 한도(사용자별)
 pub fn orphan_max_total_bytes() -> i64 {
-    max_bytes("UPLOAD_ORPHAN_MAX_MB", 50) as i64
+    mb(site::KEY_UPLOAD_ORPHAN_MB) as i64
 }
 
-/// 분당 이미지 업로드 횟수 한도(사용자별). `UPLOAD_RATE_PER_MIN` (기본 30)
+/// 분당 이미지 업로드 횟수 한도(사용자별)
 pub fn upload_rate_per_min() -> i64 {
-    std::env::var("UPLOAD_RATE_PER_MIN")
-        .ok()
-        .and_then(|v| v.trim().parse::<i64>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(30)
+    site::limit_value(site::KEY_UPLOAD_RATE) as i64
 }
 
 /// 사용자의 미연결 이미지 `(개수, 총 바이트)`. 운영자 페이지가 참조하는 파일(비공개 페이지 포함)은
@@ -111,7 +99,7 @@ pub async fn orphan_usage(pool: &DbPool, user_id: i64) -> Result<(i64, i64), sql
 }
 
 pub fn attachment_max_bytes() -> usize {
-    max_bytes("UPLOAD_FILE_MAX_MB", 10)
+    mb(site::KEY_UPLOAD_FILE_MB)
 }
 
 /// 파일 앞부분(매직 바이트)이 확장자가 말하는 이미지 형식과 맞는지

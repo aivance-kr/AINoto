@@ -2,7 +2,7 @@
 //! 설정은 프로세스 전역 뷰 값으로 퍼지므로 저장하는 테스트는 `with_app_exclusive` 로 돌리고 끝에 전역 값을 지운다.
 
 use crate::app::login_tests::with_app_exclusive;
-use crate::app::services::site;
+use crate::app::services::{site, upload};
 use crate::framework::config::AppConfig;
 use axum::http::StatusCode;
 
@@ -392,6 +392,75 @@ async fn builtin_themes_show_site_settings() {
             assert!(body.contains("테마 푸터"), "{}", t.slug);
         }
         aileno::theme::set_overlay(None);
+    })
+    .await;
+}
+
+/// DB 값이 있으면 그 값을, 지우면 env·기본값을 쓴다 (업로드 한도·IndexNow 키)
+#[tokio::test]
+async fn runtime_options_come_from_db_then_fall_back() {
+    with_app_exclusive(|mut c, pool| async move {
+        let _reset = Reset;
+        let mut a = admin(&c, &pool).await;
+        let fields = [
+            ("upload_image_max_mb", "2"),
+            ("upload_file_max_mb", "3"),
+            ("upload_orphan_max", "4"),
+            ("upload_orphan_max_mb", "6"),
+            ("upload_rate_per_min", "7"),
+            ("indexnow_key", "abcdef1234567890"),
+        ];
+        let r = a
+            .post_multipart("/admin/settings", &fields, &[], false)
+            .await;
+        assert_eq!(r.location(), Some("/admin/settings"));
+        assert_eq!(upload::image_max_bytes(), 2 * 1024 * 1024);
+        assert_eq!(upload::attachment_max_bytes(), 3 * 1024 * 1024);
+        assert_eq!(upload::orphan_max_count(), 4);
+        assert_eq!(upload::orphan_max_total_bytes(), 6 * 1024 * 1024);
+        assert_eq!(upload::upload_rate_per_min(), 7);
+        let key = c.get("/abcdef1234567890.txt").await;
+        assert_eq!(key.status, StatusCode::OK);
+        assert_eq!(key.body, "abcdef1234567890");
+        let page = a.get("/admin/settings").await;
+        assert!(page.body.contains("value=\"abcdef1234567890\""));
+
+        let r = a
+            .post_multipart("/admin/settings", &[("site_name", "")], &[], false)
+            .await;
+        assert_eq!(r.location(), Some("/admin/settings"));
+        assert_eq!(upload::orphan_max_count(), 20);
+        assert_eq!(
+            c.get("/abcdef1234567890.txt").await.status,
+            StatusCode::NOT_FOUND
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn invalid_runtime_options_are_rejected() {
+    with_app_exclusive(|c, pool| async move {
+        let _reset = Reset;
+        let mut a = admin(&c, &pool).await;
+        let too_big = (AppConfig::get().max_body_mb + 1).to_string();
+        for (k, v) in [
+            ("upload_image_max_mb", "0"),
+            ("upload_file_max_mb", too_big.as_str()),
+            ("upload_orphan_max", "abc"),
+            ("upload_rate_per_min", "-1"),
+            ("indexnow_key", "short"),
+            ("indexnow_key", "has/slash-1234"),
+        ] {
+            a.post_multipart("/admin/settings", &[(k, v)], &[], false)
+                .await;
+            let n: (i64,) =
+                crate::framework::dialect::query_as("SELECT COUNT(*) FROM site_settings")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(n.0, 0, "{k}={v} 는 저장되면 안 된다");
+        }
     })
     .await;
 }

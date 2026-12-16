@@ -26,6 +26,15 @@
         </p>
         {% endfor %}
     </fieldset>
+    <fieldset>
+        <legend>업로드 제한 (비우면 회색으로 보이는 값 적용)</legend>
+        {% for row in limit_rows %}
+        <p><label for="{{ row.key }}">{{ row.label }}</label>
+        <input id="{{ row.key }}" type="number" name="{{ row.key }}" min="1" max="{{ row.max }}" value="{{ row.value }}" placeholder="{{ row.fallback }}"></p>
+        {% endfor %}
+    </fieldset>
+    <p><label for="indexnow_key">IndexNow 키 (8~128자 영문·숫자·-, 비우면 제출하지 않음)</label>
+    <input id="indexnow_key" type="text" name="indexnow_key" maxlength="128" value="{{ indexnow_key or '' }}"></p>
     <button type="submit" class="btn">저장</button>
 </form>
 {% endblock %}

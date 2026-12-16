@@ -185,7 +185,8 @@ app.global_filter(RateLimitFilter::from_config(...)).global_filter(CsrfFilter::b
 
 ## 8. 설정 (`apps/ainoto/.env.example` 추가 키)
 
-`MAIL_DRIVER`(smtp|brevo, 비면 자동) `BREVO_API_KEY` `MAIL_FROM` `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASSWORD` `SMTP_FROM` `SMTP_TLS`(starttls|tls|none) `APP_BASE_URL`(메일 링크 생성용) `VIEW_HASH_SALT` `TOTP_ENCRYPTION_KEY`(운영자 2단계 인증 시크릿 암호화 키, base64 32바이트, production 필수. 분실 시 복구 코드로 로그인한 뒤 TOTP 를 해제·재설정하고, 복구 코드도 없으면 DB 에서 `admin_totp` 행을 직접 삭제) `ADMIN_SEED_EMAIL` `ADMIN_SEED_PASSWORD` `UPLOAD_IMAGE_MAX_MB`(5) `UPLOAD_FILE_MAX_MB`(10).
+`MAIL_DRIVER`(smtp|brevo, 비면 자동) `BREVO_API_KEY` `MAIL_FROM` `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASSWORD` `SMTP_FROM` `SMTP_TLS`(starttls|tls|none) `APP_BASE_URL`(메일 링크 생성용) `VIEW_HASH_SALT` `TOTP_ENCRYPTION_KEY`(운영자 2단계 인증 시크릿 암호화 키, base64 32바이트, production 필수. 분실 시 복구 코드로 로그인한 뒤 TOTP 를 해제·재설정하고, 복구 코드도 없으면 DB 에서 `admin_totp` 행을 직접 삭제) `ADMIN_SEED_EMAIL` `ADMIN_SEED_PASSWORD`.
+- 운영자 사이트 설정(`/admin/settings`, `site_settings` 테이블): 업로드 한도 5종(이미지·첨부 크기, 미연결 이미지 개수·용량, 분당 업로드 횟수)과 IndexNow 키. 비우면 구버전 `.env` 값(`UPLOAD_*`, `INDEXNOW_KEY`), 그것도 없으면 기본값. 비밀값이 섞인 묶음(메일·소셜 로그인·Groq)은 `.env` 에 둔다.
 - 개발 환경에서 SMTP 미설정이면 **메일을 로그(tracing)에 링크만 남기는 `LogMailer`** 로 대체(운영 `APP_ENV=production` 에서 SMTP 미설정이면 기동 거부). 링크의 토큰은 개발 환경에서만 로그에 남긴다.
 - 운영: `SESSION_SECURE=true`, `TRUST_PROXY` 는 프록시 뒤에서만, 레이트 리밋/로그인 잠금은 `CACHE_DRIVER=redis`.
 
