@@ -1,0 +1,92 @@
+/* AINoto 내장 테마: dawn(새벽 노트) — 크림 종이 + 명조 제목 + 테라코타 한 점. ainoto.css 위에 덮어쓴다. (#251) */
+:root {
+  --bg: #faf6ef; --surface: #fffdf8; --text: #2e2620; --muted: #766757; --line: #eadfcb;
+  --accent: #b9552c; --accent-text: #fff; --accent-dk: #9c4422; --paper-mute: #8a7a6a;
+  --radius: 10px; --card: 16px; --max: 780px;
+  --shadow: 0 1px 2px rgba(90, 64, 40, .05), 0 10px 28px rgba(90, 64, 40, .06);
+  --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --serif: "Noto Serif KR", "Nanum Myeongjo", "Apple Myungjo", AppleMyungjo, "Batang", serif;
+}
+body { font-family: var(--font); font-size: 16.5px; line-height: 1.9; background: var(--bg); color: var(--text); }
+.container { max-width: calc(var(--max) + 32px); }
+a { color: var(--accent); }
+a:hover { color: var(--accent-dk); }
+a:focus-visible, button:focus-visible, .btn:focus-visible, .page-link:focus-visible, summary:focus-visible,
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.skip-link { background: var(--surface); color: var(--text); border: 2px solid var(--accent); }
+main.container { padding-top: 44px; padding-bottom: 72px; }
+
+h1, h2, h3, .brand { font-family: var(--serif); font-weight: 600; }
+h1 { font-size: 34px; letter-spacing: -.025em; line-height: 1.35; margin: 0 0 16px; }
+h2 { font-size: 22px; letter-spacing: -.02em; margin: 52px 0 14px; }
+small, .muted { color: var(--muted); font-size: 14px; }
+h1 + .muted, main > p.muted { font-family: var(--serif); font-size: 16px; color: #5d5044; }
+
+.site-header { background: var(--bg); border-bottom: 1px solid var(--line); }
+.site-header .container { min-height: 68px; }
+.brand { color: var(--text); }
+.brand-default { height: 30px; width: auto; display: block; }
+.site-nav a, .site-nav .link-btn { color: var(--text); text-decoration: none; font-size: 15px; }
+.site-nav a:hover, .site-nav .link-btn:hover { color: var(--accent); }
+.site-nav .link-btn { background: none; border: 0; font: inherit; font-size: 15px; cursor: pointer; }
+.site-footer { background: var(--bg); border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; padding: 28px 0 40px; }
+
+.btn { border-radius: 10px; padding: 10px 20px; background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn:hover { background: var(--accent-dk); border-color: var(--accent-dk); color: #fff; }
+.btn-secondary { background: transparent; color: var(--accent); }
+.btn-secondary:hover { background: #f5e8d9; color: var(--accent-dk); }
+.btn-danger { background: #fff; color: #a3281f; border-color: #a3281f; }
+.btn-danger:hover { background: #fbeceb; color: #a3281f; border-color: #a3281f; }
+
+input[type=text], input[type=email], input[type=password], input[type=search], input[type=number], input[type=url],
+input[type=datetime-local], select { height: 48px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 0 14px; }
+input[type=file] { border: 1px dashed #cdbb9c; border-radius: 10px; background: var(--surface); padding: 10px 14px; }
+textarea { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 12px 14px; }
+label, legend { font-family: var(--serif); font-size: 15px; font-weight: 600; margin: 22px 0 6px; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: auto; }
+.board-search { align-items: stretch; }
+.board-search .btn { height: 48px; }
+.field > small { display: block; margin-top: 6px; }
+
+.card, .post-card, .admin-card, .faq-item, .gallery-item, .popup { background: var(--surface); border: 1px solid var(--line); border-radius: var(--card); box-shadow: var(--shadow); }
+.alert { border-radius: 10px; }
+.post-content { font-size: 16.5px; line-height: 1.9; }
+.comment { border-top: 1px solid var(--line); padding: 14px 0; }
+
+/* 표: 카드처럼 한 덩어리, 날짜는 스탬프 칩 */
+.board-table { background: var(--surface); border: 1px solid var(--line); border-radius: var(--card); box-shadow: var(--shadow); border-collapse: separate; border-spacing: 0; overflow: hidden; }
+th { background: #fbf4e8; color: var(--muted); font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--line); }
+td { border-bottom: 1px solid var(--line); }
+.board-table tr:last-child td { border-bottom: 0; }
+.board-table .col-meta, .board-table .col-num { font-size: 14px; color: var(--muted); }
+.board-table td.col-meta:nth-child(3) { font-size: 12.5px; }
+.board-table td a + .muted { color: var(--accent); }
+.board-table .notice-row { background: #fbf4e8; }
+.badge-notice { background: var(--accent); color: #fff; border-radius: 6px; font-size: 12px; padding: 0 8px; }
+
+.pagination { margin-top: 32px; }
+.page-link { border-radius: 10px; border-color: var(--line); background: var(--surface); color: var(--text); }
+.page-item.active .page-link { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* 홈: 게시판 목록을 점선 리더 행으로 */
+main > ul { list-style: none; margin: 0 0 24px; padding: 0; }
+main > ul > li { padding: 12px 0; border-bottom: 1px dotted #cdbb9c; }
+main > ul > li .muted { font-size: 14px; }
+
+/* 에디터 */
+.tox-tinymce { border: 1px solid var(--line) !important; border-radius: 16px !important; box-shadow: var(--shadow) !important; }
+.tox-tinymce:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tox .tox-editor-header, .tox .tox-menubar, .tox .tox-toolbar-overlord, .tox .tox-toolbar__primary { background: #fbf4e8 !important; }
+
+@media (max-width: 640px) {
+  h1 { font-size: 28px; }
+  main > ul > li { border-bottom-style: solid; }
+  .board-table thead { display: none; }
+  .board-table, .board-table tbody { display: block; }
+  .board-table tr { display: block; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .board-table td { display: inline; border: 0; padding: 0; }
+  .board-table td:first-child { display: block; margin-bottom: 2px; }
+  .board-table .col-meta { display: inline; }
+  .board-table .col-meta + .col-meta::before, .board-table .col-num::before { content: " · "; }
+}

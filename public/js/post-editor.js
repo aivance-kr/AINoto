@@ -39,6 +39,13 @@
           .catch(function () { reject({ message: '이미지 업로드에 실패했습니다.', remove: true }); });
       });
     },
+    // 편집기 iframe 본문 서체를 활성 테마의 본문(서체·크기·행간·색)과 동일하게 맞춘다(#251)
+    content_style: (function () {
+      var cs = getComputedStyle(document.body);
+      var esc = function (v) { return String(v).replace(/[<>{}]/g, ''); };
+      return 'body{font-family:' + esc(cs.fontFamily) + ';font-size:' + esc(cs.fontSize) + ';line-height:' + esc(cs.lineHeight) +
+        ';color:' + esc(cs.color) + ';margin:12px}';
+    })(),
     relative_urls: false,
     convert_urls: false,
     // 폼 제출 시 에디터 내용을 textarea 로 되돌린다(기본 동작이지만 명시)

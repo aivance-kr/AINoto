@@ -291,7 +291,7 @@ fn layouts_render_with_child_blocks() {
 }
 
 #[tokio::test]
-async fn themes_seed_has_four_builtin_rows_with_default_active() {
+async fn themes_seed_has_seven_builtin_rows_with_default_active() {
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.unwrap();
         let slugs: Vec<(String, bool, bool)> = crate::framework::dialect::query_as(
@@ -301,7 +301,10 @@ async fn themes_seed_has_four_builtin_rows_with_default_active() {
         .await
         .unwrap();
         let names: Vec<&str> = slugs.iter().map(|r| r.0.as_str()).collect();
-        assert_eq!(names, ["default", "dark", "violet", "spring"]);
+        assert_eq!(
+            names,
+            ["default", "dark", "violet", "spring", "plain", "dawn", "bbs"]
+        );
         assert!(slugs.iter().all(|r| r.1), "시드는 모두 builtin");
         let active: Vec<&str> = slugs.iter().filter(|r| r.2).map(|r| r.0.as_str()).collect();
         assert_eq!(active, ["default"], "활성은 default 1행");
@@ -317,7 +320,7 @@ async fn themes_seed_has_four_builtin_rows_with_default_active() {
         .fetch_all(&pool)
         .await
         .unwrap();
-        assert_eq!(all.len(), 4, "Theme 모델 디코드");
+        assert_eq!(all.len(), 7, "Theme 모델 디코드");
     })
     .await;
 }

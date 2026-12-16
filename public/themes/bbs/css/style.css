@@ -1,0 +1,94 @@
+/* AINoto 내장 테마: bbs(통신망) — 회녹 종이 + 모노 메타 + 고전 파랑 링크 + 대괄호 메뉴. ainoto.css 위에 덮어쓴다. (#251) */
+:root {
+  --bg: #edf0e9; --surface: #f7f8f3; --text: #1f2a22; --muted: #64705f; --line: #c9d1c0;
+  --accent: #03c; --accent-text: #fff; --danger: #c22e2e; --head-row: #e2e7d8; --head-bar: #dfe4d6;
+  --radius: 2px; --max: 820px;
+  --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "D2Coding", monospace;
+}
+body { font-family: var(--font); font-size: 16.5px; line-height: 1.75; background: var(--bg); color: var(--text); }
+.container { max-width: calc(var(--max) + 32px); }
+a { color: var(--accent); }
+a:hover { color: #001f7a; }
+a:focus-visible, button:focus-visible, .btn:focus-visible, .page-link:focus-visible, summary:focus-visible,
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.skip-link { background: var(--surface); color: var(--text); border: 2px solid var(--accent); font-family: var(--mono); }
+main.container { padding-top: 36px; padding-bottom: 64px; }
+
+h1 { font-size: 29px; font-weight: 700; letter-spacing: -.02em; line-height: 1.35; margin: 0 0 14px; }
+h2 { font-family: var(--mono); font-size: 17px; font-weight: 600; margin: 36px 0 12px; padding-bottom: 8px; border-bottom: 1px dotted var(--line); }
+h2::before { content: "> "; color: var(--accent); }
+small, .muted { color: var(--muted); font-size: 14px; }
+
+.site-header { background: var(--head-bar); border-bottom: 1px solid var(--line); }
+.site-header .container { min-height: 60px; }
+.brand { color: var(--text); font-family: var(--mono); font-weight: 600; }
+.brand-default { height: 28px; width: auto; display: block; }
+.site-nav { gap: 4px 6px; }
+.site-nav a, .site-nav .link-btn { font-family: var(--mono); font-size: 14px; color: var(--text); text-decoration: none; padding: 8px 2px; }
+.site-nav a::before, .site-nav .link-btn::before { content: "["; color: var(--muted); }
+.site-nav a::after, .site-nav .link-btn::after { content: "]"; color: var(--muted); }
+.site-nav a:hover, .site-nav .link-btn:hover { color: var(--accent); }
+.site-nav .link-btn { background: none; border: 0; cursor: pointer; }
+.site-footer { background: var(--head-bar); border-top: 1px solid var(--line); color: var(--muted); font-family: var(--mono); font-size: 13px; padding: 24px 0 36px; }
+
+.btn { border-radius: 2px; padding: 10px 18px; background: var(--accent); border-color: var(--accent); color: #fff; font-family: var(--mono); font-size: 14px; }
+.btn:hover { background: #001f7a; border-color: #001f7a; color: #fff; }
+.btn-secondary { background: var(--surface); color: var(--accent); }
+.btn-secondary:hover { background: var(--head-row); color: #001f7a; }
+.btn-danger { background: var(--surface); color: var(--danger); border-color: var(--danger); }
+.btn-danger:hover { background: #f6e3e0; color: var(--danger); border-color: var(--danger); }
+
+input[type=text], input[type=email], input[type=password], input[type=search], input[type=number], input[type=url],
+input[type=datetime-local], select { height: 48px; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); padding: 0 12px; }
+input[type=file] { border: 1px solid var(--line); border-radius: 2px; background: var(--surface); padding: 10px 12px; font-family: var(--mono); font-size: 13px; }
+textarea { border: 1px solid var(--line); border-radius: 2px; background: var(--surface); padding: 12px; }
+label, legend { font-family: var(--mono); font-size: 14px; font-weight: 600; margin: 20px 0 6px; }
+.field > small, .post-form small { font-family: var(--mono); font-size: 12.5px; }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); width: auto; }
+.board-search { align-items: stretch; }
+.board-search .btn { height: 48px; }
+
+.card, .post-card, .admin-card, .faq-item, .gallery-item, .popup { background: var(--surface); border: 1px solid var(--line); border-radius: 2px; box-shadow: none; }
+.alert { border-radius: 2px; }
+.post-content { font-size: 16.5px; line-height: 1.75; }
+.comment { border-top: 1px dotted var(--line); padding: 12px 0; }
+.tag { font-family: var(--mono); font-size: 13px; }
+
+/* 표: 상단 잉크 2px, 헤더 행 #e2e7d8, 메타·숫자는 모노 */
+.board-table { background: var(--surface); border-top: 2px solid var(--text); }
+th { background: var(--head-row); color: var(--text); font-family: var(--mono); font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--line); }
+td { border-bottom: 1px solid var(--line); }
+.board-table .col-meta, .board-table .col-num { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.board-table td a + .muted { font-family: var(--mono); color: #c22e2e; }
+.board-table .notice-row { background: var(--head-row); }
+.badge-notice { background: var(--text); color: var(--surface); border-radius: 2px; font-family: var(--mono); font-size: 12px; padding: 0 6px; }
+
+.pagination { margin-top: 28px; }
+.page-link { border-radius: 2px; border-color: var(--line); background: var(--surface); color: var(--accent); font-family: var(--mono); font-size: 14px; }
+.page-item.active .page-link { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* 홈: 게시판 목록을 점선 행으로 */
+main > ul { list-style: none; margin: 0 0 24px; padding: 0; }
+main > ul > li { padding: 10px 0; border-bottom: 1px dotted var(--line); }
+main > ul > li .muted { font-family: var(--mono); font-size: 13px; }
+
+/* 에디터 */
+.tox-tinymce { border: 1px solid var(--line) !important; border-radius: 2px !important; box-shadow: none !important; }
+.tox-tinymce:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tox .tox-editor-header, .tox .tox-menubar, .tox .tox-toolbar-overlord, .tox .tox-toolbar__primary { background: var(--head-row) !important; }
+.tox .tox-tbtn, .tox .tox-mbtn { font-family: var(--mono) !important; }
+
+@media (max-width: 640px) {
+  h1 { font-size: 26px; }
+  .board-table thead { display: none; }
+  .board-table, .board-table tbody { display: block; }
+  .board-table tr { display: block; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .board-table td { display: inline; border: 0; padding: 0; }
+  .board-table td:first-child { display: block; margin-bottom: 2px; }
+  .board-table .col-meta { display: inline; }
+  .board-table .col-meta + .col-meta::before { content: " · "; }
+  .board-table td.col-num:nth-child(4)::before { content: " · 조회 "; }
+  .board-table td.col-num:nth-child(5)::before { content: " · 공감 "; }
+}

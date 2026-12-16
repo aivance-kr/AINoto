@@ -352,7 +352,7 @@ async fn activate_missing_id_keeps_current_active() {
     .await;
 }
 
-const SAMPLES: [&str; 3] = ["dark", "violet", "spring"];
+const SAMPLES: [&str; 6] = ["dark", "violet", "spring", "plain", "dawn", "bbs"];
 
 fn collect(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) {
     for e in std::fs::read_dir(dir).unwrap() {
