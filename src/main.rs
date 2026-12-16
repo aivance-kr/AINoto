@@ -110,6 +110,7 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .get("/pages", apg::index)
                 .get("/pages/new", apg::create_form)
                 .post("/pages", apg::store)
+                .post("/pages/image", app::controllers::upload::page_image)
                 .get("/pages/:id/edit", apg::edit_form)
                 .post("/pages/:id", apg::update)
                 .post("/pages/:id/delete", apg::delete)

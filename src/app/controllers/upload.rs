@@ -47,6 +47,21 @@ pub async fn image(ctx: Ctx) -> AppResult {
             "이 게시판에 글을 쓸 권한이 없습니다.",
         );
     }
+    store_image(&ctx, uid, true).await
+}
+
+/// `POST /admin/pages/image` — 운영자 페이지 편집기 전용(이슈 #263). 권한은 `/admin` 그룹의 `AdminFilter` 가 판정한다.
+/// 미연결 한도는 적용하지 않는다(운영자 전용, 안 쓴 파일은 24시간 뒤 정리). 저장한 이미지는 페이지를 저장해
+/// 본문이 참조하면 공개되고 정리에서 빠지며, 그 전에는 운영자만 본다.
+pub async fn page_image(ctx: Ctx) -> AppResult {
+    let Some(uid) = ctx.session.get::<i64>("admin_id").await else {
+        return json_error(StatusCode::UNAUTHORIZED, "운영자 로그인이 필요합니다.");
+    };
+    store_image(&ctx, uid, false).await
+}
+
+/// 속도 제한 → 검증 → (`quota` 면) 미연결 한도 → 저장.
+async fn store_image(ctx: &Ctx, uid: i64, quota: bool) -> AppResult {
     // 속도 제한: 사용자별 고정 윈도우. 캐시 오류는 fail-closed.
     match ctx.cache.incr(&format!("upload:img:{uid}"), 1, 60).await {
         Ok(n) if n <= up::upload_rate_per_min() => {}
@@ -67,14 +82,17 @@ pub async fn image(ctx: Ctx) -> AppResult {
     if let Err(msg) = up::validate_image(file) {
         return json_error(StatusCode::UNPROCESSABLE_ENTITY, &msg);
     }
-    // 쿼터: 글에 연결되지 않은 이미지 개수·총용량
-    let (count, total) = up::orphan_usage(&ctx.db, uid).await?;
-    if count >= up::orphan_max_count() || total + file.size() as i64 > up::orphan_max_total_bytes()
-    {
-        return json_error(
-            StatusCode::TOO_MANY_REQUESTS,
-            "글에 쓰지 않은 이미지가 너무 많습니다. 글을 등록하거나 잠시 뒤 다시 시도하세요.",
-        );
+    // 쿼터: 글·페이지에 연결되지 않은 이미지 개수·총용량
+    if quota {
+        let (count, total) = up::orphan_usage(&ctx.db, uid).await?;
+        if count >= up::orphan_max_count()
+            || total + file.size() as i64 > up::orphan_max_total_bytes()
+        {
+            return json_error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "글에 쓰지 않은 이미지가 너무 많습니다. 글을 등록하거나 잠시 뒤 다시 시도하세요.",
+            );
+        }
     }
     match up::save_image(&ctx.db, uid, file).await {
         Ok(id) => ctx.json(serde_json::json!({ "location": up::image_url(id) })),
@@ -96,6 +114,13 @@ fn not_found() -> AppError {
 async fn not_found_counted(ctx: &Ctx) -> AppError {
     ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip, &ctx.path).await;
     not_found()
+}
+
+async fn is_admin_session(ctx: &Ctx) -> bool {
+    match ctx.session.get::<i64>("admin_id").await {
+        Some(id) => matches!(policy::viewer_of(ctx, id).await, Viewer::Admin(_)),
+        None => false,
+    }
 }
 
 /// 파일이 속한 글의 게시판 `can_read` 와 글의 `can_read_post`(비밀글)를 요구한다. 글에 연결되지 않은 파일은 올린 사람(과 운영자)만,
@@ -123,6 +148,8 @@ async fn authorize(ctx: &Ctx, file: &File, current: &str) -> Result<(), AppError
         None => match viewer {
             Viewer::Admin(_) => {}
             Viewer::Member(uid) if uid == file.user_id => {}
+            // 페이지 편집기 미리보기: `/admin/login` 만 거친 운영자(`admin_id`)
+            _ if file.kind == "image" && is_admin_session(ctx).await => {}
             _ if file.kind == "image"
                 && up::page_referenced(&ctx.db, file.id, &file.path, true).await? => {}
             _ => return Err(policy::denied(viewer, current)),

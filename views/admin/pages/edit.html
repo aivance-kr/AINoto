@@ -11,7 +11,7 @@
     <input id="slug" type="text" name="slug" maxlength="100" required value="{{ p.slug if p else '' }}"></p>
     {% if id %}<p class="muted">슬러그를 바꾸면 옛 주소는 404 가 됩니다. 옛 주소를 유지하려면 리다이렉트 화면에서 <code>/page/옛슬러그</code> → <code>/page/새슬러그</code> 를 등록하세요.</p>{% endif %}
     <p><label for="content">본문</label>
-    <textarea id="content" name="content" rows="16" data-editor="tinymce" data-images="off" data-styles="on">{{ p.content if p else '' }}</textarea></p>
+    <textarea id="content" name="content" rows="16" data-editor="tinymce" data-upload="/admin/pages/image" data-styles="on">{{ p.content if p else '' }}</textarea></p>
     <p><label><input type="checkbox" name="enabled" value="1"{% if not p or p.enabled %} checked{% endif %}> 공개</label></p>
     <button type="submit" class="btn">저장</button>
     <a href="{{ base }}">취소</a>

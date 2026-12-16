@@ -129,9 +129,14 @@ pub fn viewer_from_row(id: i64, role: &str, status: &str) -> Viewer {
 
 /// 현재 요청의 Viewer. 세션이 없거나 계정이 없거나 탈퇴 상태면 Guest.
 pub async fn viewer(ctx: &Ctx) -> Viewer {
-    let Some(uid) = ctx.session.get::<i64>("user_id").await else {
-        return Viewer::Guest;
-    };
+    match ctx.session.get::<i64>("user_id").await {
+        Some(uid) => viewer_of(ctx, uid).await,
+        None => Viewer::Guest,
+    }
+}
+
+/// 계정 `uid` 의 현재 DB 상태 기준 Viewer.
+pub async fn viewer_of(ctx: &Ctx, uid: i64) -> Viewer {
     match crate::framework::dialect::query_as::<(String, String)>(
         "SELECT role, status FROM users WHERE id = ?",
     )

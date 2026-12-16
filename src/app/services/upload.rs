@@ -88,16 +88,26 @@ pub fn upload_rate_per_min() -> i64 {
         .unwrap_or(30)
 }
 
-/// 사용자의 미연결 이미지 `(개수, 총 바이트)`
+/// 사용자의 미연결 이미지 `(개수, 총 바이트)`. 운영자 페이지가 참조하는 파일(비공개 페이지 포함)은
+/// 정리 대상이 아닌 사용 중 파일이라 세지 않는다(이슈 #263).
 pub async fn orphan_usage(pool: &DbPool, user_id: i64) -> Result<(i64, i64), sqlx::Error> {
-    let (n, total): (i64, i64) = crate::framework::dialect::query_as(&format!(
-        "SELECT COUNT(*), CAST(COALESCE(SUM(size), 0) AS {SIGNED}) FROM files \
+    let files: Vec<(i64, String, i64)> = crate::framework::dialect::query_as(&format!(
+        "SELECT id, path, CAST(size AS {SIGNED}) FROM files \
          WHERE user_id = ? AND kind = 'image' AND post_id IS NULL"
     ))
     .bind(user_id)
-    .fetch_one(pool)
+    .fetch_all(pool)
     .await?;
-    Ok((n, total))
+    if files.is_empty() {
+        return Ok((0, 0));
+    }
+    let pages: Vec<String> = crate::framework::dialect::query_scalar("SELECT content FROM pages")
+        .fetch_all(pool)
+        .await?;
+    Ok(files
+        .iter()
+        .filter(|(id, path, _)| !pages.iter().any(|c| content_refs(c, *id, path)))
+        .fold((0, 0), |(n, total), (_, _, size)| (n + 1, total + size)))
 }
 
 pub fn attachment_max_bytes() -> usize {

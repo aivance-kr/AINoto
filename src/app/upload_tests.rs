@@ -595,3 +595,130 @@ async fn removing_a_page_reference_restarts_the_grace_period() {
     })
     .await;
 }
+
+/// `/admin/login` 만 거친 운영자(`admin_id` 세션만 있음).
+async fn admin_only(base: &Client, pool: &DbPool) -> (Client, i64) {
+    let id = add_user(pool, "root@test.dev", "active").await;
+    crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let mut c = base.fresh();
+    let r = c
+        .post(
+            "/admin/login",
+            &[("email", "root@test.dev"), ("password", PW)],
+        )
+        .await;
+    assert_eq!(r.location(), Some("/admin"), "운영자 로그인 실패");
+    (c, id)
+}
+
+const PAGE_UPLOAD: &str = "/admin/pages/image";
+const PNG_FILE: (&str, &str, &str, &[u8]) = ("file", "a.png", "image/png", PNG);
+
+#[tokio::test]
+async fn page_image_upload_is_admin_only_and_public_once_the_page_uses_it() {
+    with_app(|c, pool| async move {
+        let (mut a, admin_id) = admin_only(&c, &pool).await;
+        let r = a.post_multipart(PAGE_UPLOAD, &[], &[PNG_FILE], true).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let rows = files_of(&pool).await;
+        assert_eq!(rows.len(), 1);
+        let (id, path, post_id) = rows[0].clone();
+        assert!(r.body.contains(&format!("/img/{id}")), "{}", r.body);
+        assert_eq!(post_id, None);
+        let owner: i64 =
+            crate::framework::dialect::query_scalar("SELECT user_id FROM files WHERE id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(owner, admin_id);
+
+        // 저장 전: 편집기 미리보기용으로 운영자만, 방문자는 볼 수 없다
+        let preview = a.get(&format!("/img/{id}")).await;
+        assert_eq!(preview.status, 200, "{}", preview.body);
+        assert_eq!(preview.cache_control.as_deref(), Some("private, no-store"));
+        let mut v = c.fresh();
+        assert!(v.get(&format!("/img/{id}")).await.status.is_redirection());
+
+        add_page(&pool, "live", &format!(r#"<img src="/img/{id}">"#), true).await;
+        assert_eq!(v.get(&format!("/img/{id}")).await.status, 200);
+        rm(&path);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn page_image_upload_rejects_non_admins_csrf_and_non_images() {
+    with_app(|mut c, pool| async move {
+        let mut guest = c.fresh();
+        let r = guest
+            .post_multipart(PAGE_UPLOAD, &[], &[PNG_FILE], true)
+            .await;
+        assert!(r.status.is_redirection(), "{}", r.status);
+        add_user(&pool, "a@test.dev", "active").await;
+        login(&mut c, "a@test.dev").await;
+        let r = c.post_multipart(PAGE_UPLOAD, &[], &[PNG_FILE], true).await;
+        assert!(r.status.is_redirection(), "{}", r.status);
+
+        let (mut a, _) = admin_only(&c, &pool).await;
+        let r = a.post_multipart_no_csrf(PAGE_UPLOAD).await;
+        assert_eq!(r.status, 403, "{}", r.body);
+        let bad = ("file", "a.png", "image/png", &b"<svg></svg>"[..]);
+        let r = a.post_multipart(PAGE_UPLOAD, &[], &[bad], true).await;
+        assert_eq!(r.status, 422, "{}", r.body);
+        assert!(files_of(&pool).await.is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn page_referenced_images_do_not_count_toward_orphan_quota() {
+    with_app(|mut c, pool| async move {
+        add_board(&pool, "free", "all").await;
+        let uid = add_user(&pool, "a@test.dev", "active").await;
+        login(&mut c, "a@test.dev").await;
+        let mut body = String::new();
+        let mut paths = Vec::new();
+        for i in 0..20 {
+            let (id, path) = add_unlinked_image(&pool, uid, &format!("quota-{i}"), 1).await;
+            body.push_str(&format!(r#"<img src="/img/{id}">"#));
+            paths.push(path);
+        }
+        // 비공개 페이지의 참조도 정리되지 않는 파일이므로 한도에서 뺀다
+        add_page(&pool, "draft", &body, false).await;
+        assert_eq!(
+            crate::app::services::upload::orphan_usage(&pool, uid)
+                .await
+                .unwrap(),
+            (0, 0)
+        );
+        let r = c
+            .post_multipart("/upload/image", &[("board", "free")], &[PNG_FILE], true)
+            .await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        paths.extend(files_of(&pool).await.into_iter().map(|f| f.1));
+        paths.iter().for_each(|p| rm(p));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn page_image_upload_is_not_limited_by_orphan_quota() {
+    with_app(|c, pool| async move {
+        let (mut a, admin_id) = admin_only(&c, &pool).await;
+        let mut paths = Vec::new();
+        for i in 0..20 {
+            let name = format!("adm-{i}");
+            paths.push(add_unlinked_image(&pool, admin_id, &name, 1).await.1);
+        }
+        let r = a.post_multipart(PAGE_UPLOAD, &[], &[PNG_FILE], true).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        paths.extend(files_of(&pool).await.into_iter().map(|f| f.1));
+        paths.iter().for_each(|p| rm(p));
+    })
+    .await;
+}

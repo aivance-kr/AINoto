@@ -193,7 +193,7 @@ async fn sitemap_includes_enabled_pages_only_and_refreshes() {
 }
 
 #[tokio::test]
-async fn admin_page_screens_require_admin_and_editor_hides_images() {
+async fn admin_page_screens_require_admin_and_editor_uploads_images() {
     with_app_exclusive(|mut c, pool| async move {
         let _reset = Reset;
         assert_eq!(c.get(BASE).await.location(), Some("/admin/login"));
@@ -204,7 +204,11 @@ async fn admin_page_screens_require_admin_and_editor_hides_images() {
         assert_eq!(a.get(BASE).await.status, StatusCode::OK);
         let new = a.get(&format!("{BASE}/new")).await;
         assert_eq!(new.status, StatusCode::OK);
-        assert!(new.body.contains(r#"data-images="off""#), "{}", new.body);
+        assert!(
+            new.body.contains(r#"data-upload="/admin/pages/image""#),
+            "{}",
+            new.body
+        );
         assert!(new.body.contains("tinymce"));
     })
     .await;
