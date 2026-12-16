@@ -18,7 +18,7 @@
     <div class="post-like">
         <form class="inline-form" action="{{ base }}/{{ id }}/like{{ list_query }}" method="POST">
             {{ csrf_field() | safe }}
-            <button type="submit" class="btn">{% if liked %}공감 취소{% else %}공감{% endif %} {{ like_count }}</button>
+            <button type="submit" class="btn btn-sm">{% if liked %}공감 취소{% else %}공감{% endif %} {{ like_count }}</button>
         </form>
     </div>
     {% endif %}
@@ -46,13 +46,16 @@
     <h2>댓글 {{ comment_count }}</h2>
     {% for c in comments %}
     <div class="comment">
-        <p class="muted">{{ c.nickname }} · {{ c.created_at }}
-        {% if c.can_delete %}
-        <form class="inline-form" action="{{ base }}/{{ id }}/comments/{{ c.id }}/delete{{ list_query }}" method="POST">
-            {{ csrf_field() | safe }}
-            <button type="submit" class="btn btn-danger" data-confirm="이 댓글을 삭제할까요?">삭제</button>
-        </form>
-        {% endif %}</p>
+        <div class="comment-head">
+            <strong class="comment-author">{{ c.nickname }}</strong>
+            <span class="muted">{{ c.created_at }}</span>
+            {% if c.can_delete %}
+            <form class="inline-form" action="{{ base }}/{{ id }}/comments/{{ c.id }}/delete{{ list_query }}" method="POST">
+                {{ csrf_field() | safe }}
+                <button type="submit" class="btn btn-danger btn-sm" data-confirm="이 댓글을 삭제할까요?">삭제</button>
+            </form>
+            {% endif %}
+        </div>
         <p class="comment-body">{{ c.content }}</p>
     </div>
     {% else %}

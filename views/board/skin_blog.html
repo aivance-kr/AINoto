@@ -2,8 +2,10 @@
 {% block title %}{{ board.name }} · {{ app_name }}{% endblock %}
 {% block head %}{% include "layouts/_seo.html" %}{% endblock %}
 {% block content %}
-<h1>{{ board.name }}</h1>
-{% if can_write %}<p><a class="btn" href="{{ base }}/write{{ list_query }}">글쓰기</a></p>{% endif %}
+<div class="board-head">
+    <h1>{{ board.name }}</h1>
+    {% if can_write %}<a class="btn btn-sm" href="{{ base }}/write{{ list_query }}">글쓰기</a>{% endif %}
+</div>
 {% if board.description %}<p class="muted">{{ board.description }}</p>{% endif %}
 {% include "board/_board_nav.html" %}
 {% include "board/_search.html" %}

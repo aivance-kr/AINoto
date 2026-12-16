@@ -307,7 +307,7 @@ async fn themes_seed_has_seven_builtin_rows_with_default_active() {
         );
         assert!(slugs.iter().all(|r| r.1), "시드는 모두 builtin");
         let active: Vec<&str> = slugs.iter().filter(|r| r.2).map(|r| r.0.as_str()).collect();
-        assert_eq!(active, ["default"], "활성은 default 1행");
+        assert_eq!(active, ["plain"], "활성은 plain 1행");
         let dup = crate::framework::dialect::query(
             "INSERT INTO themes (slug, name) VALUES ('dark', 'x')",
         )

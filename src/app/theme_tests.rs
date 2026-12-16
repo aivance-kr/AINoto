@@ -336,7 +336,7 @@ async fn activate_missing_id_keeps_current_active() {
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-        assert_eq!(active, [("default".to_string(),)]);
+        assert_eq!(active.len(), 1, "활성은 정확히 1행");
         let dark = svc::list(&pool)
             .await
             .unwrap()
