@@ -1,0 +1,15 @@
+{% extends "layout.html" %}
+{% block body %}
+<p>설치를 시작하기 전에 아래 값을 준비하세요.</p>
+<ul>
+  <li><strong>설치 코드</strong>: 인스톨러를 실행한 서버 콘솔에 출력된 값</li>
+  <li><strong>사이트</strong>: 사이트명, 서비스 주소, 수신 주소·포트, 실행 환경, 리버스 프록시 사용 여부</li>
+  <li><strong>데이터베이스</strong>: 호스트, 포트, DB 이름, 사용자, 비밀번호 (DB 는 미리 만들어 두세요)</li>
+  <li><strong>운영자 계정</strong>: 이메일, 비밀번호(8~72자)</li>
+  <li><strong>메일</strong>: Brevo API 키 또는 SMTP 접속 정보, 발신 주소 (운영 환경 필수)</li>
+</ul>
+<p>보안 키(JWT, 조회수 salt, 2단계 인증 암호화 키)는 자동으로 만듭니다.</p>
+<p><strong>설치 후에도 다시 입력할 수 있습니다.</strong> 접속 정보·메일 등은 <code>.env</code> 파일에서,
+사이트명·로고·푸터·업로드 한도 등은 운영자 화면의 <strong>사이트 설정</strong>에서 바꿉니다.</p>
+<p><a class="button" href="/setup">설치 시작</a></p>
+{% endblock %}

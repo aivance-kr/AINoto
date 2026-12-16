@@ -305,6 +305,10 @@ async fn main() {
     aileno::cli::handle_cli(routes, || async {
         let config = AppConfig::init();
         observability::init_logging(config);
+        if config.database_url.is_empty() && !std::path::Path::new(".env").exists() {
+            tracing::error!(".env 가 없습니다. 이 디렉터리에서 ainoto-install 을 먼저 실행하세요");
+            std::process::exit(1);
+        }
         // 운영에서 SMTP 미설정이면 부팅 거부 (routes()에는 부수효과를 두지 않으므로 여기서 한다)
         if let Err(e) = app::services::mailer::init(config) {
             tracing::error!(error = %e, "메일러 초기화 실패");

@@ -11,6 +11,27 @@ AILeno 와 같은 저장소·같은 서버(`~/AILeno`)를 쓰며 서비스·포�
 | `.env` | `~/AILeno/.env` | `~/AILeno/apps/ainoto/.env` |
 | 배포 스크립트 | `deploy/deploy.sh` | `deploy/deploy-ainoto.sh` |
 
+## 웹 인스톨러 (`ainoto-install`)
+
+위 서버 절차와 별개로, 빌드한 실행 파일만 받아 설치할 때 씁니다. `.env` 가 없을 때만 동작합니다.
+
+```bash
+cargo build --release -p ainoto --bin ainoto --bin ainoto-install
+```
+
+PostgreSQL 은 `--no-default-features --features postgres` 를 덧붙입니다. 빈 DB 를 먼저 만들고, `.env` 를 둘 디렉터리(`ainoto` 를 실행할 작업 디렉터리)에서 실행합니다. 아래는 저장소의 `apps/ainoto` 에서 실행하는 예입니다.
+
+```bash
+../../target/release/ainoto-install
+```
+
+1. 콘솔에 `http://127.0.0.1:3000` 과 1회용 **설치 코드**가 출력됩니다. 다른 컴퓨터에서 접속하려면 `--host 0.0.0.0 --port 3000` 을 주거나, 리버스 프록시·SSH 터널을 거칩니다(HTTPS 가 아니면 입력값이 평문으로 전송되므로 SSH 터널을 권장합니다).
+2. 첫 화면의 안내를 확인하고 설치 코드·사이트·DB·운영자 계정·메일 값을 입력합니다.
+3. 마이그레이션 → 운영자 생성 → `.env` 작성(권한 600) 후 인스톨러가 종료합니다.
+4. `../../target/release/ainoto serve` 로 시작합니다.
+
+`.env` 가 있으면 인스톨러는 실행을 거부합니다. 값은 `.env`(접속·메일 등)와 운영자 사이트 설정(사이트명·로고·업로드 한도 등)에서 바꿉니다. `.env` 를 잃고 기존 DB 로 다시 설치하면 새 암호화 키가 만들어져 기존 2단계 인증은 다시 등록해야 합니다.
+
 ## 서버 최초 1회 준비
 
 1. 저장소를 `~/AILeno`에 클론하고, 사용할 DB(MySQL/MariaDB, 또는 PostgreSQL. AINoto 전용)를 만듭니다. PostgreSQL 을 쓰려면 저장소 변수 `AINOTO_DB=postgres` 를 두어 Deploy 가 `--no-default-features --features postgres` 로 빌드하게 하고, `DATABASE_URL` 은 `postgres://` 로 씁니다. 레거시 `/api/v1`(CI4 `tb_*` 호환 API)은 MySQL 빌드에서만 켜집니다.

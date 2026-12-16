@@ -14,7 +14,7 @@ const MIN_PASSWORD: usize = 8;
 const MAX_PASSWORD: usize = 72;
 
 /// 시드 입력 검증 (순수 함수)
-fn validate(email: &str, password: &str) -> Result<(), String> {
+pub fn validate(email: &str, password: &str) -> Result<(), String> {
     let (local, domain) = email
         .split_once('@')
         .ok_or("ADMIN_SEED_EMAIL 형식이 올바르지 않습니다")?;
@@ -47,8 +47,18 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
             "ADMIN_SEED_EMAIL / ADMIN_SEED_PASSWORD 환경변수를 설정하세요",
         ));
     }
-    validate(email, &password).map_err(AppError::msg)?;
-    let hash = hash_password(&password).map_err(AppError::msg)?;
+    if create(db, email, &password).await? {
+        println!("   -> 운영자 계정 생성 완료");
+    } else {
+        println!("   -> 이미 존재하는 이메일이라 건너뜀 (변경 없음)");
+    }
+    Ok(())
+}
+
+/// 운영자 계정 생성. 같은 이메일이 이미 있으면 아무것도 바꾸지 않고 `false`.
+pub async fn create(db: &DbPool, email: &str, password: &str) -> Result<bool, AppError> {
+    validate(email, password).map_err(AppError::msg)?;
+    let hash = hash_password(password).map_err(AppError::msg)?;
 
     let result = crate::framework::dialect::query(&insert_ignore(
         "users",
@@ -61,12 +71,7 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
     .await
     .map_err(|e| AppError::msg(format!("운영자 생성 실패: {e}")))?;
 
-    if result.rows_affected() == 0 {
-        println!("   -> 이미 존재하는 이메일이라 건너뜀 (변경 없음)");
-    } else {
-        println!("   -> 운영자 계정 생성 완료");
-    }
-    Ok(())
+    Ok(result.rows_affected() > 0)
 }
 
 #[cfg(test)]

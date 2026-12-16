@@ -1,0 +1,53 @@
+{% extends "layout.html" %}
+{% macro field(name, label, type="text", hint="") %}
+<label>{{ label }}
+  <input type="{{ type }}" name="{{ name }}" value="{{ old[name] | default('') }}">
+  {% if hint %}<small>{{ hint }}</small>{% endif %}
+</label>
+{% endmacro %}
+{% macro select(name, label, options) %}
+<label>{{ label }}
+  <select name="{{ name }}">
+    {% for value, text in options %}<option value="{{ value }}"{% if old[name] == value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select>
+</label>
+{% endmacro %}
+{% block body %}
+{% if errors %}<ul class="errors">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+<form method="post" action="/setup" autocomplete="off">
+  <fieldset><legend>확인</legend>
+    {{ field("code", "설치 코드", hint="인스톨러를 실행한 콘솔에 출력되어 있습니다") }}
+  </fieldset>
+  <fieldset><legend>사이트</legend>
+    {{ field("app_name", "사이트명") }}
+    {{ field("base_url", "서비스 주소", hint="예: https://board.example.com (메일 링크에 사용)") }}
+    {{ select("app_env", "실행 환경", [["production", "운영"], ["development", "개발"]]) }}
+    {{ field("app_host", "수신 주소", hint="프록시 뒤라면 127.0.0.1, 직접 노출하면 0.0.0.0") }}
+    {{ field("app_port", "수신 포트", "number") }}
+    <label><input type="checkbox" name="trust_proxy" value="1"{% if old.trust_proxy %} checked{% endif %}> 리버스 프록시(Apache·Nginx) 뒤에서 실행</label>
+  </fieldset>
+  <fieldset><legend>데이터베이스</legend>
+    {{ field("db_host", "호스트") }}
+    {{ field("db_port", "포트", "number") }}
+    {{ field("db_name", "DB 이름") }}
+    {{ field("db_user", "사용자") }}
+    {{ field("db_password", "비밀번호", "password") }}
+  </fieldset>
+  <fieldset><legend>운영자 계정</legend>
+    {{ field("admin_email", "이메일", "email") }}
+    {{ field("admin_password", "비밀번호(8~72자)", "password") }}
+    {{ field("admin_password_confirm", "비밀번호 확인", "password") }}
+  </fieldset>
+  <fieldset><legend>메일</legend>
+    {{ select("mail_driver", "발송 방식", [["brevo", "Brevo API 키"], ["smtp", "SMTP"], ["", "설정 안 함(개발 환경만)"]]) }}
+    {{ field("mail_from", "발신 주소", hint="예: AINoto <no-reply@example.com>") }}
+    {{ field("brevo_api_key", "Brevo API 키 (Brevo 선택 시)", "password") }}
+    {{ field("smtp_host", "SMTP 호스트 (SMTP 선택 시)") }}
+    {{ field("smtp_port", "SMTP 포트", "number") }}
+    {{ field("smtp_user", "SMTP 사용자") }}
+    {{ field("smtp_password", "SMTP 비밀번호", "password") }}
+    {{ select("smtp_tls", "SMTP 암호화", [["starttls", "STARTTLS"], ["tls", "TLS"], ["none", "없음"]]) }}
+  </fieldset>
+  <button type="submit">설치</button>
+</form>
+{% endblock %}
