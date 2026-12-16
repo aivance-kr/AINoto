@@ -1,7 +1,13 @@
+@font-face { font-family: "Noto Serif KR"; font-weight: 600; font-style: normal; font-display: swap;
+  src: url("/public/vendor/fonts/noto-serif-kr-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Noto Serif KR"; font-weight: 600; font-style: normal; font-display: swap;
+  src: url("/public/vendor/fonts/noto-serif-kr-korean-600-normal.woff2") format("woff2");
+  unicode-range: U+1100-11FF,U+3000-303F,U+3130-318F,U+AC00-D7A3; }
 /* AINoto 내장 테마: dawn(새벽 노트) — 크림 종이 + 명조 제목 + 테라코타 한 점. ainoto.css 위에 덮어쓴다. (#251) */
 :root {
   --bg: #faf6ef; --surface: #fffdf8; --text: #2e2620; --muted: #766757; --line: #eadfcb;
-  --accent: #b9552c; --accent-text: #fff; --accent-dk: #9c4422; --paper-mute: #8a7a6a;
+  --accent: #a94b24; --accent-text: #fff; --accent-dk: #8a3d1c; --paper-mute: #8a7a6a;
   --radius: 10px; --card: 16px; --max: 780px;
   --shadow: 0 1px 2px rgba(90, 64, 40, .05), 0 10px 28px rgba(90, 64, 40, .06);
   --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
@@ -89,4 +95,19 @@ main > ul > li .muted { font-size: 14px; }
   .board-table td:first-child { display: block; margin-bottom: 2px; }
   .board-table .col-meta { display: inline; }
   .board-table .col-meta + .col-meta::before, .board-table .col-num::before { content: " · "; }
+}
+
+/* 홈: 둥근 카드 + 점선 리더 최신글 + 날짜 스탬프 칩 (#258) */
+.board-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+main > ul.board-cards > li.board-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--card); box-shadow: var(--shadow); }
+.board-card-name { font-family: var(--serif); font-weight: 600; font-size: 1.05rem; }
+.board-card-count { margin-left: 0; color: var(--accent); }
+main > ul.feed-list > li.feed-row { border-bottom: 0; padding: 8px 0; gap: 0; }
+.feed-title { order: 1; }
+.feed-row::after { content: ""; order: 2; flex: 1; align-self: center; min-width: 16px; margin: 0 10px; border-bottom: 1px dotted #cdbb9c; }
+.feed-meta { order: 3; margin-left: 0; }
+.date-stamp, .feed-date { display: inline-block; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: #fbf4e8; font-size: 12.5px; line-height: 1.7; color: var(--muted); white-space: nowrap; }
+@media (max-width: 640px) {
+    .feed-row::after { display: none; }
+    .feed-row { gap: 0 12px; }
 }

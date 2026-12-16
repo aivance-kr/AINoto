@@ -1,0 +1,109 @@
+//! 홈 화면용 데이터(#258): 게시판 카드(글 개수)와 최신글 행(게시판명·작성자·날짜).
+//! 공개 범위 판정은 글 목록과 같다: 게시판은 `policy::can_read`, 비밀글은 `secret_filter`,
+//! 예약 발행은 `scheduled_publish::viewer_filter`.
+
+use crate::app::models::board::Board;
+use crate::app::services::board_search::{secret_filter, seoul_datetime};
+use crate::app::services::policy::{self, Viewer};
+use crate::framework::db::DbPool;
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use sqlx::FromRow;
+
+/// 홈에 보일 최신글 개수
+pub const FEED_LIMIT: i64 = 8;
+
+#[derive(Debug, Serialize)]
+pub struct BoardCard {
+    pub slug: String,
+    pub name: String,
+    pub description: Option<String>,
+    /// 열람자가 볼 수 있는 글 수. 읽기 권한이 없는 게시판은 `None`(개수 숨김)
+    pub post_count: Option<i64>,
+}
+
+#[derive(Debug, Serialize, FromRow)]
+pub struct FeedPost {
+    pub id: i64,
+    pub title: String,
+    pub board_slug: String,
+    pub board_name: String,
+    pub nickname: String,
+    #[serde(skip)]
+    pub created_at: DateTime<Utc>,
+    #[sqlx(skip)]
+    pub date: String,
+}
+
+/// `boards`(목록 열람 가능한 게시판)에 대한 카드와, 읽을 수 있는 게시판의 최신글.
+pub async fn load(
+    pool: &DbPool,
+    viewer: Viewer,
+    boards: &[Board],
+) -> Result<(Vec<BoardCard>, Vec<FeedPost>), sqlx::Error> {
+    let readable: Vec<i64> = boards
+        .iter()
+        .filter(|b| policy::can_read(b, viewer))
+        .map(|b| b.id)
+        .collect();
+    if readable.is_empty() {
+        return Ok((cards(boards, &[]), Vec::new()));
+    }
+    let marks = vec!["?"; readable.len()].join(",");
+    let (secret, owner) = secret_filter(viewer);
+    let vis = crate::app::services::scheduled_publish::viewer_filter("p", viewer);
+
+    let count_sql = format!(
+        "SELECT p.board_id, COUNT(*) FROM posts p \
+         WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret}{vis} GROUP BY p.board_id"
+    );
+    let mut cq = crate::framework::dialect::query_as::<(i64, i64)>(&count_sql);
+    for id in &readable {
+        cq = cq.bind(id);
+    }
+    if let Some(id) = owner {
+        cq = cq.bind(id);
+    }
+    let counts = cq.fetch_all(pool).await?;
+
+    let feed_sql = format!(
+        "SELECT p.id, p.title, b.slug AS board_slug, b.name AS board_name, \
+         COALESCE(u.nickname, '') AS nickname, p.created_at \
+         FROM posts p JOIN boards b ON b.id = p.board_id LEFT JOIN users u ON u.id = p.user_id \
+         WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret}{vis} \
+         ORDER BY p.id DESC LIMIT ?"
+    );
+    let mut fq = crate::framework::dialect::query_as::<FeedPost>(&feed_sql);
+    for id in &readable {
+        fq = fq.bind(id);
+    }
+    if let Some(id) = owner {
+        fq = fq.bind(id);
+    }
+    let mut feed = fq.bind(FEED_LIMIT).fetch_all(pool).await?;
+    for r in &mut feed {
+        r.date = seoul_datetime(r.created_at, "%Y-%m-%d");
+    }
+    Ok((cards_with(boards, &readable, &counts), feed))
+}
+
+fn cards(boards: &[Board], counts: &[(i64, i64)]) -> Vec<BoardCard> {
+    cards_with(boards, &[], counts)
+}
+
+fn cards_with(boards: &[Board], readable: &[i64], counts: &[(i64, i64)]) -> Vec<BoardCard> {
+    boards
+        .iter()
+        .map(|b| BoardCard {
+            slug: b.slug.clone(),
+            name: b.name.clone(),
+            description: b.description.clone().filter(|d| !d.is_empty()),
+            post_count: readable.contains(&b.id).then(|| {
+                counts
+                    .iter()
+                    .find(|(id, _)| *id == b.id)
+                    .map_or(0, |(_, n)| *n)
+            }),
+        })
+        .collect()
+}

@@ -1,3 +1,7 @@
+/* 셀프호스팅 서체 (SIL OFL, 라이선스는 public/vendor/fonts/LICENSE-*.txt) */
+@font-face { font-family: "Pretendard Variable"; font-weight: 45 920; font-style: normal; font-display: swap;
+  src: url("/public/vendor/fonts/PretendardVariable.woff2") format("woff2-variations"); }
+
 /* AINoto 공통 스타일 — 모바일 우선, 빌드 도구 없음 */
 :root {
   --bg: #f7f7f5; --surface: #fff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
@@ -190,7 +194,7 @@ form:has(> .field) > :is(.btn, button) + :is(.btn, button) { margin-left: 8px; }
 .board-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .board-head h1 { margin: 0; }
 .btn-sm { padding: 4px 10px; font-size: .85rem; line-height: 1.4; }
-.post-like { display: flex; justify-content: flex-end; margin: 20px 0 8px; }
+.post-like { display: flex; justify-content: center; margin: 20px 0 8px; }
 .post-like .inline-form { display: inline-block; margin: 0; }
 .comment-head { display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; }
 .comment-head .inline-form { display: inline-flex; margin: 0 0 0 auto; }
@@ -221,3 +225,17 @@ form:has(> .field) > :is(.btn, button) + :is(.btn, button) { margin-left: 8px; }
 .popup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-bottom: 0; }
 body:has(dialog.popup[open]) { overflow: hidden; }
 .social-login { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+
+/* 홈: 게시판 카드 목록·최신글 행 (#258). 테마가 카드/구분선 모양을 덮어쓴다 */
+.board-cards, .feed-list { list-style: none; padding: 0; margin: 0 0 28px; }
+.board-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.board-card-name { font-weight: 700; }
+.board-card-count { margin-left: auto; white-space: nowrap; }
+.feed-row { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.feed-title { min-width: 0; overflow-wrap: anywhere; }
+.feed-meta { margin-left: auto; white-space: nowrap; font-size: .875rem; }
+@media (max-width: 640px) {
+    .feed-row { flex-wrap: wrap; gap: 0 12px; }
+    .feed-title { flex: 1 0 100%; }
+    .feed-meta { margin-left: 0; white-space: normal; }
+}

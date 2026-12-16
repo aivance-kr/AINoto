@@ -1,3 +1,7 @@
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-style: normal; font-display: swap;
+  src: url("/public/vendor/fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-style: normal; font-display: swap;
+  src: url("/public/vendor/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
 /* AINoto 내장 테마: bbs(통신망) — 회녹 종이 + 모노 메타 + 고전 파랑 링크 + 대괄호 메뉴. ainoto.css 위에 덮어쓴다. (#251) */
 :root {
   --bg: #edf0e9; --surface: #f7f8f3; --text: #1f2a22; --muted: #64705f; --line: #c9d1c0;
@@ -92,3 +96,8 @@ main > ul > li .muted { font-family: var(--mono); font-size: 13px; }
   .board-table td.col-num:nth-child(4)::before { content: " · 조회 "; }
   .board-table td.col-num:nth-child(5)::before { content: " · 공감 "; }
 }
+
+/* 홈: 점선 구분 + 모노 메타 (#258) */
+main > ul.board-cards > li.board-card, main > ul.feed-list > li.feed-row { border-bottom: 1px dotted var(--line); }
+.board-card-count, .feed-meta, .feed-date { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.board-card-name::before { content: "▸ "; color: var(--muted); }

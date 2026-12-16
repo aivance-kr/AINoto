@@ -274,7 +274,8 @@ async fn home_shows_latest_posts_respecting_read_permission_and_toggle() {
             .execute(&pool)
             .await
             .unwrap();
-        assert!(!c.get("/").await.body.contains("공개글"));
+        // 홈 기본 최신글 행(#258)은 남으므로 위젯 마크업으로 확인한다
+        assert!(!c.get("/").await.body.contains("plugin-latest-posts"));
     })
     .await;
 }

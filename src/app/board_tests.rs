@@ -396,6 +396,28 @@ async fn detail_sanitizes_stored_html() {
 }
 
 #[tokio::test]
+async fn home_shows_board_card_counts_and_latest_rows_without_secret_posts() {
+    with_app(|mut c, pool| async move {
+        let uid = add_user(&pool, "writer@test.dev", "active").await;
+        let bid = add_board(&pool, "feed-board", "list", "all", "all").await;
+        add_post(&pool, bid, uid, "공개 최신글", "본문").await;
+        let secret = add_post(&pool, bid, uid, "비밀 제목XYZ", "본문").await;
+        crate::framework::dialect::query("UPDATE posts SET is_secret = TRUE WHERE id = ?")
+            .bind(secret)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let body = c.get("/").await.body;
+        assert!(body.contains("board-card"), "게시판 카드");
+        assert!(body.contains("글 1개"), "비밀글은 개수에서 제외: {body}");
+        assert!(body.contains("공개 최신글"), "최신글 행");
+        assert!(body.contains("feed-meta"), "게시판명·작성자·날짜 메타");
+        assert!(!body.contains("비밀 제목XYZ"), "비밀글 제목 노출 금지");
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn home_lists_only_boards_the_viewer_can_list() {
     with_app(|mut c, pool| async move {
         add_board(&pool, "pub-board", "list", "all", "all").await;

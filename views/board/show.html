@@ -18,7 +18,7 @@
     <div class="post-like">
         <form class="inline-form" action="{{ base }}/{{ id }}/like{{ list_query }}" method="POST">
             {{ csrf_field() | safe }}
-            <button type="submit" class="btn btn-sm">{% if liked %}공감 취소{% else %}공감{% endif %} {{ like_count }}</button>
+            <button type="submit" class="btn btn-sm btn-like{% if liked %} is-liked{% endif %}">{% if liked %}공감 취소{% else %}공감{% endif %} {{ like_count }}</button>
         </form>
     </div>
     {% endif %}

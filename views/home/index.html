@@ -6,14 +6,29 @@
 {% set banner_pos = "home_top" %}{% include "layouts/_banners.html" %}
 {% set frags = slots.home_top %}{% include "plugins/_slot.html" %}
 <h2>게시판</h2>
-{% if boards %}
-<ul>
-    {% for b in boards %}
-    <li><a href="/b/{{ b.slug }}">{{ b.name }}</a>{% if b.description %} <span class="muted">{{ b.description }}</span>{% endif %}</li>
+{% if cards %}
+<ul class="board-cards">
+    {% for b in cards %}
+    <li class="board-card">
+        <a class="board-card-name" href="/b/{{ b.slug }}">{{ b.name }}</a>
+        {% if b.description %}<span class="board-card-desc muted">{{ b.description }}</span>{% endif %}
+        {% if b.post_count is not none %}<span class="board-card-count muted">글 {{ b.post_count }}개</span>{% endif %}
+    </li>
     {% endfor %}
 </ul>
 {% else %}
 <p class="empty">표시할 게시판이 없습니다.</p>
+{% endif %}
+{% if feed %}
+<h2>최신글</h2>
+<ul class="feed-list">
+    {% for p in feed %}
+    <li class="feed-row">
+        <a class="feed-title" href="/b/{{ p.board_slug }}/{{ p.id }}">{{ p.title }}</a>
+        <span class="feed-meta muted"><a href="/b/{{ p.board_slug }}">{{ p.board_name }}</a>{% if p.nickname %} · {{ p.nickname }}{% endif %} · <time class="feed-date">{{ p.date }}</time></span>
+    </li>
+    {% endfor %}
+</ul>
 {% endif %}
 {% set frags = slots.home_main %}{% include "plugins/_slot.html" %}
 {% set frags = slots.home_bottom %}{% include "plugins/_slot.html" %}

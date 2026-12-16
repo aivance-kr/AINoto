@@ -13,6 +13,7 @@ pub mod board_url;
 pub mod comment;
 pub mod comment_admin;
 pub mod email_verification;
+pub mod home_feed;
 pub mod hooks;
 pub mod html_sanitizer;
 pub mod i18n;
