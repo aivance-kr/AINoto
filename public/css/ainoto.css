@@ -90,6 +90,20 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
 .admin-main .btn:hover { filter: brightness(.94); }
 .admin-main .btn-secondary:hover { background: #eef3fb; filter: none; }
 .admin-main .card { box-shadow: var(--shadow); }
+/* 폼·버튼 간격 (입력 필드 ↔ 버튼, 버튼 ↔ 버튼, 표 안 인라인 폼) */
+.admin-main form:not(.inline-form):not(.board-search) { margin: 16px 0 24px; }
+.admin-main form:not(.inline-form):not(.board-search) > :is(.btn, button) { margin-top: 20px; }
+.admin-main form:not(.inline-form):not(.board-search) > :is(.btn, button) + :is(.btn, button) { margin-left: 8px; }
+.admin-main form:not(.inline-form):not(.board-search) > :is(input, select, textarea) + :is(.btn, button),
+.admin-main form:not(.inline-form):not(.board-search) > p + :is(.btn, button) { margin-top: 20px; }
+.admin-main fieldset { margin: 16px 0; padding: 12px 16px 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+.admin-main .inline-form { display: inline-block; vertical-align: middle; margin: 2px 6px 2px 0; }
+.admin-main td > .btn { margin: 2px 6px 2px 0; vertical-align: middle; }
+.admin-main td .btn, .admin-main .board-search .btn { padding: 6px 12px; }
+.admin-main .board-search { align-items: center; margin: 16px 0 20px; }
+.admin-main .board-search .btn { margin: 0; }
+.admin-main p > .btn + .btn, .admin-main p > .btn + form { margin-left: 8px; }
+.admin-main .post-actions, .admin-main .form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 20px; }
 .admin-main input[type=text], .admin-main input[type=email], .admin-main input[type=password], .admin-main input[type=search],
 .admin-main input[type=number], .admin-main input[type=url], .admin-main textarea, .admin-main select { border-radius: 8px; }
 
