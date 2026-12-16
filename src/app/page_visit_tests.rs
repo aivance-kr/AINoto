@@ -243,3 +243,37 @@ async fn stats_page_shows_exit_section() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn not_found_paths_are_not_counted_as_visits() {
+    with_app(|c, pool| async move {
+        let mut v = c.with_ip("203.0.113.9");
+        // 라우트 미매칭(catch-all) 404 와 앱 코드 404(없는 게시판)
+        assert_eq!(v.get("/en/").await.status, StatusCode::NOT_FOUND);
+        assert_eq!(
+            v.get("/b/no-such-board").await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(count(&pool, "SELECT COUNT(*) FROM page_visits").await, 0);
+        // 정상 페이지는 그대로 센다
+        assert_eq!(v.get("/").await.status, StatusCode::OK);
+        assert_eq!(count(&pool, "SELECT COUNT(*) FROM page_visits").await, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn stats_page_title_has_no_body_html() {
+    with_app(|c, pool| async move {
+        let mut a = admin(&c, &pool).await;
+        let r = a.get("/admin/stats").await;
+        assert_eq!(r.status, StatusCode::OK);
+        let start = r.body.find("<title>").unwrap() + "<title>".len();
+        let end = r.body.find("</title>").unwrap();
+        let title = &r.body[start..end];
+        assert!(!title.contains('<'), "title: {title}");
+        assert!(!title.contains("이탈 페이지"), "title: {title}");
+        assert_eq!(r.body.matches("이탈 페이지 (상위 20)").count(), 1);
+    })
+    .await;
+}

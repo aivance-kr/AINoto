@@ -98,6 +98,23 @@ pub async fn record(
     )
 }
 
+/// 404 로 끝난 요청의 기록을 지운다(필터는 응답 상태를 모른 채 먼저 기록하므로 404 를 낸 쪽이 되돌린다, 이슈 #244).
+/// 같은 (경로, IP 해시, 오늘) 행만 지우며 멱등이다. 실패는 통계 근사 범위라 경고만 남긴다.
+pub async fn forget(pool: &DbPool, ip: &str, path: &str) {
+    let path: String = path.chars().take(MAX_CHARS).collect();
+    let r = crate::framework::dialect::query(
+        "DELETE FROM page_visits WHERE path = ? AND ip_hash = ? AND visit_date = ?",
+    )
+    .bind(path)
+    .bind(view_count::ip_hash(ip, &view_count::salt()))
+    .bind(seoul_today(Utc::now()))
+    .execute(pool)
+    .await;
+    if let Err(e) = r {
+        tracing::warn!(error = %e, "방문 통계 404 기록 제거 실패");
+    }
+}
+
 /// 보관 기간(90일)이 지난 기록 삭제(멱등). 삭제 건수를 돌려준다.
 pub async fn purge_old(pool: &DbPool, today: NaiveDate) -> Result<u64, sqlx::Error> {
     Ok(

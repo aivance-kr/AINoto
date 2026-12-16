@@ -5,7 +5,7 @@ use crate::app::services::{
     auth::percent_encode,
     board_search::{self, seoul_datetime},
     board_url::ListQuery,
-    html_sanitizer, ip_block,
+    html_sanitizer, ip_block, page_visit,
     policy::{self, Viewer},
     redirect, scheduled_publish, seo, series, view_count,
 };
@@ -54,6 +54,8 @@ pub(super) async fn not_found_counted(
     err: (StatusCode, &'static str),
 ) -> crate::framework::core::AppError {
     ip_block::record_not_found(&ctx.cache, &ctx.db, &ctx.ip, &ctx.path).await;
+    // 404 는 방문 통계에서 뺀다(이슈 #244)
+    page_visit::forget(&ctx.db, &ctx.ip, &ctx.path).await;
     err.into()
 }
 

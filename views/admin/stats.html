@@ -1,19 +1,5 @@
 {% extends "layouts/admin.html" %}
 {% block title %}방문 통계
-<h2>이탈 페이지 (상위 20)</h2>
-<p>같은 방문자(IP 해시)가 그날 마지막으로 본 페이지 기준입니다. 세션 단위가 아니며, 공유 IP는 한 방문자로 합쳐지고 오늘 기록은 아직 진행 중일 수 있습니다.</p>
-{% if exits %}
-<table class="admin-table">
-    <thead><tr><th>경로</th><th>이탈</th></tr></thead>
-    <tbody>
-    {% for e in exits %}
-        <tr><td>{{ e.path }}</td><td>{{ e.visits }}</td></tr>
-    {% endfor %}
-    </tbody>
-</table>
-{% else %}
-<p>기록이 없습니다.</p>
-{% endif %}
 {% endblock %}
 {% block content %}
 <h1>방문 통계</h1>
