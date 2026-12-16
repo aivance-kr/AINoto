@@ -307,7 +307,56 @@ pub async fn attachment_count(pool: &DbPool, post_id: i64) -> Result<usize, sqlx
     Ok(n as usize)
 }
 
-/// 글에 연결되지 않은 채 `ORPHAN_HOURS` 가 지난 파일을 디스크·DB 에서 지운다. 지운 행 수를 돌려준다.
+/// 본문이 이 이미지를 참조하는가: `/img/<id>`(속성·CSS `url()` 모두) 또는 레거시 `/public/uploads/..` 경로.
+fn content_refs(content: &str, id: i64, path: &str) -> bool {
+    let url = format!("/img/{id}");
+    content
+        .match_indices(&url)
+        .any(|(i, _)| !content[i + url.len()..].starts_with(|c: char| c.is_ascii_digit()))
+        || (path.starts_with('/') && content.contains(path))
+}
+
+/// 운영자 페이지 본문이 이 파일을 참조하는가. `enabled_only` 면 공개 페이지만 본다.
+pub async fn page_referenced(
+    pool: &DbPool,
+    id: i64,
+    path: &str,
+    enabled_only: bool,
+) -> Result<bool, sqlx::Error> {
+    // LIKE 는 후보를 좁히는 용도. 최종 판정은 `content_refs`
+    let contents: Vec<String> = crate::framework::dialect::query_scalar(
+        "SELECT content FROM pages WHERE (content LIKE ? OR content LIKE ?) \
+         AND (enabled = ? OR enabled = ?)",
+    )
+    .bind(format!("%/img/{id}%"))
+    .bind(format!("%{path}%"))
+    .bind(true)
+    .bind(enabled_only)
+    .fetch_all(pool)
+    .await?;
+    Ok(contents.iter().any(|c| content_refs(c, id, path)))
+}
+
+/// 페이지 본문에서 참조가 빠진 미연결 파일은 `created_at` 을 지금으로 돌려, 정리 유예(24시간)를 다시 시작한다.
+pub async fn release_page_refs(pool: &DbPool, old: &str, new: &str) -> Result<(), sqlx::Error> {
+    let rows: Vec<(i64, String)> =
+        crate::framework::dialect::query_as("SELECT id, path FROM files WHERE post_id IS NULL")
+            .fetch_all(pool)
+            .await?;
+    for (id, path) in rows {
+        if content_refs(old, id, &path) && !content_refs(new, id, &path) {
+            crate::framework::dialect::query(
+                "UPDATE files SET created_at = CURRENT_TIMESTAMP WHERE id = ?",
+            )
+            .bind(id)
+            .execute(pool)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// 글에도 운영자 페이지에도 연결되지 않은 채 `ORPHAN_HOURS` 가 지난 파일을 디스크·DB 에서 지운다. 지운 행 수를 돌려준다.
 pub async fn purge_orphan_files(pool: &DbPool) -> Result<u64, sqlx::Error> {
     let rows: Vec<(i64, String)> = crate::framework::dialect::query_as(&format!(
         "SELECT id, path FROM files WHERE post_id IS NULL \
@@ -319,6 +368,9 @@ pub async fn purge_orphan_files(pool: &DbPool) -> Result<u64, sqlx::Error> {
     .await?;
     let mut n = 0;
     for (id, path) in rows {
+        if page_referenced(pool, id, &path, false).await? {
+            continue;
+        }
         remove_disk(&path).await;
         n += crate::framework::dialect::query("DELETE FROM files WHERE id = ? AND post_id IS NULL")
             .bind(id)

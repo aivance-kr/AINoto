@@ -248,3 +248,41 @@ async fn validation_error_keeps_what_the_operator_typed() {
     })
     .await;
 }
+
+const DESIGNED: &str = r#"<style>.hero > p{color:#123}</style><div id="hero" class="hero" style="padding:8px"><p>본문</p></div>"#;
+
+#[test]
+fn style_only_content_is_empty_and_style_is_not_summarized() {
+    assert!(page::clean_content("<style>p{color:red}</style>").is_err());
+    let c = page::clean_content(DESIGNED).unwrap();
+    assert_eq!(crate::app::services::post_write::make_summary(&c), "본문");
+}
+
+#[tokio::test]
+async fn operator_design_survives_save_edit_and_public_render() {
+    with_app_exclusive(|c, pool| async move {
+        let _reset = Reset;
+        let mut a = admin(&c, &pool).await;
+        let r = a.post(BASE, &fields("about", "소개", DESIGNED)).await;
+        assert_eq!(r.location(), Some(BASE));
+        let (id, stored): (i64, String) =
+            crate::framework::dialect::query_as("SELECT id, content FROM pages")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored, DESIGNED);
+        // 편집 화면에서 받은 본문을 그대로 다시 저장해도 변하지 않는다
+        a.post(&format!("{BASE}/{id}"), &fields("about", "소개", &stored))
+            .await;
+        let again: String = crate::framework::dialect::query_scalar("SELECT content FROM pages")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(again, DESIGNED);
+        let r = c.fresh().get("/page/about").await;
+        assert_eq!(r.status, StatusCode::OK);
+        assert!(r.body.contains(DESIGNED), "{}", r.body);
+        assert!(!r.body.contains(r#"content=".hero"#), "{}", r.body);
+    })
+    .await;
+}

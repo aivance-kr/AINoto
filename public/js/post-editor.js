@@ -4,6 +4,8 @@
   // data-images="off" 인 편집기(동적 페이지)는 이미지 버튼·업로드를 끈다
   var src0 = document.querySelector('textarea[data-editor="tinymce"]');
   var noImages = !!src0 && src0.getAttribute('data-images') === 'off';
+  // data-styles="on"(운영자 페이지)은 본문의 <style> 을 보존한다
+  var keepStyle = !!src0 && src0.getAttribute('data-styles') === 'on';
   tinymce.init({
     selector: 'textarea[data-editor="tinymce"]',
     base_url: '/public/vendor/tinymce',
@@ -12,6 +14,7 @@
     promotion: false,
     branding: false,
     height: 420,
+    valid_children: keepStyle ? '+body[style],+div[style]' : '',
     menubar: false,
     plugins: noImages ? 'link lists table code' : 'link lists table code image',
     toolbar: noImages

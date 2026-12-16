@@ -1,7 +1,10 @@
-//! 동적 페이지 (이슈 #153). 슬러그는 `/page/:slug`, 본문은 저장·렌더 시 `ammonia` 로 정화한다.
+//! 동적 페이지 (이슈 #153). 슬러그는 `/page/:slug`, 본문은 저장·렌더 시 `sanitize_page` 로 정화한다.
+//!
+//! 본문이 참조하는 업로드 이미지(`/img/<id>`, 글에 미연결)는 공개 페이지면 누구나 볼 수 있고 정리 대상에서 빠진다.
+//! 수정·삭제로 참조가 사라진 파일은 그 시점부터 24시간 뒤 다시 정리 대상이 된다.
 
 use crate::app::models::page::Page;
-use crate::app::services::{html_sanitizer, post_write::make_summary};
+use crate::app::services::{html_sanitizer, post_write::make_summary, upload};
 use crate::framework::db::DbPool;
 use crate::framework::dialect;
 
@@ -42,7 +45,7 @@ pub fn validate_title(raw: &str) -> Result<String, &'static str> {
 
 /// 본문을 정화한다. 정화 뒤 보이는 글자가 없으면 거부한다.
 pub fn clean_content(raw: &str) -> Result<String, &'static str> {
-    let clean = html_sanitizer::sanitize(raw);
+    let clean = html_sanitizer::sanitize_page(raw);
     if make_summary(&clean).is_empty() {
         return Err("본문을 입력하세요.");
     }
@@ -106,6 +109,7 @@ pub async fn update(
     content: &str,
     enabled: bool,
 ) -> Result<(), sqlx::Error> {
+    let old = find(pool, id).await?.map(|p| p.content);
     dialect::query(
         "UPDATE pages SET slug = ?, title = ?, content = ?, enabled = ?, \
          updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -116,14 +120,23 @@ pub async fn update(
     .bind(enabled)
     .bind(id)
     .execute(pool)
-    .await
-    .map(|_| ())
+    .await?;
+    match old {
+        Some(old) => upload::release_page_refs(pool, &old, content).await,
+        None => Ok(()),
+    }
 }
 
 pub async fn delete(pool: &DbPool, id: i64) -> Result<bool, sqlx::Error> {
-    dialect::query("DELETE FROM pages WHERE id = ?")
+    let old = find(pool, id).await?.map(|p| p.content);
+    let deleted = dialect::query("DELETE FROM pages WHERE id = ?")
         .bind(id)
         .execute(pool)
-        .await
-        .map(|r| r.rows_affected() > 0)
+        .await?
+        .rows_affected()
+        > 0;
+    if let Some(old) = old {
+        upload::release_page_refs(pool, &old, "").await?;
+    }
+    Ok(deleted)
 }

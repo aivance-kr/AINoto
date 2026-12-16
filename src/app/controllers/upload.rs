@@ -98,8 +98,8 @@ async fn not_found_counted(ctx: &Ctx) -> AppError {
     not_found()
 }
 
-/// 파일이 속한 글의 게시판 `can_read` 와 글의 `can_read_post`(비밀글)를 요구한다. 글에 연결되지 않은 파일은 올린 사람(과 운영자)만.
-/// 거부 시 비로그인은 로그인으로, 회원은 403 (`current` 는 로그인 후 복귀 경로).
+/// 파일이 속한 글의 게시판 `can_read` 와 글의 `can_read_post`(비밀글)를 요구한다. 글에 연결되지 않은 파일은 올린 사람(과 운영자)만,
+/// 단 공개 운영자 페이지가 참조하는 이미지는 누구나. 거부 시 비로그인은 로그인으로, 회원은 403 (`current` 는 로그인 후 복귀 경로).
 async fn authorize(ctx: &Ctx, file: &File, current: &str) -> Result<(), AppError> {
     let viewer = policy::viewer(ctx).await;
     match file.post_id {
@@ -123,6 +123,8 @@ async fn authorize(ctx: &Ctx, file: &File, current: &str) -> Result<(), AppError
         None => match viewer {
             Viewer::Admin(_) => {}
             Viewer::Member(uid) if uid == file.user_id => {}
+            _ if file.kind == "image"
+                && up::page_referenced(&ctx.db, file.id, &file.path, true).await? => {}
             _ => return Err(policy::denied(viewer, current)),
         },
     }
@@ -154,7 +156,7 @@ pub async fn image_show(ctx: Ctx) -> AppResult {
             }),
             None => false,
         },
-        None => false,
+        None => up::page_referenced(&ctx.db, file.id, &file.path, true).await?,
     };
     let cache = if public {
         "public, max-age=3600"

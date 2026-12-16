@@ -7,9 +7,20 @@ pub fn sanitize(html: &str) -> String {
     ammonia::clean(html)
 }
 
+/// 운영자 페이지(`pages.content`) 전용 정책: 기본 정책에 `<style>`·`style`·`class`·`id` 를 더 허용한다.
+/// 완화 근거: 페이지 작성·수정은 `/admin` 그룹(AdminFilter)의 운영자만 가능하다. 게시글·댓글에는 쓰지 않는다.
+pub fn sanitize_page(html: &str) -> String {
+    ammonia::Builder::default()
+        .rm_clean_content_tags(["style"])
+        .add_tags(["style"])
+        .add_generic_attributes(["style", "class", "id"])
+        .clean(html)
+        .to_string()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::sanitize;
+    use super::{sanitize, sanitize_page};
 
     #[test]
     fn strips_script_and_content() {
@@ -70,5 +81,47 @@ mod tests {
     fn broken_markup_is_closed_not_passed_through() {
         let out = sanitize(r#"<p>a<img src=x onerror=alert(1)"#);
         assert!(!out.contains("onerror"), "{out}");
+    }
+
+    const DESIGNED: &str = r#"<style>.hero > p{color:#123}</style><div id="hero" class="hero" style="padding:8px"><p>본문</p></div>"#;
+
+    #[test]
+    fn page_policy_keeps_design_attributes_and_style_element() {
+        let out = sanitize_page(DESIGNED);
+        for want in [
+            "<style>.hero > p{color:#123}</style>",
+            r#"id="hero""#,
+            r#"class="hero""#,
+            r#"style="padding:8px""#,
+        ] {
+            assert!(out.contains(want), "{want}: {out}");
+        }
+        assert_eq!(sanitize_page(&out), out, "재정화해도 그대로여야 한다");
+    }
+
+    #[test]
+    fn page_policy_still_blocks_scripts() {
+        let out = sanitize_page(
+            r#"<script>a()</script><p onclick="x()">t</p><a href="javascript:a()">l</a><iframe src="/x"></iframe><form><input></form><style></style><script>b()</script>"#,
+        );
+        for bad in [
+            "<script",
+            "onclick",
+            "javascript:",
+            "<iframe",
+            "<form",
+            "<input",
+        ] {
+            assert!(!out.contains(bad), "{bad}: {out}");
+        }
+    }
+
+    #[test]
+    fn member_policy_strips_design_attributes() {
+        let out = sanitize(DESIGNED);
+        for bad in ["<style", "style=", "class=", "id="] {
+            assert!(!out.contains(bad), "{bad}: {out}");
+        }
+        assert!(out.contains("<p>본문</p>"), "{out}");
     }
 }

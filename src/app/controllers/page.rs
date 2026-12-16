@@ -12,7 +12,7 @@ pub async fn show(ctx: Ctx) -> AppResult {
     if let Some(p) = page::find_enabled_by_slug(&ctx.db, &slug).await? {
         let viewer = policy::viewer(&ctx).await;
         // 저장분이 오염돼도 화면에서 한 번 더 걸러 이중 방어한다
-        let content = html_sanitizer::sanitize(&p.content);
+        let content = html_sanitizer::sanitize_page(&p.content);
         return ctx.view(
             "page/show.html",
             minijinja::context! {

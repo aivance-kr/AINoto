@@ -70,9 +70,15 @@ pub fn effective_description(
 
 /// 정화된 HTML → 목록용 요약(태그 제거·엔티티 복원·공백 정리). 화면에서는 이스케이프되어 출력된다.
 pub fn make_summary(clean_html: &str) -> String {
-    let mut text = String::with_capacity(clean_html.len());
+    // `<style>` 안의 CSS 는 글자가 아니다(운영자 페이지만 style 태그가 남는다)
+    let mut parts = clean_html.split("<style");
+    let mut visible = parts.next().unwrap_or("").to_string();
+    for part in parts {
+        visible.push_str(part.split_once("</style>").map_or("", |(_, rest)| rest));
+    }
+    let mut text = String::with_capacity(visible.len());
     let mut in_tag = false;
-    for c in clean_html.chars() {
+    for c in visible.chars() {
         match c {
             '<' => {
                 in_tag = true;

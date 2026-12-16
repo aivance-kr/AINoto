@@ -477,3 +477,121 @@ async fn image_upload_enforces_orphan_quota_before_storing() {
     })
     .await;
 }
+
+/// 미연결 이미지 한 장(디스크 + 행). `hours` 시간 전에 올린 것으로 만든다.
+async fn add_unlinked_image(pool: &DbPool, uid: i64, name: &str, hours: i64) -> (i64, String) {
+    let path = format!("storage/images/ref-{name}.png");
+    std::fs::create_dir_all("storage/images").unwrap();
+    std::fs::write(crate::app::services::upload::disk_path(&path).unwrap(), PNG).unwrap();
+    let id = crate::framework::dialect::insert_id(&format!(
+        "INSERT INTO files (user_id, kind, original_name, path, size, created_at) VALUES (?, 'image', 'a.png', ?, 8, NOW() - {iv0})",
+        iv0 = interval("?", "HOUR")
+    ))
+    .bind(uid)
+    .bind(&path)
+    .bind(hours)
+    .fetch(pool)
+    .await
+    .unwrap() as i64;
+    (id, path)
+}
+
+async fn add_page(pool: &DbPool, slug: &str, content: &str, enabled: bool) -> i64 {
+    crate::framework::dialect::insert_id(
+        "INSERT INTO pages (slug, title, content, enabled) VALUES (?, 't', ?, ?)",
+    )
+    .bind(slug)
+    .bind(content)
+    .bind(enabled)
+    .fetch(pool)
+    .await
+    .unwrap() as i64
+}
+
+#[tokio::test]
+async fn image_referenced_by_enabled_page_is_public() {
+    with_app(|c, pool| async move {
+        let uid = add_user(&pool, "a@test.dev", "active").await;
+        let (shown, p1) = add_unlinked_image(&pool, uid, "shown", 1).await;
+        let (css, p2) = add_unlinked_image(&pool, uid, "css", 1).await;
+        let (draft, p3) = add_unlinked_image(&pool, uid, "draft", 1).await;
+        let (loose, p4) = add_unlinked_image(&pool, uid, "loose", 1).await;
+        add_page(
+            &pool,
+            "live",
+            &format!(r#"<img src="/img/{shown}"><div style="background:url(/img/{css})">x</div><img src="/img/{loose}0">"#),
+            true,
+        )
+        .await;
+        add_page(&pool, "draft", &format!(r#"<img src="/img/{draft}">"#), false).await;
+        let mut v = c.fresh();
+        for id in [shown, css] {
+            let r = v.get(&format!("/img/{id}")).await;
+            assert_eq!(r.status, 200, "{id}: {}", r.body);
+            assert_eq!(r.content_type.as_deref(), Some("image/png"));
+            assert_eq!(r.cache_control.as_deref(), Some("public, max-age=3600"));
+        }
+        for id in [draft, loose] {
+            let r = v.get(&format!("/img/{id}")).await;
+            assert!(r.status.is_redirection(), "{id}: {}", r.status);
+        }
+        [p1, p2, p3, p4].iter().for_each(|p| rm(p));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn orphan_purge_keeps_page_referenced_files() {
+    with_app(|_c, pool| async move {
+        let uid = add_user(&pool, "a@test.dev", "active").await;
+        let (used, p1) = add_unlinked_image(&pool, uid, "p-used", 25).await;
+        let (draft, p2) = add_unlinked_image(&pool, uid, "p-draft", 25).await;
+        let (_, p3) = add_unlinked_image(&pool, uid, "p-gone", 25).await;
+        add_page(&pool, "live", &format!(r#"<img src="/img/{used}">"#), true).await;
+        add_page(
+            &pool,
+            "draft",
+            &format!(r#"<img src="/img/{draft}">"#),
+            false,
+        )
+        .await;
+        let n = crate::app::services::upload::purge_orphan_files(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+        let left: Vec<i64> = files_of(&pool).await.iter().map(|r| r.0).collect();
+        assert_eq!(left, vec![used, draft]);
+        assert!(on_disk(&p1) && on_disk(&p2) && !on_disk(&p3));
+        [p1, p2].iter().for_each(|p| rm(p));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn removing_a_page_reference_restarts_the_grace_period() {
+    with_app(|_c, pool| async move {
+        let uid = add_user(&pool, "a@test.dev", "active").await;
+        let (a, p1) = add_unlinked_image(&pool, uid, "g-edit", 25).await;
+        let (b, p2) = add_unlinked_image(&pool, uid, "g-del", 25).await;
+        let pa = add_page(&pool, "a", &format!(r#"<img src="/img/{a}">"#), true).await;
+        let pb = add_page(&pool, "b", &format!(r#"<img src="/img/{b}">"#), true).await;
+        use crate::app::services::page;
+        page::update(&pool, pa, "a", "t", "<p>x</p>", true)
+            .await
+            .unwrap();
+        assert!(page::delete(&pool, pb).await.unwrap());
+        let purge = crate::app::services::upload::purge_orphan_files;
+        assert_eq!(purge(&pool).await.unwrap(), 0, "참조 제거 직후에는 남는다");
+        crate::framework::dialect::query(&format!(
+            "UPDATE files SET created_at = NOW() - {iv0}",
+            iv0 = interval("?", "HOUR")
+        ))
+        .bind(25)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(purge(&pool).await.unwrap(), 2);
+        assert!(!on_disk(&p1) && !on_disk(&p2));
+    })
+    .await;
+}
