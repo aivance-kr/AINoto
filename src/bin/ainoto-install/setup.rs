@@ -81,8 +81,14 @@ pub fn parse(form: &Form, db_scheme: &str) -> Result<Setup, Vec<String>> {
 
     let admin_email = get("admin_email");
     let admin_password = raw("admin_password");
-    if let Err(e) = crate::admin_seeder::validate(admin_email, admin_password) {
-        need(false, &e);
+    // 이메일·비밀번호 오류를 한 번에 모두 보여 준다
+    for result in [
+        crate::admin_seeder::validate_email(admin_email),
+        crate::admin_seeder::validate_password(admin_password),
+    ] {
+        if let Err(e) = result {
+            need(false, &e);
+        }
     }
     need(
         admin_password == raw("admin_password_confirm"),
@@ -346,6 +352,28 @@ mod tests {
         ] {
             assert!(!errors(&[change]).is_empty(), "{change:?}");
         }
+    }
+
+    #[test]
+    fn admin_errors_are_all_shown_without_env_names() {
+        let errors = errors(&[
+            ("admin_email", "admin"),
+            ("admin_password", "short"),
+            ("admin_password_confirm", "short"),
+        ]);
+        assert!(
+            errors.iter().any(|e| e.contains("운영자 이메일")),
+            "{errors:?}"
+        );
+        assert!(
+            errors.iter().any(|e| e.contains("운영자 비밀번호")),
+            "{errors:?}"
+        );
+        // 시더용 환경변수 이름은 웹 화면에 내보내지 않는다
+        assert!(
+            !errors.iter().any(|e| e.contains("ADMIN_SEED")),
+            "{errors:?}"
+        );
     }
 
     #[test]

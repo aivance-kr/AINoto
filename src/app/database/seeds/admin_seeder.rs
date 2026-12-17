@@ -13,21 +13,34 @@ use argon2::{
 const MIN_PASSWORD: usize = 8;
 const MAX_PASSWORD: usize = 72;
 
+/// 운영자 이메일 검증. 웹 인스톨러도 쓰므로 문구에 환경변수 이름을 넣지 않는다.
+pub fn validate_email(email: &str) -> Result<(), String> {
+    let valid = email.split_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty() && domain.contains('.') && email.len() <= 190 && !email.contains(' ')
+    });
+    if valid {
+        Ok(())
+    } else {
+        Err("운영자 이메일 형식이 올바르지 않습니다".into())
+    }
+}
+
+/// 운영자 비밀번호 길이 검증
+pub fn validate_password(password: &str) -> Result<(), String> {
+    let n = password.chars().count();
+    if (MIN_PASSWORD..=MAX_PASSWORD).contains(&n) {
+        Ok(())
+    } else {
+        Err(format!(
+            "운영자 비밀번호는 {MIN_PASSWORD}~{MAX_PASSWORD}자여야 합니다"
+        ))
+    }
+}
+
 /// 시드 입력 검증 (순수 함수)
 pub fn validate(email: &str, password: &str) -> Result<(), String> {
-    let (local, domain) = email
-        .split_once('@')
-        .ok_or("ADMIN_SEED_EMAIL 형식이 올바르지 않습니다")?;
-    if local.is_empty() || !domain.contains('.') || email.len() > 190 || email.contains(' ') {
-        return Err("ADMIN_SEED_EMAIL 형식이 올바르지 않습니다".into());
-    }
-    let n = password.chars().count();
-    if !(MIN_PASSWORD..=MAX_PASSWORD).contains(&n) {
-        return Err(format!(
-            "ADMIN_SEED_PASSWORD 는 {MIN_PASSWORD}~{MAX_PASSWORD}자여야 합니다"
-        ));
-    }
-    Ok(())
+    validate_email(email)?;
+    validate_password(password)
 }
 
 fn hash_password(password: &str) -> Result<String, String> {
@@ -47,6 +60,9 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
             "ADMIN_SEED_EMAIL / ADMIN_SEED_PASSWORD 환경변수를 설정하세요",
         ));
     }
+    // CLI 에서는 어느 환경변수를 고쳐야 하는지 함께 알려 준다
+    validate_email(email).map_err(|e| AppError::msg(format!("ADMIN_SEED_EMAIL: {e}")))?;
+    validate_password(&password).map_err(|e| AppError::msg(format!("ADMIN_SEED_PASSWORD: {e}")))?;
     if create(db, email, &password).await? {
         println!("   -> 운영자 계정 생성 완료");
     } else {
