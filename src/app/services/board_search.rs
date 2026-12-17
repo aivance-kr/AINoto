@@ -109,19 +109,171 @@ const TAG_EXISTS: &str = concat!(
 const TITLE_LIKE: &str = concat!("p.title ", like_ci!(), " ? ESCAPE '!'");
 const CONTENT_LIKE: &str = concat!("p.content ", like_ci!(), " ? ESCAPE '!'");
 
-/// (WHERE 절 조각, 바인딩할 LIKE 패턴 개수)
-fn filter(q: &ListQuery) -> (String, usize) {
-    if !q.has_search() {
-        return (String::new(), 0);
+/// 바인딩 값. 조건 조각마다 값을 순서대로 모아 두고 마지막에 한 번에 바인딩한다.
+enum Arg {
+    Text(String),
+    Id(i64),
+}
+
+macro_rules! bind_args {
+    ($q:expr, $args:expr) => {{
+        let mut q = $q;
+        for a in $args {
+            q = match a {
+                Arg::Text(s) => q.bind(s.as_str()),
+                Arg::Id(i) => q.bind(*i),
+            };
+        }
+        q
+    }};
+}
+
+/// 제목·본문 검색에 쓸 수 있는 인덱스(이슈 #279).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum TextIndex {
+    /// 인덱스 없음(MariaDB 등): LIKE 만 쓴다.
+    None,
+    /// MySQL FULLTEXT ngram `ft_posts_search (title, content)`. 값은 `ngram_token_size`.
+    #[cfg_attr(feature = "postgres", allow(dead_code))]
+    Fulltext(usize),
+    /// PostgreSQL pg_trgm GIN. ILIKE 가 그대로 인덱스를 쓴다.
+    #[cfg_attr(not(feature = "postgres"), allow(dead_code))]
+    Trigram,
+}
+
+/// PostgreSQL 은 마이그레이션이 항상 trigram 인덱스를 만든다.
+#[cfg(feature = "postgres")]
+async fn text_index(_pool: &DbPool) -> TextIndex {
+    TextIndex::Trigram
+}
+
+/// MySQL/MariaDB 는 같은 마이그레이션을 쓰지만 MariaDB 에는 ngram 파서가 없어 인덱스가 없을 수 있다.
+/// 인덱스 유무와 `ngram_token_size` 를 처음 한 번 확인해 둔다(조회 실패는 LIKE 로 폴백).
+#[cfg(not(feature = "postgres"))]
+async fn text_index(pool: &DbPool) -> TextIndex {
+    static CACHE: tokio::sync::OnceCell<TextIndex> = tokio::sync::OnceCell::const_new();
+    *CACHE
+        .get_or_init(|| async {
+            let found: Result<i64, sqlx::Error> = crate::framework::dialect::query_scalar(
+                "SELECT COUNT(*) FROM information_schema.statistics \
+                 WHERE table_schema = DATABASE() AND table_name = 'posts' \
+                 AND index_name = 'ft_posts_search'",
+            )
+            .fetch_one(pool)
+            .await;
+            match found {
+                Ok(0) => TextIndex::None,
+                Ok(_) => {
+                    match crate::framework::dialect::query_scalar::<i64>(
+                        "SELECT CAST(@@ngram_token_size AS SIGNED)",
+                    )
+                    .fetch_one(pool)
+                    .await
+                    {
+                        Ok(n) => TextIndex::Fulltext(n.max(1) as usize),
+                        Err(e) => {
+                            tracing::warn!(error = %e, "ngram_token_size 조회 실패, 검색은 LIKE 로 동작");
+                            TextIndex::None
+                        }
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "검색 인덱스 확인 실패, 검색은 LIKE 로 동작");
+                    TextIndex::None
+                }
+            }
+        })
+        .await
+}
+
+#[cfg(test)]
+pub async fn text_index_for_test(pool: &DbPool) -> &'static str {
+    match text_index(pool).await {
+        TextIndex::None => "none",
+        TextIndex::Fulltext(_) => "fulltext",
+        TextIndex::Trigram => "trigram",
     }
-    match q.field {
-        "title" => (format!(" AND {TITLE_LIKE}"), 1),
-        "content" => (format!(" AND {CONTENT_LIKE}"), 1),
-        "tag" => (format!(" AND {TAG_EXISTS}"), 1),
-        _ => (
-            format!(" AND ({TITLE_LIKE} OR {CONTENT_LIKE} OR {TAG_EXISTS})"),
-            3,
-        ),
+}
+
+/// 검색어 → FULLTEXT BOOLEAN MODE 질의(`+"단어" +"단어"`). 인덱스로 후보만 좁히고 LIKE 로 다시 확인하므로
+/// 인덱스가 놓치는 단어만 빼면 된다: 글자·숫자로만 된 `min` 글자 이상 단어만 쓴다
+/// (기호는 ngram 이 단어를 끊고, 짧은 단어는 토큰이 없다). 쓸 단어가 없으면 `None`(LIKE 만).
+fn fulltext_terms(q: &str, min: usize) -> Option<String> {
+    let terms: Vec<String> = q
+        .split_whitespace()
+        .filter(|w| w.chars().count() >= min && w.chars().all(char::is_alphanumeric))
+        .map(|w| format!("+\"{w}\""))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// pg_trgm 은 패턴에 3글자 이상 단어가 있어야 인덱스를 쓴다. 없으면 기존 OR 조건이 낫다
+/// (자주 나오는 짧은 검색어는 최신순으로 훑다 한 페이지를 채우면 멈춘다).
+fn trigram_usable(q: &str) -> bool {
+    q.split_whitespace()
+        .any(|w| w.chars().filter(|c| c.is_alphanumeric()).count() >= 3)
+}
+
+/// 검색 조건. `union` 이면 `cond` 는 제목·본문 조건이고 태그 조건과 UNION 으로 합친다.
+struct SearchCond {
+    cond: String,
+    args: Vec<Arg>,
+    union: bool,
+}
+
+/// 검색어 조건(WHERE 절 조각과 바인딩 값). 인덱스를 쓸 수 있으면 그 조건을 앞세운다.
+fn filter(q: &ListQuery, idx: TextIndex, pattern: &str) -> SearchCond {
+    let like = |n: usize| (0..n).map(|_| Arg::Text(pattern.to_string())).collect();
+    if !q.has_search() {
+        return SearchCond {
+            cond: String::new(),
+            args: Vec::new(),
+            union: false,
+        };
+    }
+    // FULLTEXT 는 (title, content) 인덱스 하나라 필드 검색도 이 인덱스로 좁힌 뒤 해당 컬럼 LIKE 로 거른다.
+    let ft = match idx {
+        TextIndex::Fulltext(min) => fulltext_terms(&q.q, min),
+        _ => None,
+    };
+    let indexed = ft.is_some() || (idx == TextIndex::Trigram && trigram_usable(&q.q));
+    let (text, n) = match q.field {
+        "title" => (TITLE_LIKE.to_string(), 1),
+        "content" => (CONTENT_LIKE.to_string(), 1),
+        "tag" => {
+            return SearchCond {
+                cond: format!(" AND {TAG_EXISTS}"),
+                args: like(1),
+                union: false,
+            }
+        }
+        _ if indexed => (format!("({TITLE_LIKE} OR {CONTENT_LIKE})"), 2),
+        _ => {
+            return SearchCond {
+                cond: format!(" AND ({TITLE_LIKE} OR {CONTENT_LIKE} OR {TAG_EXISTS})"),
+                args: like(3),
+                union: false,
+            }
+        }
+    };
+    let union = q.field == "all";
+    match ft {
+        Some(terms) => {
+            let mut args = vec![Arg::Text(terms)];
+            args.extend(like(n));
+            SearchCond {
+                cond: format!(
+                    " AND MATCH (p.title, p.content) AGAINST (? IN BOOLEAN MODE) AND {text}"
+                ),
+                args,
+                union,
+            }
+        }
+        None => SearchCond {
+            cond: format!(" AND {text}"),
+            args: like(n),
+            union,
+        },
     }
 }
 
@@ -134,7 +286,15 @@ pub async fn search(
     viewer: Viewer,
     include_content: bool,
 ) -> Result<(Vec<PostItem>, i64), sqlx::Error> {
-    let (mut cond, n) = filter(q);
+    let pattern = format!("%{}%", escape_like(&q.q));
+    let idx = if q.has_search() {
+        text_index(pool).await
+    } else {
+        TextIndex::None
+    };
+    let search = filter(q, idx, &pattern);
+
+    // 열람 조건(검색 조건 뒤에 붙는다). UNION 이면 양쪽에 똑같이 붙인다.
     // 검색 결과·건수에서는 비밀글을 아예 뺀다(매칭 여부만으로 내용이 드러난다).
     // 일반 목록에는 행을 남기고 `PostItem` 에서 가린다.
     let (secret, owner) = if q.has_search() {
@@ -142,15 +302,42 @@ pub async fn search(
     } else {
         ("", None)
     };
-    cond.push_str(secret);
+    let mut vis = secret.to_string();
     // 예약 발행 전 글은 작성자·운영자 외에는 목록에서 존재 자체를 숨긴다(이슈 #134)
-    cond.push_str(&scheduled_publish::viewer_filter("p", viewer));
-    cond.push_str(" AND p.deleted_at IS NULL");
+    vis.push_str(&scheduled_publish::viewer_filter("p", viewer));
+    vis.push_str(" AND p.deleted_at IS NULL");
     if !q.has_search() {
         // 공지는 1페이지 상단 고정 영역(`notices`)에서 따로 보여 주므로 일반 목록에서 뺀다.
-        cond.push_str(" AND p.is_notice = FALSE");
+        vis.push_str(" AND p.is_notice = FALSE");
     }
-    let pattern = format!("%{}%", escape_like(&q.q));
+    let mut args = vec![Arg::Id(board_id)];
+    args.extend(search.args);
+    args.extend(owner.map(Arg::Id));
+
+    // 전체 필드 검색에 인덱스를 쓸 때는 제목·본문 조건과 태그 조건을 UNION 으로 나눈다(이슈 #279).
+    // OR 로 묶으면 인덱스를 못 타고 게시판 글을 전부 훑는다.
+    let (src, order, count_sql) = if search.union {
+        args.push(Arg::Id(board_id));
+        args.push(Arg::Text(pattern.clone()));
+        args.extend(owner.map(Arg::Id));
+        let u = format!(
+            "SELECT p.id FROM posts p WHERE p.board_id = ?{}{vis} \
+             UNION SELECT p.id FROM posts p WHERE p.board_id = ? AND {TAG_EXISTS}{vis}",
+            search.cond
+        );
+        (
+            format!("SELECT u.id FROM ({u}) u"),
+            "u.id",
+            format!("SELECT COUNT(*) FROM ({u}) u"),
+        )
+    } else {
+        let w = format!("FROM posts p WHERE p.board_id = ?{}{vis}", search.cond);
+        (
+            format!("SELECT p.id {w}"),
+            "p.id",
+            format!("SELECT COUNT(*) {w}"),
+        )
+    };
 
     let offset = u64::from(q.page - 1) * u64::from(per_page);
     let select = if include_content {
@@ -162,17 +349,14 @@ pub async fn search(
     // 한 번에 조인하면 옵티마이저가 해시 조인 + 전체 정렬을 골라 1페이지도 글 수에 비례해 느려지고,
     // 깊은 페이지는 건너뛰는 행까지 본문을 읽는다.
     let sql = format!(
-        "{select} JOIN (SELECT p.id FROM posts p WHERE p.board_id = ?{cond} \
-         ORDER BY p.id DESC LIMIT ? OFFSET ?) pg ON pg.id = p.id ORDER BY p.id DESC"
+        "{select} JOIN ({src} ORDER BY {order} DESC LIMIT ? OFFSET ?) pg ON pg.id = p.id \
+         ORDER BY p.id DESC"
     );
     let items: Vec<PostItem> = if include_content {
-        let mut lq = crate::framework::dialect::query_as::<RowWithContent>(&sql).bind(board_id);
-        for _ in 0..n {
-            lq = lq.bind(&pattern);
-        }
-        if let Some(id) = owner {
-            lq = lq.bind(id);
-        }
+        let lq = bind_args!(
+            crate::framework::dialect::query_as::<RowWithContent>(&sql),
+            &args
+        );
         let rows = lq
             .bind(i64::from(per_page))
             .bind(offset as i64)
@@ -182,13 +366,7 @@ pub async fn search(
             .map(|r| PostItem::new(r.row, Some(r.content), viewer))
             .collect()
     } else {
-        let mut lq = crate::framework::dialect::query_as::<Row>(&sql).bind(board_id);
-        for _ in 0..n {
-            lq = lq.bind(&pattern);
-        }
-        if let Some(id) = owner {
-            lq = lq.bind(id);
-        }
+        let lq = bind_args!(crate::framework::dialect::query_as::<Row>(&sql), &args);
         let rows = lq
             .bind(i64::from(per_page))
             .bind(offset as i64)
@@ -205,14 +383,10 @@ pub async fn search(
     if len < u64::from(per_page) && (len > 0 || offset == 0) {
         return Ok((items, (offset + len) as i64));
     }
-    let count_sql = format!("SELECT COUNT(*) FROM posts p WHERE p.board_id = ?{cond}");
-    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql).bind(board_id);
-    for _ in 0..n {
-        cq = cq.bind(&pattern);
-    }
-    if let Some(id) = owner {
-        cq = cq.bind(id);
-    }
+    let cq = bind_args!(
+        crate::framework::dialect::query_scalar::<i64>(&count_sql),
+        &args
+    );
     let total = cq.fetch_one(pool).await?;
     Ok((items, total))
 }
@@ -567,4 +741,35 @@ pub async fn tag_counts(pool: &DbPool, board_id: i64) -> Result<Vec<TagCount>, s
 #[cfg(test)]
 pub async fn months_for_test(pool: &DbPool, board_id: i64) -> Vec<ArchiveMonth> {
     months(pool, board_id).await.unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fulltext_terms_keep_only_words_the_index_can_find() {
+        assert_eq!(fulltext_terms("알파", 2).as_deref(), Some("+\"알파\""));
+        assert_eq!(
+            fulltext_terms("big  data", 2).as_deref(),
+            Some("+\"big\" +\"data\"")
+        );
+        // 짧은 단어·기호가 든 단어는 빼고, 남는 게 없으면 None(LIKE 만)
+        assert_eq!(
+            fulltext_terms("a platform", 2).as_deref(),
+            Some("+\"platform\"")
+        );
+        assert_eq!(fulltext_terms("C++ 언어", 2).as_deref(), Some("+\"언어\""));
+        assert_eq!(fulltext_terms("공", 2), None);
+        assert_eq!(fulltext_terms("say\"hi\" -x +y", 2), None);
+        assert_eq!(fulltext_terms("알파", 3), None);
+    }
+
+    #[test]
+    fn trigram_needs_a_three_letter_word() {
+        assert!(trigram_usable("줄리엣"));
+        assert!(trigram_usable("a data"));
+        assert!(!trigram_usable("알파"));
+        assert!(!trigram_usable("a b"));
+    }
 }

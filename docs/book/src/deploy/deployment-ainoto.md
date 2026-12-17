@@ -98,4 +98,20 @@ for p in "" "?page=500" "?page=2500" "?q=%EC%95%8C%ED%8C%8C&field=title" "?q=%EC
 cd ~/AILeno/apps/ainoto && PERF_SEED_ALLOW_PRODUCTION=true ~/AILeno/bin/ainoto db:seed PerfCleanup
 ```
 
-참고 수치(로컬 MySQL, 5만 건, 앱 직접 호출): 1페이지 11ms, 500페이지 11ms, 2500페이지 17ms, 제목 검색 60~120ms, 제목+본문 검색 300~680ms. 본문 `LIKE '%…%'` 검색은 인덱스를 못 타 글 수에 비례해 느려집니다(FULLTEXT 는 후속 과제).
+참고 수치(로컬 MySQL, 5만 건, 앱 직접 호출): 1페이지 11ms, 500페이지 11ms, 2500페이지 17ms. 검색은 전문 인덱스(아래) 적용 후 제목 `알파` 41ms, 전체 `알파` 44ms, `zzznone` 2ms(적용 전 49·178·206ms).
+
+## 게시판 검색 전문 인덱스 (이슈 #279)
+
+제목·본문 검색은 `LIKE '%…%'` 대신 DB 전문 인덱스로 후보를 좁힙니다. 결과는 LIKE 와 같습니다(인덱스로 고른 후보를 LIKE 로 다시 확인).
+
+- **MySQL 8**: `posts (title, content)` FULLTEXT `WITH PARSER ngram` 인덱스 `ft_posts_search` 하나. 마이그레이션이 불용어를 끄고 만듭니다(켜 두면 ngram 이 `a`·`i` 가 든 토큰을 버려 `data` 같은 영어 단어가 안 찾아짐). 글자·숫자로만 된 `ngram_token_size`(기본 2) 글자 이상 단어만 인덱스로 찾고, 한 글자·기호가 든 검색어(`C++`)만 있으면 LIKE 로 검색합니다.
+- **MariaDB**: ngram 파서가 없어 마이그레이션이 인덱스를 건너뛰고, 검색은 LIKE 로 동작합니다.
+- **PostgreSQL**: `pg_trgm` 확장 + `title`·`content` GIN trigram 인덱스. ILIKE 가 그대로 씁니다. 3글자 이상 단어가 있어야 인덱스를 타므로 2글자 검색(`알파`)은 여전히 전체 스캔입니다. DB 의 `LC_CTYPE` 가 `C` 면 한글이 trigram 에서 빠지니 `SELECT show_trgm('알파');` 가 빈 배열이 아닌지 확인합니다. PostgreSQL 13+ 에서 `pg_trgm` 은 신뢰 확장이라 DB 에 `CREATE` 권한이 있는 소유자면 만들 수 있고, 아니면 슈퍼유저가 먼저 `CREATE EXTENSION pg_trgm;` 을 실행합니다.
+- 본문은 정화된 HTML 이라 태그·속성 문자열(`class`, `href` 등)도 색인되고 검색됩니다. LIKE 때와 같은 동작입니다.
+- 태그 검색은 인덱스 없이 LIKE(태그 표는 작음). 전체 필드 검색은 제목·본문 조건과 태그 조건을 UNION 으로 나눠 각각 인덱스를 탑니다.
+
+**운영 적용**: 배포 시 `AUTO_MIGRATE` 로 적용됩니다. MySQL 은 첫 FULLTEXT 인덱스를 만들 때 테이블을 다시 만들고 그동안 글쓰기·수정이 막힙니다(로컬 5만 건 약 10초). 글이 많으면 한산한 시간에 배포합니다. 중간에 끊겨 마이그레이션 기록만 실패로 남으면(`_sqlx_migrations.success = 0`) 그 행을 지우고 다시 배포합니다. 인덱스가 이미 있으면 건너뜁니다.
+
+```bash
+mysql -e "DELETE FROM _sqlx_migrations WHERE version = 20261217215908 AND success = 0" <DB 이름>
+```
