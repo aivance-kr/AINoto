@@ -3,6 +3,7 @@ use crate::framework::db::DbPool;
 
 pub mod admin_seeder;
 pub mod legacy_image_seeder;
+pub mod perf_seeder;
 pub mod test_seeder;
 // [MODULES]
 
@@ -14,6 +15,8 @@ pub async fn run_seeder(name: &str, db: &DbPool) -> Result<(), AppError> {
         "AdminSeeder" | "admin_seeder" => admin_seeder::run(db).await,
         "TestSeeder" | "test_seeder" => test_seeder::run(db).await,
         "LegacyImageMigration" | "legacy_image_seeder" => legacy_image_seeder::run(db).await,
+        "PerfSeeder" | "perf_seeder" => perf_seeder::run(db).await,
+        "PerfCleanup" | "perf_cleanup" => perf_seeder::cleanup(db).await,
         // [MATCHES]
         _ => Err(AppError::msg(format!("존재하지 않는 시더입니다: {name}"))),
     }

@@ -149,7 +149,13 @@ pub async fn search(
     } else {
         SELECT_ITEM
     };
-    let sql = format!("{select} WHERE p.board_id = ?{cond} ORDER BY p.id DESC LIMIT ? OFFSET ?");
+    // 지연 조인(이슈 #274): 한 페이지 id 만 인덱스로 먼저 고른 뒤 그 행에만 작성자·썸네일을 붙인다.
+    // 한 번에 조인하면 옵티마이저가 해시 조인 + 전체 정렬을 골라 1페이지도 글 수에 비례해 느려지고,
+    // 깊은 페이지는 건너뛰는 행까지 본문을 읽는다.
+    let sql = format!(
+        "{select} JOIN (SELECT p.id FROM posts p WHERE p.board_id = ?{cond} \
+         ORDER BY p.id DESC LIMIT ? OFFSET ?) pg ON pg.id = p.id ORDER BY p.id DESC"
+    );
     let items = if include_content {
         let mut lq = crate::framework::dialect::query_as::<RowWithContent>(&sql).bind(board_id);
         for _ in 0..n {

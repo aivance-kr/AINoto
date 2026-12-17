@@ -75,3 +75,27 @@ sudo ln -s ~/AILeno/deploy/ainoto.apache.conf /etc/apache2/sites-available/noto.
 ```bash
 sudo a2ensite noto.aivance.kr && sudo apache2ctl configtest && sudo systemctl reload apache2
 ```
+
+## 대용량 성능 측정 (더미 글 5만 건)
+
+운영 DB 에 더미 글을 넣어 목록·깊은 페이지·검색 응답을 재고, 더미만 지웁니다. 더미는 전용 게시판 `perf-test` 에만 들어가고(글쓴이는 첫 운영자), 정리 때 이 게시판과 그 글만 지우므로 기존 게시판·글은 그대로입니다. 측정하는 동안 `/b/perf-test` 가 공개되므로 끝나면 바로 정리합니다. 배포 계정으로 위에서부터 실행합니다.
+
+1. 넣기(약 10초). 건수는 `PERF_SEED_COUNT`(기본 50000). 여러 번 실행해도 부족분만 채웁니다.
+
+```bash
+cd ~/AILeno/apps/ainoto && PERF_SEED_ALLOW_PRODUCTION=true ~/AILeno/bin/ainoto db:seed PerfSeeder
+```
+
+2. 측정. 경로마다 세 번 워밍업한 뒤 10번 재서 중앙값(ms)을 출력합니다. `알파` 는 글 10건 중 1건의 제목에, `zzznone` 은 어디에도 없는 단어라 전 행 검색 비용을 봅니다.
+
+```bash
+for p in "" "?page=500" "?page=2500" "?q=%EC%95%8C%ED%8C%8C&field=title" "?q=%EC%95%8C%ED%8C%8C" "?q=zzznone"; do u="https://noto.aivance.kr/b/perf-test$p"; for i in 1 2 3; do curl -s -o /dev/null "$u"; done; m=$(for i in $(seq 10); do curl -s -o /dev/null -w '%{time_starttransfer}\n' "$u"; done | sort -n | sed -n 5p); echo "$(awk "BEGIN{printf \"%.0f\", $m*1000}")ms  /b/perf-test$p"; done
+```
+
+3. 정리. `perf-test` 게시판이 `PerfSeeder` 가 만든 것일 때만 지웁니다(1,000건씩 나눠 삭제).
+
+```bash
+cd ~/AILeno/apps/ainoto && PERF_SEED_ALLOW_PRODUCTION=true ~/AILeno/bin/ainoto db:seed PerfCleanup
+```
+
+참고 수치(로컬 MySQL, 5만 건, 앱 직접 호출): 1페이지 11ms, 500페이지 11ms, 2500페이지 17ms, 제목 검색 60~120ms, 제목+본문 검색 300~680ms. 본문 `LIKE '%…%'` 검색은 인덱스를 못 타 글 수에 비례해 느려집니다(FULLTEXT 는 후속 과제).
