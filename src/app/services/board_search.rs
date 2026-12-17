@@ -85,8 +85,29 @@ pub fn seoul_datetime(t: DateTime<Utc>, fmt: &str) -> String {
     (t + Duration::hours(9)).format(fmt).to_string()
 }
 
-const TAG_EXISTS: &str = "EXISTS (SELECT 1 FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
-     WHERE pt.post_id = p.id AND lower(t.name) LIKE lower(?) ESCAPE '!')";
+/// 대소문자 무시 LIKE. MySQL/MariaDB 기본 콜레이션(`*_ci`)은 이미 무시하므로 `LIKE`, PostgreSQL 은 `ILIKE`.
+/// `lower()` 로 감싸면 행마다 변환 비용이 들어 검색이 느려진다(이슈 #278).
+#[cfg(not(feature = "postgres"))]
+macro_rules! like_ci {
+    () => {
+        "LIKE"
+    };
+}
+#[cfg(feature = "postgres")]
+macro_rules! like_ci {
+    () => {
+        "ILIKE"
+    };
+}
+
+const TAG_EXISTS: &str = concat!(
+    "EXISTS (SELECT 1 FROM post_tags pt JOIN tags t ON t.id = pt.tag_id \
+     WHERE pt.post_id = p.id AND t.name ",
+    like_ci!(),
+    " ? ESCAPE '!')"
+);
+const TITLE_LIKE: &str = concat!("p.title ", like_ci!(), " ? ESCAPE '!'");
+const CONTENT_LIKE: &str = concat!("p.content ", like_ci!(), " ? ESCAPE '!'");
 
 /// (WHERE 절 조각, 바인딩할 LIKE 패턴 개수)
 fn filter(q: &ListQuery) -> (String, usize) {
@@ -94,13 +115,11 @@ fn filter(q: &ListQuery) -> (String, usize) {
         return (String::new(), 0);
     }
     match q.field {
-        "title" => (" AND lower(p.title) LIKE lower(?) ESCAPE '!'".into(), 1),
-        "content" => (" AND lower(p.content) LIKE lower(?) ESCAPE '!'".into(), 1),
+        "title" => (format!(" AND {TITLE_LIKE}"), 1),
+        "content" => (format!(" AND {CONTENT_LIKE}"), 1),
         "tag" => (format!(" AND {TAG_EXISTS}"), 1),
         _ => (
-            format!(
-                " AND (lower(p.title) LIKE lower(?) ESCAPE '!' OR lower(p.content) LIKE lower(?) ESCAPE '!' OR {TAG_EXISTS})"
-            ),
+            format!(" AND ({TITLE_LIKE} OR {CONTENT_LIKE} OR {TAG_EXISTS})"),
             3,
         ),
     }
@@ -133,16 +152,6 @@ pub async fn search(
     }
     let pattern = format!("%{}%", escape_like(&q.q));
 
-    let count_sql = format!("SELECT COUNT(*) FROM posts p WHERE p.board_id = ?{cond}");
-    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql).bind(board_id);
-    for _ in 0..n {
-        cq = cq.bind(&pattern);
-    }
-    if let Some(id) = owner {
-        cq = cq.bind(id);
-    }
-    let total = cq.fetch_one(pool).await?;
-
     let offset = u64::from(q.page - 1) * u64::from(per_page);
     let select = if include_content {
         SELECT_ITEM_WITH_CONTENT
@@ -156,7 +165,7 @@ pub async fn search(
         "{select} JOIN (SELECT p.id FROM posts p WHERE p.board_id = ?{cond} \
          ORDER BY p.id DESC LIMIT ? OFFSET ?) pg ON pg.id = p.id ORDER BY p.id DESC"
     );
-    let items = if include_content {
+    let items: Vec<PostItem> = if include_content {
         let mut lq = crate::framework::dialect::query_as::<RowWithContent>(&sql).bind(board_id);
         for _ in 0..n {
             lq = lq.bind(&pattern);
@@ -189,6 +198,22 @@ pub async fn search(
             .map(|r| PostItem::new(r, None, viewer))
             .collect()
     };
+
+    // COUNT 생략(이슈 #278): 목록이 한 페이지보다 적게 왔으면 여기가 마지막 페이지라 건수가 정해진다.
+    // 단 빈 목록이 2페이지 이후면 끝을 넘어선 것이라 실제 건수를 모르므로 COUNT 로 되돌린다.
+    let len = items.len() as u64;
+    if len < u64::from(per_page) && (len > 0 || offset == 0) {
+        return Ok((items, (offset + len) as i64));
+    }
+    let count_sql = format!("SELECT COUNT(*) FROM posts p WHERE p.board_id = ?{cond}");
+    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql).bind(board_id);
+    for _ in 0..n {
+        cq = cq.bind(&pattern);
+    }
+    if let Some(id) = owner {
+        cq = cq.bind(id);
+    }
+    let total = cq.fetch_one(pool).await?;
     Ok((items, total))
 }
 

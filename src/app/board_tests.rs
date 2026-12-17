@@ -162,6 +162,66 @@ async fn search_fields_like_escape_and_limits() {
     .await;
 }
 
+/// 검색은 lower() 없이도 대소문자를 무시한다(이슈 #278: MySQL 콜레이션, PostgreSQL ILIKE).
+#[tokio::test]
+async fn search_ignores_case_in_title_content_and_tag() {
+    with_app(|mut c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let b = add_board(&pool, "free", "list", "all", "all").await;
+        add_post(&pool, b, u, "Rust Guide", "본문").await;
+        add_post(&pool, b, u, "제목A", "Hello World").await;
+        let p3 = add_post(&pool, b, u, "제목B", "본문").await;
+        add_tag(&pool, p3, "Axum").await;
+        for (url, want) in [
+            ("/b/free?q=rUST&field=title", "Rust Guide"),
+            ("/b/free?q=WORLD&field=content", "제목A"),
+            ("/b/free?q=aXUM&field=tag", "제목B"),
+            ("/b/free?q=rust", "Rust Guide"),
+            ("/b/free?q=hello", "제목A"),
+            ("/b/free?q=AXUM", "제목B"),
+        ] {
+            let r = c.get(url).await;
+            assert!(r.body.contains(want), "{url}: {}", r.body);
+        }
+    })
+    .await;
+}
+
+/// 건수는 COUNT 를 건너뛰어도 정확하다(이슈 #278). 마지막 페이지·끝을 넘은 페이지·결과 0건.
+#[tokio::test]
+async fn search_total_is_exact_without_count_query() {
+    use crate::app::services::board_search::search;
+    use crate::app::services::board_url::ListQuery;
+    use crate::app::services::policy::Viewer;
+    with_app(|_c, pool| async move {
+        let u = add_user(&pool, "a@test.dev", "active").await;
+        let b = add_board(&pool, "free", "list", "all", "all").await;
+        for i in 0..5 {
+            add_post(&pool, b, u, &format!("찾기{i}"), "본문").await;
+        }
+        add_post(&pool, b, u, "다른글", "본문").await;
+        // (검색어, 페이지, 기대 건수, 기대 목록 수) — per_page = 2
+        for (q, page, total, len) in [
+            ("찾기", "1", 5, 2),
+            ("찾기", "2", 5, 2),
+            ("찾기", "3", 5, 1),
+            ("찾기", "4", 5, 0),
+            ("찾기", "99", 5, 0),
+            ("없는말", "1", 0, 0),
+            ("", "1", 6, 2),
+            ("", "3", 6, 2),
+            ("", "4", 6, 0),
+        ] {
+            let lq = ListQuery::parse(Some(q), None, Some(page));
+            let (items, t) = search(&pool, b, &lq, 2, Viewer::Guest, false)
+                .await
+                .unwrap();
+            assert_eq!((t, items.len()), (total, len), "q={q} page={page}");
+        }
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn all_skins_render() {
     with_app(|mut c, pool| async move {
