@@ -17,7 +17,7 @@ pub async fn index(ctx: Ctx) -> AppResult {
         .into_iter()
         .filter(|b| policy::can_list(b, viewer))
         .collect();
-    let (cards, feed) = home_feed::load(&ctx.db, viewer, &boards).await?;
+    let (cards, feed) = home_feed::load(&ctx.db, &ctx.cache, viewer, &boards).await?;
     let slots = plugin::render_slots(&ctx.db, viewer).await?;
     ctx.view(
         "home/index.html",

@@ -5,10 +5,14 @@
 use crate::app::models::board::Board;
 use crate::app::services::board_search::{secret_filter, seoul_datetime};
 use crate::app::services::policy::{self, Viewer};
+use crate::framework::cache::Cache;
 use crate::framework::db::DbPool;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::FromRow;
+
+/// 게시판별 글 수 캐시 TTL(초). 대용량에서 COUNT 가 요청마다 돌지 않게 한다(#283).
+const COUNT_TTL: u64 = 60;
 
 /// 홈에 보일 최신글 개수
 pub const FEED_LIMIT: i64 = 8;
@@ -38,6 +42,7 @@ pub struct FeedPost {
 /// `boards`(목록 열람 가능한 게시판)에 대한 카드와, 읽을 수 있는 게시판의 최신글.
 pub async fn load(
     pool: &DbPool,
+    cache: &Cache,
     viewer: Viewer,
     boards: &[Board],
 ) -> Result<(Vec<BoardCard>, Vec<FeedPost>), sqlx::Error> {
@@ -53,18 +58,7 @@ pub async fn load(
     let (secret, owner) = secret_filter(viewer);
     let vis = crate::app::services::scheduled_publish::viewer_filter("p", viewer);
 
-    let count_sql = format!(
-        "SELECT p.board_id, COUNT(*) FROM posts p \
-         WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret}{vis} GROUP BY p.board_id"
-    );
-    let mut cq = crate::framework::dialect::query_as::<(i64, i64)>(&count_sql);
-    for id in &readable {
-        cq = cq.bind(id);
-    }
-    if let Some(id) = owner {
-        cq = cq.bind(id);
-    }
-    let counts = cq.fetch_all(pool).await?;
+    let counts = counts_cached(pool, cache, viewer, &readable, &marks, secret, owner, &vis).await?;
 
     let feed_sql = format!(
         "SELECT p.id, p.title, b.slug AS board_slug, b.name AS board_name, \
@@ -87,6 +81,51 @@ pub async fn load(
     Ok((cards_with(boards, &readable, &counts), feed))
 }
 
+/// 캐시 키: 열람자(비밀글·예약발행 조건이 열람자별)와 읽을 수 있는 게시판 집합별.
+fn count_key(viewer: Viewer, readable: &[i64]) -> String {
+    let who = match viewer {
+        Viewer::Guest => "g".to_string(),
+        Viewer::Member(id) => format!("m{id}"),
+        Viewer::Admin(_) => "a".to_string(),
+    };
+    let ids: Vec<String> = readable.iter().map(i64::to_string).collect();
+    format!("home_counts:{who}:{}", ids.join(","))
+}
+
+/// 게시판별 글 수. 짧은 TTL 캐시이며 캐시 오류는 무시하고 DB 로 대체한다.
+#[allow(clippy::too_many_arguments)]
+async fn counts_cached(
+    pool: &DbPool,
+    cache: &Cache,
+    viewer: Viewer,
+    readable: &[i64],
+    marks: &str,
+    secret: &str,
+    owner: Option<i64>,
+    vis: &str,
+) -> Result<Vec<(i64, i64)>, sqlx::Error> {
+    let key = count_key(viewer, readable);
+    if let Ok(Some(hit)) = cache.get::<Vec<(i64, i64)>>(&key).await {
+        return Ok(hit);
+    }
+    let count_sql = format!(
+        "SELECT p.board_id, COUNT(*) FROM posts p \
+         WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret}{vis} GROUP BY p.board_id"
+    );
+    let mut cq = crate::framework::dialect::query_as::<(i64, i64)>(&count_sql);
+    for id in readable {
+        cq = cq.bind(id);
+    }
+    if let Some(id) = owner {
+        cq = cq.bind(id);
+    }
+    let counts = cq.fetch_all(pool).await?;
+    if let Err(e) = cache.set(&key, &counts, COUNT_TTL).await {
+        tracing::warn!(key, error = %e, "홈 글 수 캐시 저장 실패");
+    }
+    Ok(counts)
+}
+
 fn cards(boards: &[Board], counts: &[(i64, i64)]) -> Vec<BoardCard> {
     cards_with(boards, &[], counts)
 }
@@ -106,4 +145,24 @@ fn cards_with(boards: &[Board], readable: &[i64], counts: &[(i64, i64)]) -> Vec<
             }),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn count_key_differs_by_viewer_and_boards() {
+        let a = count_key(Viewer::Guest, &[1, 2]);
+        assert_ne!(a, count_key(Viewer::Member(5), &[1, 2]));
+        assert_ne!(
+            count_key(Viewer::Member(5), &[1]),
+            count_key(Viewer::Member(6), &[1])
+        );
+        assert_ne!(a, count_key(Viewer::Guest, &[1]));
+        assert_eq!(
+            count_key(Viewer::Admin(1), &[1]),
+            count_key(Viewer::Admin(2), &[1])
+        );
+    }
 }
