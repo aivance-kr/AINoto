@@ -1,6 +1,6 @@
 //! 플러그인 관리·홈 슬롯 통합 테스트 (이슈 #115). DB 필요: login_tests.rs 와 같은 환경.
 
-use crate::app::login_tests::{add_user, with_app, Client};
+use crate::app::login_tests::{add_user, with_app, with_app_exclusive_extra, Client};
 use crate::framework::db::DbPool;
 use crate::framework::dialect::UTC_NOW;
 
@@ -241,9 +241,19 @@ async fn upload_validates_and_registers_disabled() {
     .await;
 }
 
+/// 테스트가 SQL 로 글을 직접 바꾼 뒤 홈 캐시를 비우는 테스트 전용 라우트(앱 코드는 글 쓰기 때 `invalidate` 호출).
+async fn invalidate_home(ctx: crate::framework::core::Ctx) -> crate::framework::core::AppResult {
+    crate::app::services::home_feed::invalidate(&ctx.cache).await;
+    ctx.redirect("/")
+}
+
+fn with_invalidate_route(app: crate::framework::core::App) -> crate::framework::core::App {
+    app.get("/__test/invalidate-home", invalidate_home)
+}
+
 #[tokio::test]
 async fn home_shows_latest_posts_respecting_read_permission_and_toggle() {
-    with_app(|mut c, pool| async move {
+    with_app_exclusive_extra(with_invalidate_route, |mut c, pool| async move {
         add_user(&pool, "m@test.dev", "active").await;
         add_board_post(&pool, "open", "all", "공개글<script>").await;
         add_board_post(&pool, "secret", "admin", "비밀글").await;
@@ -261,6 +271,7 @@ async fn home_shows_latest_posts_respecting_read_permission_and_toggle() {
         );
         // 휴지통 글은 위젯에서도 빠진다(이슈 #121)
         add_board_post(&pool, "gone", "all", "휴지통에 간 글").await;
+        c.get("/__test/invalidate-home").await;
         assert!(c.get("/").await.body.contains("휴지통에 간 글"));
         crate::framework::dialect::query(&format!(
             "UPDATE posts SET deleted_at = {UTC_NOW} WHERE title = '휴지통에 간 글'"
@@ -268,6 +279,7 @@ async fn home_shows_latest_posts_respecting_read_permission_and_toggle() {
         .execute(&pool)
         .await
         .unwrap();
+        c.get("/__test/invalidate-home").await;
         assert!(!c.get("/").await.body.contains("휴지통에 간 글"));
         // 사용 중지하면 사라진다
         crate::framework::dialect::query("UPDATE plugins SET enabled = FALSE")

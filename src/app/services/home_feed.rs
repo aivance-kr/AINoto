@@ -26,7 +26,7 @@ pub struct BoardCard {
     pub post_count: Option<i64>,
 }
 
-#[derive(Debug, Serialize, FromRow)]
+#[derive(Debug, Serialize, serde::Deserialize, FromRow)]
 pub struct FeedPost {
     pub id: i64,
     pub title: String,
@@ -60,36 +60,33 @@ pub async fn load(
 
     let counts = counts_cached(pool, cache, viewer, &readable, &marks, secret, owner, &vis).await?;
 
-    let feed_sql = format!(
-        "SELECT p.id, p.title, b.slug AS board_slug, b.name AS board_name, \
-         COALESCE(u.nickname, '') AS nickname, p.created_at \
-         FROM posts p JOIN boards b ON b.id = p.board_id LEFT JOIN users u ON u.id = p.user_id \
-         WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret}{vis} \
-         ORDER BY p.id DESC LIMIT ?"
-    );
-    let mut fq = crate::framework::dialect::query_as::<FeedPost>(&feed_sql);
-    for id in &readable {
-        fq = fq.bind(id);
-    }
-    if let Some(id) = owner {
-        fq = fq.bind(id);
-    }
-    let mut feed = fq.bind(FEED_LIMIT).fetch_all(pool).await?;
-    for r in &mut feed {
-        r.date = seoul_datetime(r.created_at, "%Y-%m-%d");
-    }
+    let feed = feed_cached(pool, cache, viewer, &readable, &marks, secret, owner, &vis).await?;
     Ok((cards_with(boards, &readable, &counts), feed))
 }
 
-/// 캐시 키: 열람자(비밀글·예약발행 조건이 열람자별)와 읽을 수 있는 게시판 집합별.
-fn count_key(viewer: Viewer, readable: &[i64]) -> String {
+const GEN_KEY: &str = "home_gen";
+
+/// 홈 캐시 세대. 글 작성·수정·삭제 때 올려 이전 세대 키를 한꺼번에 무효화한다. 읽기 실패는 0.
+async fn generation(cache: &Cache) -> i64 {
+    cache.get::<i64>(GEN_KEY).await.ok().flatten().unwrap_or(0)
+}
+
+/// 홈 캐시 무효화(#283). 실패해도 TTL 만료에 맡긴다.
+pub async fn invalidate(cache: &Cache) {
+    if let Err(e) = cache.incr(GEN_KEY, 1, 0).await {
+        tracing::warn!(error = %e, "홈 캐시 무효화 실패");
+    }
+}
+
+/// 캐시 키: 세대 + 열람자(비밀글·예약발행 조건이 열람자별) + 읽을 수 있는 게시판 집합.
+fn cache_key(prefix: &str, gen: i64, viewer: Viewer, readable: &[i64]) -> String {
     let who = match viewer {
         Viewer::Guest => "g".to_string(),
         Viewer::Member(id) => format!("m{id}"),
         Viewer::Admin(_) => "a".to_string(),
     };
     let ids: Vec<String> = readable.iter().map(i64::to_string).collect();
-    format!("home_counts:{who}:{}", ids.join(","))
+    format!("{prefix}:{gen}:{who}:{}", ids.join(","))
 }
 
 /// 게시판별 글 수. 짧은 TTL 캐시이며 캐시 오류는 무시하고 DB 로 대체한다.
@@ -104,7 +101,7 @@ async fn counts_cached(
     owner: Option<i64>,
     vis: &str,
 ) -> Result<Vec<(i64, i64)>, sqlx::Error> {
-    let key = count_key(viewer, readable);
+    let key = cache_key("home_counts", generation(cache).await, viewer, readable);
     if let Ok(Some(hit)) = cache.get::<Vec<(i64, i64)>>(&key).await {
         return Ok(hit);
     }
@@ -124,6 +121,46 @@ async fn counts_cached(
         tracing::warn!(key, error = %e, "홈 글 수 캐시 저장 실패");
     }
     Ok(counts)
+}
+
+/// 최신글 행. 글 수와 같은 키 규칙·TTL 로 캐시한다.
+#[allow(clippy::too_many_arguments)]
+async fn feed_cached(
+    pool: &DbPool,
+    cache: &Cache,
+    viewer: Viewer,
+    readable: &[i64],
+    marks: &str,
+    secret: &str,
+    owner: Option<i64>,
+    vis: &str,
+) -> Result<Vec<FeedPost>, sqlx::Error> {
+    let key = cache_key("home_feed", generation(cache).await, viewer, readable);
+    if let Ok(Some(hit)) = cache.get::<Vec<FeedPost>>(&key).await {
+        return Ok(hit);
+    }
+    let feed_sql = format!(
+        "SELECT p.id, p.title, b.slug AS board_slug, b.name AS board_name, \
+         COALESCE(u.nickname, '') AS nickname, p.created_at \
+         FROM posts p JOIN boards b ON b.id = p.board_id LEFT JOIN users u ON u.id = p.user_id \
+         WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret}{vis} \
+         ORDER BY p.id DESC LIMIT ?"
+    );
+    let mut fq = crate::framework::dialect::query_as::<FeedPost>(&feed_sql);
+    for id in readable {
+        fq = fq.bind(id);
+    }
+    if let Some(id) = owner {
+        fq = fq.bind(id);
+    }
+    let mut feed = fq.bind(FEED_LIMIT).fetch_all(pool).await?;
+    for r in &mut feed {
+        r.date = seoul_datetime(r.created_at, "%Y-%m-%d");
+    }
+    if let Err(e) = cache.set(&key, &feed, COUNT_TTL).await {
+        tracing::warn!(key, error = %e, "홈 최신글 캐시 저장 실패");
+    }
+    Ok(feed)
 }
 
 fn cards(boards: &[Board], counts: &[(i64, i64)]) -> Vec<BoardCard> {
@@ -153,16 +190,25 @@ mod tests {
 
     #[test]
     fn count_key_differs_by_viewer_and_boards() {
-        let a = count_key(Viewer::Guest, &[1, 2]);
-        assert_ne!(a, count_key(Viewer::Member(5), &[1, 2]));
+        let a = cache_key("c", 0, Viewer::Guest, &[1, 2]);
+        assert_ne!(a, cache_key("c", 0, Viewer::Member(5), &[1, 2]));
         assert_ne!(
-            count_key(Viewer::Member(5), &[1]),
-            count_key(Viewer::Member(6), &[1])
+            cache_key("c", 0, Viewer::Member(5), &[1]),
+            cache_key("c", 0, Viewer::Member(6), &[1])
         );
-        assert_ne!(a, count_key(Viewer::Guest, &[1]));
+        assert_ne!(a, cache_key("c", 0, Viewer::Guest, &[1]));
         assert_eq!(
-            count_key(Viewer::Admin(1), &[1]),
-            count_key(Viewer::Admin(2), &[1])
+            cache_key("c", 0, Viewer::Admin(1), &[1]),
+            cache_key("c", 0, Viewer::Admin(2), &[1])
         );
+    }
+
+    #[tokio::test]
+    async fn invalidate_bumps_generation_so_old_keys_are_not_reused() {
+        let cache = Cache::memory();
+        let before = cache_key("c", generation(&cache).await, Viewer::Guest, &[1]);
+        invalidate(&cache).await;
+        let after = cache_key("c", generation(&cache).await, Viewer::Guest, &[1]);
+        assert_ne!(before, after);
     }
 }

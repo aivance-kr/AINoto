@@ -499,8 +499,10 @@ fn months_key(board_id: i64) -> String {
     format!("archive_months:{board_id}")
 }
 
-/// 글 작성·수정·삭제·공감 뒤 이 게시판의 인기글·월 목록 캐시를 비운다. 실패해도 TTL 만료에 맡긴다.
+/// 글 작성·수정·삭제·공감 뒤 이 게시판의 인기글·월 목록 캐시와 홈(글 수·최신글) 캐시를 비운다.
+/// 실패해도 TTL 만료에 맡긴다.
 pub async fn forget_board_caches(ctx: &crate::framework::core::Ctx, board_id: i64) {
+    crate::app::services::home_feed::invalidate(&ctx.cache).await;
     for key in [popular_key(board_id), months_key(board_id)] {
         if let Err(e) = ctx.cache.forget(&key).await {
             tracing::warn!(key, error = %e, "게시판 캐시 무효화 실패");
