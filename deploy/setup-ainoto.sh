@@ -6,7 +6,7 @@
 #     AUTO_MIGRATE=true 로 맞춤(.env.example 의 false 가 복사되면 테이블이 만들어지지 않는다)
 #  3) systemd 사용자 서비스 등록 → 배포(deploy-ainoto.sh, 기동 시 마이그레이션 적용)
 #  4) 첫 운영자 시드(ADMIN_SEED_EMAIL/PASSWORD 가 있을 때, 성공하면 비밀번호를 .env 에서 지움)
-#  5) Apache vhost 반영(비밀번호 없는 sudo 가 있을 때만, 없으면 명령을 출력)
+#  5) Apache vhost 를 root 소유 파일로 복사·반영(기존 심볼릭 링크는 교체. 비밀번호 없는 sudo 가 있을 때만, 없으면 명령을 출력)
 # 전제: Deploy 워크플로가 한 번 실행되어 bin/ainoto 가 있어야 한다.
 set -euo pipefail
 
@@ -139,19 +139,34 @@ else
 fi
 
 echo "▶ 5/5 Apache vhost ($DOMAIN)"
+# 배포 계정이 쓸 수 있는 저장소 파일을 root 가 직접 읽지 않도록, 링크가 아니라 root 소유 복사본을 둔다.
+vhost_src="$root/deploy/ainoto.apache.conf"
 site="/etc/apache2/sites-available/$DOMAIN.conf"
-if [ -e "$site" ]; then
-  echo "  이미 있음: $site"
+print_vhost_cmds() {
+  echo "    sudo install -m 644 -o root -g root $vhost_src $site"
+  echo "    sudo a2ensite $DOMAIN && sudo apache2ctl configtest && sudo systemctl reload apache2"
+}
+if [ -e "$site" ] && [ ! -L "$site" ]; then
+  if cmp -s "$vhost_src" "$site"; then
+    echo "  이미 있음(저장소 원본과 같음): $site"
+  else
+    # 서버에서 직접 고친 내용일 수 있어 덮어쓰지 않는다
+    echo "  이미 있지만 저장소 원본과 다릅니다: diff $site $vhost_src"
+    echo "  저장소 원본으로 바꾸려면 관리자가 아래를 실행하세요:"
+    print_vhost_cmds
+  fi
 elif sudo -n true 2>/dev/null; then
-  sudo ln -s "$root/deploy/ainoto.apache.conf" "$site"
+  if [ -L "$site" ]; then echo "  기존 심볼릭 링크를 root 소유 복사본으로 교체합니다: $site"; fi
+  # install 은 대상이 링크면 링크 자체를 지우고 새 파일을 만든다(링크가 가리키던 파일은 그대로)
+  sudo install -m 644 -o root -g root "$vhost_src" "$site"
   sudo a2ensite "$DOMAIN" >/dev/null
   sudo apache2ctl configtest
   sudo systemctl reload apache2
   echo "  반영 완료"
 else
+  if [ -L "$site" ]; then echo "  경고: $site 가 심볼릭 링크입니다. root 소유 복사본으로 교체해야 합니다"; fi
   echo "  비밀번호 없는 sudo 가 없어 건너뜁니다. 관리자가 아래를 실행하세요:"
-  echo "    sudo ln -s $root/deploy/ainoto.apache.conf $site"
-  echo "    sudo a2ensite $DOMAIN && sudo apache2ctl configtest && sudo systemctl reload apache2"
+  print_vhost_cmds
 fi
 
 echo "✅ 설치 완료. 확인: curl -fsS https://$DOMAIN/readyz"
