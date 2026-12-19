@@ -47,7 +47,7 @@ PostgreSQL 은 `--no-default-features --features postgres` 를 덧붙입니다. 
 bash ~/AINoto/deploy/setup-ainoto.sh
 ```
 
-스크립트가 하는 일: `.env` 생성(운영 값·`JWT_SECRET` 자동 채움) → 필수 값 확인(`AUTO_MIGRATE=true` 보정) → 서비스 등록·배포(마이그레이션 적용) → 첫 운영자 시드(`ADMIN_SEED_EMAIL`/`ADMIN_SEED_PASSWORD`, 성공하면 비밀번호 삭제) → Apache vhost 반영.
+스크립트가 하는 일: `.env` 생성(운영 값·`JWT_SECRET` 자동 채움) → 필수 값 확인(`AUTO_MIGRATE=true` 보정) → 서비스 등록·배포(마이그레이션 적용) → 첫 운영자 시드(`ADMIN_SEED_EMAIL`/`ADMIN_SEED_PASSWORD`, 성공하면 비밀번호 삭제) → Apache vhost 복사·반영(root 소유 파일, 기존 심볼릭 링크는 교체).
 
 - 처음에는 `DATABASE_URL`, 메일 설정(`BREVO_API_KEY` 또는 `SMTP_HOST`, 발신 `MAIL_FROM`/`SMTP_FROM`), `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD` 가 비어 있어 안내를 출력하고 멈춥니다(종료 코드 2). `.env` 에 채우고 **같은 명령을 다시 실행**하면 이어서 진행합니다. 여러 번 실행해도 안전합니다.
 - 비밀번호 없는 sudo 가 없으면 vhost 단계에서 실행할 명령 두 줄을 출력합니다. 관리자가 그대로 실행하면 됩니다. `loginctl enable-linger` 도 같은 방식입니다.
@@ -73,12 +73,38 @@ bash ~/AINoto/deploy/deploy-ainoto.sh
 
 vhost 원본은 `deploy/ainoto.apache.conf` 입니다. Apache 가 `/etc/apache2` 만 읽으므로 이 단계만 저장소 밖 경로를 씁니다(root 필요). `*.aivance.kr` 인증서와 DNS 는 leno 와 공용입니다.
 
+심볼릭 링크로 걸지 않고 **root 소유 파일로 복사**합니다. 링크로 두면 배포 계정이 저장소 파일을 고쳐 root 가 읽는 Apache 설정을 바꿀 수 있습니다. 아래 명령은 배포 계정의 셸에서 실행합니다(`~` 가 배포 계정의 홈이어야 합니다).
+
 ```bash
-sudo ln -s ~/AINoto/deploy/ainoto.apache.conf /etc/apache2/sites-available/noto.aivance.kr.conf
+sudo install -m 644 -o root -g root ~/AINoto/deploy/ainoto.apache.conf /etc/apache2/sites-available/noto.aivance.kr.conf
 ```
 
 ```bash
 sudo a2ensite noto.aivance.kr && sudo apache2ctl configtest && sudo systemctl reload apache2
+```
+
+### vhost 를 고쳤을 때
+
+복사본이라 `deploy/ainoto.apache.conf` 변경은 배포만으로 반영되지 않습니다. 먼저 차이를 확인합니다(출력이 없으면 이미 같습니다).
+
+```bash
+diff /etc/apache2/sites-available/noto.aivance.kr.conf ~/AINoto/deploy/ainoto.apache.conf
+```
+
+내용이 맞으면 위의 `sudo install` → `sudo a2ensite … configtest … reload` 두 명령을 다시 실행합니다. `configtest` 가 실패하면 reload 는 실행되지 않고 기존 설정으로 계속 동작합니다.
+
+### 기존 서버의 심볼릭 링크를 복사본으로 교체
+
+이전 버전 스크립트로 설치한 서버는 vhost 가 링크일 수 있습니다. 출력이 `l` 로 시작하면 링크입니다.
+
+```bash
+ls -l /etc/apache2/sites-available/noto.aivance.kr.conf
+```
+
+링크면 위의 두 명령을 그대로 실행합니다. `install` 이 링크를 지우고 그 자리에 복사본을 만들며, 저장소 원본은 바뀌지 않습니다. 비밀번호 없는 sudo 가 있으면 `setup-ainoto.sh` 를 다시 실행해도 교체됩니다. 교체 후 아래 출력이 `regular file root:root 644` 인지 확인합니다.
+
+```bash
+stat -c '%F %U:%G %a' /etc/apache2/sites-available/noto.aivance.kr.conf
 ```
 
 ## 대용량 성능 측정 (더미 글 5만 건)
