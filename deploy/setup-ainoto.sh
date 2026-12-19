@@ -97,8 +97,12 @@ if [ "${#missing[@]}" -gt 0 ]; then
 fi
 
 echo "▶ 3/5 서비스 등록·배포"
-if ! systemctl --user cat ainoto >/dev/null 2>&1; then
+# 유닛이 없거나 다른 체크아웃(예: 이전 ~/AILeno)을 가리키면 이 저장소 파일로 다시 링크한다
+unit_link="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/ainoto.service"
+if ! systemctl --user cat ainoto >/dev/null 2>&1 || [ "$(readlink "$unit_link" 2>/dev/null)" != "$root/deploy/ainoto.service" ]; then
+  rm -f "$unit_link"
   systemctl --user link "$root/deploy/ainoto.service"
+  systemctl --user daemon-reload
 fi
 systemctl --user enable ainoto >/dev/null 2>&1 || true
 if [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" != "yes" ]; then
