@@ -1,0 +1,201 @@
+name: CI
+
+# CI는 배포 PR(dev → main)에서만 돈다. feature → dev 전 검증은 .githooks/pre-push가 담당한다.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUSTFLAGS: "-D warnings"
+  # 테스트·check 빌드의 debuginfo 를 생략해 컴파일·링크 시간과 target 크기를 줄인다(패닉의 파일:줄은 유지).
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  ci:
+    name: fmt · clippy · check · test (${{ matrix.db.label }})
+    # 포크 PR은 자체 호스팅 러너에서 실행하지 않는다(신뢰할 수 없는 코드 실행 방지).
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, Linux, X64, docker]
+    timeout-minutes: 30
+    # MySQL 8.0(기본, fmt·clippy·check 포함), MariaDB 10.6(지원 하한), PostgreSQL 16 을 같은 DB 테스트로 검증한다.
+    # MySQL·MariaDB 는 같은 feature 라 한 잡에서 한 번만 컴파일하고 DB 만 바꿔 테스트를 두 번 돌린다.
+    strategy:
+      fail-fast: false
+      matrix:
+        db:
+          - name: mysql-8.0
+            label: mysql-8.0 + mariadb-10.6
+            mariadb: true
+            image: mysql:8.0
+            ready: mysql -uroot -pci_password -e "SELECT 1"
+            env: -e MYSQL_ROOT_PASSWORD=ci_password -e MYSQL_DATABASE=ainoto_test
+            tmpfs: /var/lib/mysql
+            port: 3306
+            userinfo: root:ci_password
+            scheme: mysql
+            args: --innodb-flush-log-at-trx-commit=0 --innodb-flush-method=nosync --sync-binlog=0 --innodb-redo-log-capacity=536870912
+            test: cargo test --all-targets --features wasm
+            full: true
+          # PostgreSQL 은 AINoto 가 지원한다(이슈 #117).
+          - name: postgres-16
+            label: postgres-16
+            mariadb: false
+            image: postgres:16
+            ready: psql -U postgres -d ainoto_test -c "SELECT 1"
+            env: -e POSTGRES_PASSWORD=ci_password -e POSTGRES_DB=ainoto_test
+            tmpfs: /var/lib/postgresql/data
+            port: 5432
+            userinfo: postgres:ci_password
+            scheme: postgres
+            args: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+            test: cargo test --all-targets --no-default-features --features postgres
+            full: false
+    steps:
+      - uses: actions/checkout@v4
+
+      # 러너 이미지가 제각각이므로 Rust 툴체인을 보장한다.
+      - name: Ensure Rust toolchain
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          fi
+          rustup toolchain install stable --profile minimal -c rustfmt -c clippy
+          rustup default stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          # sqlx/argon2 등 네이티브 빌드에 필요한 C 링커 확인
+          command -v cc >/dev/null 2>&1 || (sudo -n apt-get update && sudo -n apt-get install -y build-essential) || true
+          cargo --version
+
+      # 비공개 의존성(ainex-core): feature 를 꺼도 cargo 가 소스를 받아야 한다.
+      # AINEX_READ_TOKEN = aivance-kr/aivance 의 Contents 읽기 전용 토큰
+      - name: Allow private git dependency
+        env:
+          AINEX_READ_TOKEN: ${{ secrets.AINEX_READ_TOKEN }}
+        run: |
+          if [ -z "$AINEX_READ_TOKEN" ]; then
+            echo "::error::AINEX_READ_TOKEN secret 이 없습니다"; exit 1
+          fi
+          # 러너의 전역 git 설정을 남기지 않도록 실행별 파일을 쓴다
+          export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
+          git config --global \
+            "url.https://x-access-token:${AINEX_READ_TOKEN}@github.com/aivance-kr/aivance.insteadOf" \
+            "https://github.com/aivance-kr/aivance"
+          cargo fetch --locked
+          rm -f "$GIT_CONFIG_GLOBAL"
+          rustup target add wasm32-wasip2
+
+      # 러너에 /cache 볼륨이 마운트돼 있으면 DB 매트릭스별 target 을 거기에 영구 보관한다
+      # (GitHub 캐시 복원·저장 없이 바뀐 crate 만 재빌드). 볼륨이 없으면 기존처럼 rust-cache 를 쓴다.
+      - name: Select build cache
+        id: buildcache
+        run: |
+          if [ -d /cache ] && [ -w /cache ]; then
+            T="/cache/target-${{ matrix.db.name }}"
+            # 오래된 산출물이 쌓이지 않게 20GB 를 넘으면 비운다
+            if [ -d "$T" ] && [ "$(du -sk "$T" | cut -f1)" -gt 20971520 ]; then
+              echo "target 이 20GB 를 넘어 비웁니다: $T"; rm -rf "$T"
+            fi
+            echo "CARGO_TARGET_DIR=$T" >> "$GITHUB_ENV"
+            echo "local=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "local=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.buildcache.outputs.local != 'true'
+
+      - name: cargo fmt --check
+        if: matrix.db.full
+        run: cargo fmt --all -- --check
+
+      - name: cargo check --release
+        if: matrix.db.full
+        run: cargo check --release
+
+      - name: No wasmtime without the wasm feature
+        if: matrix.db.full
+        run: |
+          tree="$(cargo tree --locked -e normal,build)"
+          ! grep -q wasmtime <<<"$tree"
+
+      - name: Start ${{ matrix.db.name }} (per-run network)
+        id: db
+        uses: ./.github/actions/start-db
+        with:
+          name: ${{ matrix.db.name }}
+          image: ${{ matrix.db.image }}
+          ready: ${{ matrix.db.ready }}
+          env: ${{ matrix.db.env }}
+          tmpfs: ${{ matrix.db.tmpfs }}
+          port: ${{ matrix.db.port }}
+          userinfo: ${{ matrix.db.userinfo }}
+          scheme: ${{ matrix.db.scheme }}
+          args: ${{ matrix.db.args }}
+          network: ci-net-${{ matrix.db.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          label: ${{ matrix.db.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Start mariadb-10.6
+        id: mariadb
+        if: matrix.db.mariadb
+        uses: ./.github/actions/start-db
+        with:
+          name: mariadb-10.6
+          image: mariadb:10.6
+          ready: mariadb -uroot -pci_password -e "SELECT 1"
+          env: -e MYSQL_ROOT_PASSWORD=ci_password -e MYSQL_DATABASE=ainoto_test
+          tmpfs: /var/lib/mysql
+          port: 3306
+          userinfo: root:ci_password
+          scheme: mysql
+          args: --innodb-flush-log-at-trx-commit=0 --innodb-flush-method=nosync --sync-binlog=0
+          network: ci-net-${{ matrix.db.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          label: ${{ matrix.db.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # clippy 를 테스트 빌드에 끼워 한 번만 컴파일한다 (cargo clippy 가 내부에서 쓰는 환경변수).
+      # 경고는 전역 RUSTFLAGS 로 실패 처리한다. clippy 는 DB 와 무관하므로 MySQL 잡에서만 건다.
+      - name: cargo test + clippy
+        env:
+          DATABASE_URL: ${{ steps.db.outputs.url }}
+          TEST_DATABASE_URL: ${{ steps.db.outputs.url }}
+          TEST_REDIS_URL: ${{ steps.db.outputs.redis }}
+        run: |
+          if [ "${{ matrix.db.full }}" = true ]; then
+            export RUSTC_WORKSPACE_WRAPPER="$(rustup which clippy-driver)"
+          fi
+          ${{ matrix.db.test }}
+
+      # 위에서 컴파일한 산출물을 그대로 쓰므로(같은 feature·같은 wrapper) 재컴파일 없이 테스트만 다시 돈다.
+      - name: cargo test (mariadb-10.6)
+        if: matrix.db.mariadb && !cancelled()
+        env:
+          DATABASE_URL: ${{ steps.mariadb.outputs.url }}
+          TEST_DATABASE_URL: ${{ steps.mariadb.outputs.url }}
+          TEST_REDIS_URL: ${{ steps.mariadb.outputs.redis }}
+        run: |
+          if [ "${{ matrix.db.full }}" = true ]; then
+            export RUSTC_WORKSPACE_WRAPPER="$(rustup which clippy-driver)"
+          fi
+          ${{ matrix.db.test }}
+
+      - name: Cleanup DB
+        if: always()
+        run: |
+          LABEL="${{ matrix.db.name }}-${{ github.run_id }}-${{ github.run_attempt }}"
+          NET="ci-net-${{ matrix.db.name }}-${{ github.run_id }}-${{ github.run_attempt }}"
+          ids="$(docker ps -aq --filter "label=ci-run=${LABEL}")"
+          [ -n "$ids" ] && docker rm -f -v $ids || true
+          if docker network inspect "$NET" >/dev/null 2>&1; then
+            [ -n "${CI_RUNNER_CONTAINER:-}" ] && docker network disconnect -f "$NET" "$CI_RUNNER_CONTAINER" || true
+            docker network rm "$NET" || true
+          fi

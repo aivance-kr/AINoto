@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# pre-commit: 스테이징된 *.rs를 rustfmt로 자동 정리하고 다시 스테이징한다.
+set -euo pipefail
+[ "${SKIP_HOOKS:-}" = "1" ] && exit 0
+command -v cargo >/dev/null 2>&1 || exit 0
+# NUL 구분으로 공백·특수문자 파일명을 안전하게 처리하고 옵션 해석을 막는다(--).
+has_rs=0
+while IFS= read -r -d '' f; do has_rs=1; break; done < <(git diff --cached --name-only -z --diff-filter=ACM -- '*.rs')
+[ "$has_rs" = "0" ] && exit 0
+cargo fmt --all
+git diff --cached --name-only -z --diff-filter=ACM -- '*.rs' | xargs -0 git add --

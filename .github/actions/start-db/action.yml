@@ -1,0 +1,117 @@
+name: Start CI database
+description: >
+  실행별 도커 네트워크에 DB 컨테이너와 캐시 테스트용 Redis 를 띄우고 접속 URL 을 출력한다.
+  러너 형태가 두 가지다: (1) 러너 자체가 도커 컨테이너 → 호스트 게시 포트에 닿지 못하므로
+  네트워크에 러너를 붙여 컨테이너 이름으로 접속, (2) 호스트에서 직접 실행(예: runner-03,
+  hostname 이 컨테이너가 아님) → 루프백에 임의 포트를 게시해 127.0.0.1 로 접속.
+  같은 network·label 로 여러 번 호출할 수 있고(DB 마다 컨테이너 이름이 다르다),
+  label 이 붙은 컨테이너와 network 는 호출한 워크플로의 정리 스텝이 지운다.
+
+inputs:
+  name:
+    description: DB 식별 이름(컨테이너 이름에 쓴다). 예 mysql-8.0
+    required: true
+  image:
+    required: true
+  ready:
+    description: 컨테이너 안에서 `sh -c` 로 실행할 준비 확인 명령(성공할 때까지 대기)
+    required: true
+  env:
+    description: DB 컨테이너에 줄 `-e KEY=VAL` 인자(공백으로 구분, 값에 공백 없음)
+    required: true
+  tmpfs:
+    required: true
+  port:
+    required: true
+  userinfo:
+    description: 접속 URL 의 user:password
+    required: true
+  scheme:
+    required: true
+  args:
+    description: DB 서버에 넘길 인자(공백으로 구분, 값에 공백 없음)
+    required: true
+  network:
+    description: 실행별 도커 네트워크 이름(없으면 만든다)
+    required: true
+  label:
+    description: 이 실행의 컨테이너에 붙일 라벨 값(정리 때 이 라벨로 찾는다)
+    required: true
+
+outputs:
+  url:
+    description: DATABASE_URL / TEST_DATABASE_URL 로 쓸 접속 URL
+    value: ${{ steps.start.outputs.url }}
+  redis:
+    description: TEST_REDIS_URL 로 쓸 접속 URL
+    value: ${{ steps.start.outputs.redis }}
+
+runs:
+  using: composite
+  steps:
+    - id: start
+      shell: bash
+      env:
+        IN_NAME: ${{ inputs.name }}
+        IN_IMAGE: ${{ inputs.image }}
+        IN_READY: ${{ inputs.ready }}
+        IN_ENV: ${{ inputs.env }}
+        IN_TMPFS: ${{ inputs.tmpfs }}
+        IN_PORT: ${{ inputs.port }}
+        IN_USERINFO: ${{ inputs.userinfo }}
+        IN_SCHEME: ${{ inputs.scheme }}
+        IN_ARGS: ${{ inputs.args }}
+        IN_NETWORK: ${{ inputs.network }}
+        IN_LABEL: ${{ inputs.label }}
+      run: |
+        set -euo pipefail
+        DB="ci-db-${IN_NAME}-${IN_LABEL}"
+        RD="ci-redis-${IN_NAME}-${IN_LABEL}"
+        read -r -a ENV_ARGS <<<"$IN_ENV"
+        read -r -a DB_ARGS <<<"$IN_ARGS"
+
+        docker network inspect "$IN_NETWORK" >/dev/null 2>&1 || docker network create "$IN_NETWORK" >/dev/null
+        if docker inspect --type container "$(hostname)" >/dev/null 2>&1; then
+          MODE=container
+          # 정리 스텝이 취소 시에도 disconnect 하도록 연결 전에 먼저 기록한다.
+          echo "CI_RUNNER_CONTAINER=$(hostname)" >> "$GITHUB_ENV"
+          docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$IN_NETWORK" | grep -qw "$(hostname)" \
+            || docker network connect "$IN_NETWORK" "$(hostname)"
+          PUBLISH=()
+        else
+          MODE=host
+          PUBLISH=(-p "127.0.0.1::${IN_PORT}")
+        fi
+
+        docker run -d --name "$DB" --label "ci-run=${IN_LABEL}" --network "$IN_NETWORK" "${PUBLISH[@]}" \
+          "${ENV_ARGS[@]}" --tmpfs "$IN_TMPFS" "$IN_IMAGE" "${DB_ARGS[@]}" >/dev/null
+        # 임시 초기화 서버가 아닌 실제 인증 쿼리가 성공할 때까지 대기
+        for i in $(seq 1 60); do
+          if docker exec "$DB" sh -c "$IN_READY" >/dev/null 2>&1; then
+            echo "$IN_NAME ready"; break
+          fi
+          [ "$i" = 60 ] && { docker logs "$DB" | tail -n 30; exit 1; }
+          sleep 2
+        done
+        if [ "$MODE" = container ]; then
+          HOSTPORT="${DB}:${IN_PORT}"
+        else
+          HOSTPORT="127.0.0.1:$(docker port "$DB" "${IN_PORT}/tcp" | head -n1 | sed 's/.*://')"
+        fi
+        echo "url=${IN_SCHEME}://${IN_USERINFO}@${HOSTPORT}/aileno_test" >> "$GITHUB_OUTPUT"
+
+        # 캐시 테스트용 Redis (같은 네트워크·같은 접속 방식)
+        if [ "$MODE" = container ]; then RPUBLISH=(); else RPUBLISH=(-p 127.0.0.1::6379); fi
+        docker run -d --name "$RD" --label "ci-run=${IN_LABEL}" --network "$IN_NETWORK" "${RPUBLISH[@]}" \
+          redis:7-alpine --save "" --appendonly no >/dev/null
+        for i in $(seq 1 30); do
+          docker exec "$RD" redis-cli ping 2>/dev/null | grep -q PONG && { echo "Redis ready"; break; }
+          [ "$i" = 30 ] && { docker logs "$RD" | tail -n 20; exit 1; }
+          sleep 1
+        done
+        if [ "$MODE" = container ]; then
+          RHOSTPORT="${RD}:6379"
+        else
+          RHOSTPORT="127.0.0.1:$(docker port "$RD" 6379/tcp | head -n1 | sed 's/.*://')"
+        fi
+        echo "redis=redis://${RHOSTPORT}" >> "$GITHUB_OUTPUT"

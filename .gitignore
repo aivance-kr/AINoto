@@ -1,0 +1,4 @@
+target/
+.env
+.worktrees/
+.githooks/test-db.env

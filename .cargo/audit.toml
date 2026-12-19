@@ -1,0 +1,9 @@
+# cargo audit 예외. 근거와 해제 조건을 반드시 남긴다.
+[advisories]
+ignore = [
+    # libsqlite3-sys: sqlx 락파일에만 존재하고 빌드 그래프에는 없다(cargo tree -i로 확인). sqlx 갱신 시 재검토.
+    "RUSTSEC-2026-0459",
+    # rsa Marvin Attack: sqlx-mysql의 caching_sha2 RSA 인증 경로 전이 의존. 패치 버전(rsa 0.10) 미적용 상태.
+    # sqlx가 rsa 0.10을 채택하면 해제한다.
+    "RUSTSEC-2023-0071",
+]

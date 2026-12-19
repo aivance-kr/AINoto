@@ -1,14 +1,29 @@
+[workspace]
+resolver = "2"
+
+# 테스트(dev 프로필)에서 argon2 해시가 최적화 없이 돌면 로그인·가입 테스트가 CPU 를 다 쓴다.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+strip = true
+
 [package]
 name = "ainoto"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/aivance-kr/AINoto"
+rust-version = "1.89"
 publish = false
 default-run = "ainoto"
 
 [dependencies]
-aileno = { version = "0.1.0", path = "../../crates/aileno", default-features = false }
-aileno-wasm = { path = "../../crates/aileno-wasm", optional = true }
+aileno = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.1.0", default-features = false }
+aileno-wasm = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.1.0", optional = true }
 axum = "0.7"
 tokio = { version = "1", features = ["full"] }
 minijinja = "2"

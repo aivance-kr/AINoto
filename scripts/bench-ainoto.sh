@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ainoto 읽기 경로 성능 측정 (ApacheBench). 서버를 미리 띄워 둔다: cd apps/ainoto && cargo run --release
+# ainoto 읽기 경로 성능 측정 (ApacheBench). 서버를 미리 띄워 둔다: cargo run --release
 # 사용: scripts/bench-ainoto.sh [요청수=2000] [동시성=50] [SLUG=free]
 set -euo pipefail
 command -v ab >/dev/null || { echo "ab(ApacheBench) 필요"; exit 1; }
