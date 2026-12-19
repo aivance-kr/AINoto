@@ -298,12 +298,12 @@ pub fn widget_html(raw: &str) -> String {
 }
 
 #[cfg(feature = "wasm")]
-static WIDGETS: std::sync::OnceLock<aileno::wasm_filter::WasmWidgets> = std::sync::OnceLock::new();
+static WIDGETS: std::sync::OnceLock<aileno_wasm::WasmWidgets> = std::sync::OnceLock::new();
 
 /// 업로드된 Wasm 위젯을 로드하고 감시를 시작한다. `routes()` 가 아니라 `main` 에서 한 번 호출한다.
 #[cfg(feature = "wasm")]
 pub fn init_widgets() -> Result<(), String> {
-    use aileno::wasm_filter::WasmWidgets;
+    use aileno_wasm::WasmWidgets;
     std::fs::create_dir_all(PLUGIN_DIR).map_err(|e| e.to_string())?;
     let widgets = WasmWidgets::new(WasmWidgets::options(PLUGIN_DIR)).map_err(|e| e.to_string())?;
     let _ = WIDGETS.set(widgets);
