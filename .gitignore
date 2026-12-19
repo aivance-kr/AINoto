@@ -2,3 +2,6 @@ target/
 .env
 .worktrees/
 .githooks/test-db.env
+/bin/
+/incoming/
+/public/uploads/

@@ -1,0 +1,15 @@
+# AINoto systemd 사용자 서비스 원본. 서버에 복사하지 않고 링크한다(deployment.md 참고).
+[Unit]
+Description=AINoto web server
+
+[Service]
+Type=simple
+# .env 와 public/uploads 는 작업 디렉터리(저장소 루트) 기준이다
+WorkingDirectory=%h/AINoto
+ExecStart=%h/AINoto/bin/ainoto serve
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
