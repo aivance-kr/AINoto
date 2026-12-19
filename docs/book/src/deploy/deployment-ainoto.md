@@ -1,25 +1,30 @@
 # AINoto 배포 (noto.aivance.kr)
 
-AILeno 와 같은 저장소·같은 서버(`~/AILeno`)를 쓰며 서비스·포트·`.env` 만 따로 둡니다. `main` push 시 `Deploy` 워크플로의 `deploy-ainoto` 잡이 AILeno 배포 뒤에 이어서 실행됩니다.
+AINoto 저장소(`aivance-kr/AINoto`)가 직접 운영 서버의 `~/AINoto` 로 배포합니다. AILeno 와는 서버만 공유하고 서비스·포트·`.env` 가 따로입니다. `main` push 시 `Deploy` 워크플로(`.github/workflows/deploy.yml`)가 빌드 → scp(`~/AINoto/incoming`) → `deploy/deploy-ainoto.sh` 순으로 실행합니다.
 
 | 항목 | AILeno | AINoto |
 |------|--------|--------|
 | 도메인 | leno.aivance.kr | noto.aivance.kr |
 | 포트 | 13040 | 13041 |
 | 서비스 | `aileno` | `ainoto` |
-| 바이너리 | `~/AILeno/bin/aileno` | `~/AILeno/bin/ainoto` |
-| `.env` | `~/AILeno/.env` | `~/AILeno/apps/ainoto/.env` |
+| 체크아웃 | `~/AILeno` | `~/AINoto` |
+| 바이너리 | `~/AILeno/bin/aileno` | `~/AINoto/bin/ainoto` |
+| `.env` | `~/AILeno/.env` | `~/AINoto/.env` |
 | 배포 스크립트 | `deploy/deploy.sh` | `deploy/deploy-ainoto.sh` |
+
+필요한 설정: secrets `SSH_HOST`/`SSH_USER`/`SSH_KEY`/`SSH_PORT`/`AINEX_READ_TOKEN`, 변수 `AINOTO_DB`(선택), environment `production`.
+
+> ⚠️ **마이그레이션 포함 배포**: 앱이 기동할 때 `AUTO_MIGRATE=true` 면 마이그레이션이 적용됩니다. 기존 마이그레이션 파일 내용을 바꾸면 `_sqlx_migrations` 체크섬이 달라져 기동에 실패하므로 절대 수정하지 말고 새 파일만 추가하세요. 저장소 이전 전후로 파일 내용은 바이트 단위로 같아야 합니다.
 
 ## 웹 인스톨러 (`ainoto-install`)
 
 위 서버 절차와 별개로, 빌드한 실행 파일만 받아 설치할 때 씁니다. `.env` 가 없을 때만 동작합니다.
 
 ```bash
-cargo build --release -p ainoto --bin ainoto --bin ainoto-install
+cargo build --release --bin ainoto --bin ainoto-install
 ```
 
-PostgreSQL 은 `--no-default-features --features postgres` 를 덧붙입니다. 빈 DB 를 먼저 만들고, `.env` 를 둘 디렉터리(`ainoto` 를 실행할 작업 디렉터리)에서 실행합니다. 아래는 저장소의 `apps/ainoto` 에서 실행하는 예입니다.
+PostgreSQL 은 `--no-default-features --features postgres` 를 덧붙입니다. 빈 DB 를 먼저 만들고, `.env` 를 둘 디렉터리(`ainoto` 를 실행할 작업 디렉터리)에서 실행합니다. 아래는 저장소의 저장소 루트 에서 실행하는 예입니다.
 
 ```bash
 ../../target/release/ainoto-install
@@ -34,17 +39,17 @@ PostgreSQL 은 `--no-default-features --features postgres` 를 덧붙입니다. 
 
 ## 서버 최초 1회 준비
 
-1. 저장소를 `~/AILeno`에 클론하고, 사용할 DB(MySQL/MariaDB, 또는 PostgreSQL. AINoto 전용)를 만듭니다. PostgreSQL 을 쓰려면 저장소 변수 `AINOTO_DB=postgres` 를 두어 Deploy 가 `--no-default-features --features postgres` 로 빌드하게 하고, `DATABASE_URL` 은 `postgres://` 로 씁니다. 레거시 `/api/v1`(CI4 `tb_*` 호환 API)은 MySQL 빌드에서만 켜집니다.
+1. 저장소를 `~/AINoto`에 클론하고, 사용할 DB(MySQL/MariaDB, 또는 PostgreSQL. AINoto 전용)를 만듭니다. PostgreSQL 을 쓰려면 저장소 변수 `AINOTO_DB=postgres` 를 두어 Deploy 가 `--no-default-features --features postgres` 로 빌드하게 하고, `DATABASE_URL` 은 `postgres://` 로 씁니다. 레거시 `/api/v1`(CI4 `tb_*` 호환 API)은 MySQL 빌드에서만 켜집니다.
 2. Actions 에서 Deploy 워크플로를 한 번 실행합니다. 서비스 등록 전이라 AINoto 재시작 단계에서 실패해도 정상이고, 바이너리는 `bin/ainoto` 에 놓입니다.
 3. 서버에서 설치 스크립트를 실행합니다(배포 계정).
 
 ```bash
-bash ~/AILeno/deploy/setup-ainoto.sh
+bash ~/AINoto/deploy/setup-ainoto.sh
 ```
 
-스크립트가 하는 일: `apps/ainoto/.env` 생성(운영 값·`JWT_SECRET` 자동 채움) → 필수 값 확인(`AUTO_MIGRATE=true` 보정) → 서비스 등록·배포(마이그레이션 적용) → 첫 운영자 시드(`ADMIN_SEED_EMAIL`/`ADMIN_SEED_PASSWORD`, 성공하면 비밀번호 삭제) → Apache vhost 반영.
+스크립트가 하는 일: `.env` 생성(운영 값·`JWT_SECRET` 자동 채움) → 필수 값 확인(`AUTO_MIGRATE=true` 보정) → 서비스 등록·배포(마이그레이션 적용) → 첫 운영자 시드(`ADMIN_SEED_EMAIL`/`ADMIN_SEED_PASSWORD`, 성공하면 비밀번호 삭제) → Apache vhost 반영.
 
-- 처음에는 `DATABASE_URL`, 메일 설정(`BREVO_API_KEY` 또는 `SMTP_HOST`, 발신 `MAIL_FROM`/`SMTP_FROM`), `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD` 가 비어 있어 안내를 출력하고 멈춥니다(종료 코드 2). `apps/ainoto/.env` 에 채우고 **같은 명령을 다시 실행**하면 이어서 진행합니다. 여러 번 실행해도 안전합니다.
+- 처음에는 `DATABASE_URL`, 메일 설정(`BREVO_API_KEY` 또는 `SMTP_HOST`, 발신 `MAIL_FROM`/`SMTP_FROM`), `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD` 가 비어 있어 안내를 출력하고 멈춥니다(종료 코드 2). `.env` 에 채우고 **같은 명령을 다시 실행**하면 이어서 진행합니다. 여러 번 실행해도 안전합니다.
 - 비밀번호 없는 sudo 가 없으면 vhost 단계에서 실행할 명령 두 줄을 출력합니다. 관리자가 그대로 실행하면 됩니다. `loginctl enable-linger` 도 같은 방식입니다.
 - 도메인·포트를 바꾸려면 `NOTO_DOMAIN`, `NOTO_PORT` 환경변수로 넘깁니다(기본 `noto.aivance.kr`, `13041`).
 
@@ -55,7 +60,7 @@ bash ~/AILeno/deploy/setup-ainoto.sh
 `.env` 필수 값: `APP_ENV=production`, `APP_PORT=13041`, `DATABASE_URL`, `JWT_SECRET`(32바이트 이상), `APP_BASE_URL=https://noto.aivance.kr`, `SESSION_SECURE=true`, `TRUST_PROXY=true`, `FORCE_HTTPS=true`, `FORCE_HTTPS_HOSTS=noto.aivance.kr`, `BREVO_API_KEY`(또는 `SMTP_HOST`), `MAIL_FROM`(또는 `SMTP_FROM`).
 
 ```bash
-systemctl --user link ~/AILeno/deploy/ainoto.service
+systemctl --user link ~/AINoto/deploy/ainoto.service
 ```
 
 ```bash
@@ -63,13 +68,13 @@ systemctl --user enable ainoto
 ```
 
 ```bash
-bash ~/AILeno/deploy/deploy-ainoto.sh
+bash ~/AINoto/deploy/deploy-ainoto.sh
 ```
 
 vhost 원본은 `deploy/ainoto.apache.conf` 입니다. Apache 가 `/etc/apache2` 만 읽으므로 이 단계만 저장소 밖 경로를 씁니다(root 필요). `*.aivance.kr` 인증서와 DNS 는 leno 와 공용입니다.
 
 ```bash
-sudo ln -s ~/AILeno/deploy/ainoto.apache.conf /etc/apache2/sites-available/noto.aivance.kr.conf
+sudo ln -s ~/AINoto/deploy/ainoto.apache.conf /etc/apache2/sites-available/noto.aivance.kr.conf
 ```
 
 ```bash
@@ -83,7 +88,7 @@ sudo a2ensite noto.aivance.kr && sudo apache2ctl configtest && sudo systemctl re
 1. 넣기(약 10초). 건수는 `PERF_SEED_COUNT`(기본 50000). 여러 번 실행해도 부족분만 채웁니다.
 
 ```bash
-cd ~/AILeno/apps/ainoto && PERF_SEED_ALLOW_PRODUCTION=true ~/AILeno/bin/ainoto db:seed PerfSeeder
+cd ~/AINoto && PERF_SEED_ALLOW_PRODUCTION=true ~/AINoto/bin/ainoto db:seed PerfSeeder
 ```
 
 2. 측정. 경로마다 세 번 워밍업한 뒤 10번 재서 중앙값(ms)을 출력합니다. `알파` 는 글 10건 중 1건의 제목에, `zzznone` 은 어디에도 없는 단어라 전 행 검색 비용을 봅니다.
@@ -95,7 +100,7 @@ for p in "" "?page=500" "?page=2500" "?q=%EC%95%8C%ED%8C%8C&field=title" "?q=%EC
 3. 정리. `perf-test` 게시판이 `PerfSeeder` 가 만든 것일 때만 지웁니다(1,000건씩 나눠 삭제).
 
 ```bash
-cd ~/AILeno/apps/ainoto && PERF_SEED_ALLOW_PRODUCTION=true ~/AILeno/bin/ainoto db:seed PerfCleanup
+cd ~/AINoto && PERF_SEED_ALLOW_PRODUCTION=true ~/AINoto/bin/ainoto db:seed PerfCleanup
 ```
 
 참고 수치(로컬 MySQL, 5만 건, 앱 직접 호출): 1페이지 11ms, 500페이지 11ms, 2500페이지 17ms. 검색은 전문 인덱스(아래) 적용 후 제목 `알파` 41ms, 전체 `알파` 44ms, `zzznone` 2ms(적용 전 49·178·206ms).
