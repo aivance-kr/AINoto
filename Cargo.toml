@@ -7,7 +7,7 @@ publish = false
 default-run = "ainoto"
 
 [dependencies]
-aileno = { path = "../../crates/aileno", default-features = false }
+aileno = { version = "0.1.0", path = "../../crates/aileno", default-features = false }
 aileno-wasm = { path = "../../crates/aileno-wasm", optional = true }
 axum = "0.7"
 tokio = { version = "1", features = ["full"] }
