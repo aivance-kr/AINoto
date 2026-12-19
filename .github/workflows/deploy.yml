@@ -1,7 +1,7 @@
 name: Deploy
 
 # main 에 push 되면 릴리즈 바이너리를 빌드해 운영 서버(~/AINoto)에 배포한다.
-# 필요한 설정: secrets SSH_HOST/SSH_USER/SSH_KEY/SSH_PORT/AINEX_READ_TOKEN, variable AINOTO_DB(선택)
+# 필요한 설정: secrets DEPLOY_HOST/DEPLOY_USER/DEPLOY_SSH_KEY/DEPLOY_PORT/DEPLOY_PATH(체크아웃 경로)/AINEX_READ_TOKEN, variable AINOTO_DB(선택)
 on:
   push:
     branches: [main]
@@ -50,24 +50,24 @@ jobs:
       - name: 바이너리 전송
         uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
         with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SSH_PORT }}
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
           source: ainoto
-          target: AINoto/incoming
+          target: ${{ secrets.DEPLOY_PATH }}/incoming
 
       - name: SSH 접속 후 배포 실행
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.SSH_PORT }}
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
           command_timeout: 5m
           script: |
             set -euo pipefail
-            cd "$HOME/AINoto"
+            cd "${{ secrets.DEPLOY_PATH }}"
             git fetch --prune origin
             # 빌드한 바이너리와 같은 커밋
             git reset --hard ${{ github.sha }}

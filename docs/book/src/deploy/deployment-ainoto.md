@@ -12,7 +12,7 @@ AINoto 저장소(`aivance-kr/AINoto`)가 직접 운영 서버의 `~/AINoto` 로 
 | `.env` | `~/AILeno/.env` | `~/AINoto/.env` |
 | 배포 스크립트 | `deploy/deploy.sh` | `deploy/deploy-ainoto.sh` |
 
-필요한 설정: secrets `SSH_HOST`/`SSH_USER`/`SSH_KEY`/`SSH_PORT`/`AINEX_READ_TOKEN`, 변수 `AINOTO_DB`(선택), environment `production`.
+필요한 설정: secrets `DEPLOY_HOST`/`DEPLOY_USER`/`DEPLOY_SSH_KEY`/`DEPLOY_PORT`/`DEPLOY_PATH`(서버 체크아웃 경로)/`AINEX_READ_TOKEN`, 변수 `AINOTO_DB`(선택), environment `production`.
 
 > ⚠️ **마이그레이션 포함 배포**: 앱이 기동할 때 `AUTO_MIGRATE=true` 면 마이그레이션이 적용됩니다. 기존 마이그레이션 파일 내용을 바꾸면 `_sqlx_migrations` 체크섬이 달라져 기동에 실패하므로 절대 수정하지 말고 새 파일만 추가하세요. 저장소 이전 전후로 파일 내용은 바이트 단위로 같아야 합니다.
 
