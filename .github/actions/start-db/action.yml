@@ -98,7 +98,7 @@ runs:
         else
           HOSTPORT="127.0.0.1:$(docker port "$DB" "${IN_PORT}/tcp" | head -n1 | sed 's/.*://')"
         fi
-        echo "url=${IN_SCHEME}://${IN_USERINFO}@${HOSTPORT}/aileno_test" >> "$GITHUB_OUTPUT"
+        echo "url=${IN_SCHEME}://${IN_USERINFO}@${HOSTPORT}/ainoto_test" >> "$GITHUB_OUTPUT"
 
         # 캐시 테스트용 Redis (같은 네트워크·같은 접속 방식)
         if [ "$MODE" = container ]; then RPUBLISH=(); else RPUBLISH=(-p 127.0.0.1::6379); fi
