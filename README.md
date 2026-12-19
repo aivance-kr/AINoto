@@ -1,19 +1,157 @@
 # AINoto
-• 국문 슬로건: AILeno의 가벼움 위에 세운 초고속 Rust 기반 게시판 엔진, AINoto
-- 영문 슬로건: Write fast, serve lighter — A modern board engine built on AILeno.
 
+> **AILeno의 가벼움 위에 세운 초고속 Rust 기반 게시판 엔진, AINoto**
+>
+> Write fast, serve lighter — A modern board engine built on AILeno.
 
-AILeno 프레임워크(`aivance-kr/AILeno`, git 태그 `v0.1.0`) 위에서 만든 게시판 엔진.
+[AILeno](https://github.com/aivance-kr/AILeno) 프레임워크(git 태그 `v0.1.0`) 위에서 만든 서버 렌더링(SSR) 커뮤니티 게시판입니다.
+뷰·CSS·마이그레이션을 실행 파일에 담아 바이너리 하나로 배포합니다.
 
-> 이 저장소의 이력은 `aivance-kr/AILeno` 의 `apps/ainoto` 에서 추출했다.
-> 커밋 메시지·코드 주석의 이슈/PR 번호(`#NNN`)는 **AILeno 저장소 기준**이다.
+## 주요 기능
+
+- **게시판**: 다중 게시판, 게시판별 읽기·쓰기·댓글 권한, 목록 스킨 4종(`list`·`blog`·`gallery`·`faq`), 태그, 시리즈, 공지, 비밀글, 예약 발행, 수정 이력, 검색
+- **회원**: 이메일 인증 가입, 비밀번호 재설정, 소셜 로그인(Google·네이버·카카오), 탈퇴
+- **운영자**(`/admin`): 게시판·회원·게시물·미디어·메뉴·페이지·배너 관리, 방문 통계, 활동 로그, 휴지통, 2단계 인증(TOTP), 백업
+- **스팸·보안**: 댓글 승인, 금칙어, IP 차단, 속도 제한, CSRF 방어, HTML 정화
+- **확장**: 테마(내장 + 업로드), 플러그인, 웹훅, 뉴스레터, 글쓰기 AI 보조(Groq, 선택)
+- **SEO·다국어**: 사이트맵, RSS, `llms.txt`, OG 이미지 생성, IndexNow, 리다이렉트, 한국어·영어
+
+## 요구 사항
+
+| 항목 | 버전 |
+|------|------|
+| Rust | 1.89 이상 (`wasm` feature 는 1.97 이상) |
+| DB | MySQL 8.0 / MariaDB 10.6 이상(기본 빌드), 또는 PostgreSQL(CI 기준 16) |
+
+> 의존성 중 `aivance-kr/aivance` 는 비공개 저장소입니다. 읽기 권한이 있는 GitHub 계정으로 git 인증(`gh auth login` 또는 SSH)이 되어 있어야 `cargo` 가 소스를 받을 수 있습니다.
+
+## 빠른 시작
+
+1. DB 를 만들고 설정 파일을 복사합니다.
+
+   ```bash
+   mysql -u root -p -e "CREATE DATABASE ainoto CHARACTER SET utf8mb4"
+   ```
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. `.env` 를 열어(`vi .env`) `DATABASE_URL` 을 DB 계정에 맞추고, 첫 운영자 계정으로 쓸 `ADMIN_SEED_EMAIL`·`ADMIN_SEED_PASSWORD` 를 채웁니다.
+
+3. 마이그레이션을 적용하고 운영자를 만든 뒤 서버를 띄웁니다.
+
+   ```bash
+   cargo spark migrate
+   ```
+
+   ```bash
+   cargo spark db:seed AdminSeeder
+   ```
+
+   ```bash
+   cargo spark serve
+   ```
+
+사이트는 <http://127.0.0.1:3000>, 운영자 화면은 <http://127.0.0.1:3000/admin> 입니다.
+메일 설정이 비어 있으면 개발 환경에서는 인증·재설정 메일을 로그로만 출력합니다.
+
+### PostgreSQL 로 실행
+
+`DATABASE_URL` 을 `postgres://` 주소로 바꾸고, 모든 명령에 feature 를 지정합니다. 주소 스킴과 빌드가 일치해야 합니다.
+
+```bash
+cargo run --no-default-features --features postgres -- migrate
+```
+
+```bash
+cargo run --no-default-features --features postgres -- serve
+```
+
+CI4 호환 API(`/api/v1`)는 MySQL 빌드에서만 제공합니다.
+
+## 설정
+
+전체 항목과 설명은 [`.env.example`](.env.example) 에 있습니다. 주로 바꾸는 값은 다음과 같습니다.
+
+| 변수 | 용도 |
+|------|------|
+| `DATABASE_URL` | DB 접속 주소 |
+| `AUTO_MIGRATE` | 기동 시 마이그레이션 자동 적용 (미설정 시 운영에서만 켜짐) |
+| `APP_BASE_URL` | 메일 링크·소셜 로그인 콜백에 쓰는 서비스 주소 |
+| `JWT_SECRET`, `VIEW_HASH_SALT`, `TOTP_ENCRYPTION_KEY` | 비밀 값. 운영에서는 반드시 새로 생성 |
+| `BREVO_API_KEY` 또는 `SMTP_HOST` | 메일 발송. 운영에서는 둘 중 하나와 발신 주소가 필수 |
+| `SOCIAL_*` | 소셜 로그인. ID·시크릿을 모두 채운 제공자만 노출 |
+| `GROQ_API_KEY` | 글쓰기 AI 보조. 비우면 기능을 숨김 |
+
+### 빌드 feature
+
+| feature | 설명 |
+|---------|------|
+| `mysql` (기본) | MySQL / MariaDB |
+| `postgres` | PostgreSQL. `--no-default-features` 와 함께 사용 |
+| `wasm` | 업로드한 Wasm 플러그인 실행. 끄면 내장 플러그인만 동작 |
 
 ## 개발
 
 ```bash
-cargo spark serve
-cargo test            # TEST_DATABASE_URL 필요 (.githooks/test-db.env.example 참고)
+cargo spark routes               # 라우트·필터 목록
+cargo spark make:migration add_x # 마이그레이션 SQL 쌍 생성 (make:controller, make:model 등도 지원)
+cargo spark migrate:rollback     # 마지막 마이그레이션 1단계 되돌리기
+```
+
+이미 배포된 마이그레이션 파일은 수정하지 않습니다(체크섬이 달라져 기동에 실패). 항상 새 파일을 추가하고, `migrations/` 와 `migrations-postgres/` 를 함께 맞춥니다.
+
+### 테스트
+
+DB 테스트에는 `TEST_DATABASE_URL` 이 필요하며 DB 이름은 `_test` 로 끝나야 합니다. 없으면 DB 테스트를 건너뜁니다(CI 에서는 실패).
+
+```bash
+cargo test
+```
+
+### Git 훅
+
+클론마다 한 번 활성화합니다. 푸시 전에 포맷·clippy·MySQL/PostgreSQL 테스트를 실행합니다.
+
+```bash
 git config core.hooksPath .githooks
 ```
 
-문서는 `docs/`, 배포는 `docs/book/src/deploy/deployment-ainoto.md`.
+```bash
+cp .githooks/test-db.env.example .githooks/test-db.env
+```
+
+복사한 `.githooks/test-db.env` 에 두 테스트 DB 의 접속 정보를 채웁니다. 문서만 바꾼 푸시는 검증을 생략합니다.
+
+### 브랜치
+
+`feature/*` →(squash)→ `dev` →(merge commit)→ `main`. `main` 에 푸시되면 운영 서버로 배포됩니다.
+
+## 디렉터리 구조
+
+| 경로 | 내용 |
+|------|------|
+| `src/main.rs` | 라우트·필터·크론 등록 |
+| `src/app/` | 컨트롤러, 서비스, 모델, 필터, 잡, 시더, 테스트 |
+| `src/bin/` | `ainoto-install`(웹 인스톨러), `ainoto-restore`(백업 복원) |
+| `views/`, `public/` | MiniJinja 템플릿, 정적 파일 |
+| `migrations/`, `migrations-postgres/` | DB 별 마이그레이션 |
+| `locales/` | 번역(`ko`, `en`) |
+| `deploy/` | 운영 배포 스크립트, systemd 유닛, Apache vhost |
+| `scripts/` | 성능 측정 스크립트 |
+
+## 문서
+
+- [제품 요구사항(PRD)](docs/PRD.md) · [기술 설계(TRD)](docs/TRD.md) · [기능 로드맵](docs/aicreo-feature-roadmap.md)
+- [배포와 웹 인스톨러](docs/book/src/deploy/deployment-ainoto.md) · [백업·복원](docs/backup.md)
+- [배포 QA](docs/qa.md) · [접근성 점검](docs/accessibility.md)
+
+## 저장소 이력
+
+이 저장소의 이력은 `aivance-kr/AILeno` 의 `apps/ainoto` 에서 추출했습니다.
+커밋 메시지·코드 주석의 이슈/PR 번호(`#NNN`)는 **AILeno 저장소 기준**입니다.
+
+## 라이선스
+
+Apache-2.0
