@@ -4,6 +4,7 @@ use crate::app::services::account;
 use crate::app::services::auth::verify_password;
 use crate::app::services::email_verification as ev;
 use crate::app::services::policy::{viewer, Viewer};
+use crate::app::services::session_auth::{self, Slot};
 use crate::app::services::social_auth::{self, UnlinkResult};
 use crate::app::services::social_config::{enabled_providers, Provider};
 use crate::framework::core::{AppError, AppResult, Ctx};
@@ -130,9 +131,16 @@ pub async fn change_password(ctx: Ctx) -> AppResult {
         .await
         .map_err(|e| AppError::msg(e.to_string()))?
         .map_err(AppError::msg)?;
+    // 지문이 바뀌기 전에 확인한다. 이미 무효인 운영자 세션을 되살리지 않기 위해서다
+    let same_admin =
+        session_auth::check(&ctx.db, &ctx.session, Slot::Admin).await? == Viewer::Admin(id);
     account::set_password_hash(&ctx.db, id, &new_hash).await?;
-    // 비밀번호 변경 후 세션 ID 를 새로 발급한다
+    // 비밀번호 변경 후 세션 ID 를 새로 발급한다. 다른 세션은 지문이 달라져 로그아웃되고 이 세션만 유지한다
     ctx.session.regenerate().await?;
+    session_auth::store(&ctx.session, Slot::User, id, &new_hash).await?;
+    if same_admin {
+        session_auth::store(&ctx.session, Slot::Admin, id, &new_hash).await?;
+    }
     ctx.session
         .set_flashdata("success", "비밀번호를 변경했습니다.")
         .await?;

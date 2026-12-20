@@ -103,6 +103,7 @@ can_edit(post, viewer)     = viewer is Admin || post.user_id == viewer.id
 - **모든 판정은 이 한 모듈에서만** 한다(컨트롤러 인라인 비교 금지). 순수 함수로 두고 조합 표 테스트로 고정한다.
 - `perm_write='all'`(비회원 쓰기)은 작성자 `user_id` 가 필요해 **허용하지 않는다** — 관리자 폼과 모델 검증에서 `perm_write`, `perm_comment` 는 `member|admin` 만 허용(§7 확정 필요 시 변경).
 - 로그인 상태는 `viewer(ctx)` 헬퍼가 세션의 `user_id`/`admin_id` 로 DB 를 조회해 만든다(탈퇴·정지 계정은 Guest 취급).
+- 세션에는 계정 ID 와 비밀번호 해시의 지문을 함께 저장하고 요청마다 비교한다(`services/session_auth.rs`). 비밀번호를 변경·재설정하면 그 계정의 다른 세션은 모두 로그아웃되고, 변경한 세션만 유지된다.
 
 ## 5. 인증 설계
 
@@ -124,7 +125,7 @@ can_edit(post, viewer)     = viewer is Admin || post.user_id == viewer.id
 - `POST /password/reset`: 토큰 검증(해시·만료·미사용) → 새 비밀번호 argon2 저장 → 토큰 사용 처리 → **그 사용자의 다른 `reset` 토큰 전부 무효화**. 세션 저장소가 사용자별 일괄 폐기를 지원하지 않으므로 기존 세션은 유지된다(알려진 한계, 필요 시 후속).
 
 ### 5.4 운영자 인증
-- 별도 주소 `/admin/login`, 같은 `users` 테이블에서 `role='admin' AND status='active'` 만 통과. 세션 키 `admin_id` 사용(사용자 `user_id` 와 별개) → 사용자 로그인만으로 `/admin` 접근 불가, 반대도 마찬가지.
+- 별도 주소 `/admin/login`, 같은 `users` 테이블에서 `role='admin' AND status='active'` 만 통과. 세션 키 `admin_id` 사용(사용자 `user_id` 와 별개) → 사용자 로그인만으로 `/admin` 접근 불가, 반대도 마찬가지. 2단계 인증을 켠 운영자는 사용자 로그인(`/login`)에서도 `/login/totp` 를 통과해야 로그인된다.
 - `AdminFilter`: `/admin/*`(로그인 화면 제외) 보호. 미인증이면 `/admin/login`. 운영자 로그인에도 `LoginThrottle`(스코프 구분) 적용. 운영자 화면은 `X-Robots-Tag: noindex`.
 - 첫 운영자: `cargo spark db:seed AdminSeeder`(이메일/비밀번호는 환경변수 `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD`; 코드에 하드코딩 금지).
 
