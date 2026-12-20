@@ -39,28 +39,28 @@ pub fn is_totp_format(code: &str) -> bool {
     code.len() == DIGITS as usize && code.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// 현재 시각 ±1 스텝(30초 × 3개 창)을 허용한다.
-pub fn verify_code(secret_base32: &str, code: &str) -> bool {
+/// 현재 시각 ±1 스텝(30초 × 3개 창)을 허용한다. 일치한 시간 스텝을 돌려준다.
+/// 재사용은 막지 않으므로 인증에는 `consume_code` 를 쓴다.
+pub fn verify_code(secret_base32: &str, code: &str) -> Option<u64> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     verify_code_at(secret_base32, code, now)
 }
 
-pub fn verify_code_at(secret_base32: &str, code: &str, now: u64) -> bool {
+pub fn verify_code_at(secret_base32: &str, code: &str, now: u64) -> Option<u64> {
     if !is_totp_format(code) {
-        return false;
+        return None;
     }
-    let Some(secret) = base32::decode(base32::Alphabet::Rfc4648 { padding: false }, secret_base32)
-    else {
-        return false;
-    };
+    let secret = base32::decode(base32::Alphabet::Rfc4648 { padding: false }, secret_base32)?;
     // 창 3개를 모두 계산해 일치 위치로 응답 시간이 갈리지 않게 한다
-    let mut ok = false;
+    let mut matched = None;
     for t in [now.saturating_sub(DEFAULT_STEP), now, now + DEFAULT_STEP] {
-        ok |= totp_custom::<Sha1>(DEFAULT_STEP, DIGITS, &secret, t) == code;
+        if totp_custom::<Sha1>(DEFAULT_STEP, DIGITS, &secret, t) == code {
+            matched = Some(t / DEFAULT_STEP);
+        }
     }
-    ok
+    matched
 }
 
 /// 사용자가 붙여 넣은 복구 코드를 비교용으로 정리한다(공백·하이픈 제거, 소문자).
@@ -210,6 +210,30 @@ pub async fn create_pending(pool: &DbPool, user_id: i64, secret: &str) -> Result
     Ok(())
 }
 
+/// 코드를 확인하고 1회용으로 소모한다. 이미 쓴 스텝이거나 그보다 이전 코드면 false.
+/// 조건부 UPDATE 한 번으로 처리해 같은 코드가 동시에 들어와도 하나만 통과한다.
+pub async fn consume_code(
+    pool: &DbPool,
+    user_id: i64,
+    secret_base32: &str,
+    code: &str,
+) -> Result<bool, sqlx::Error> {
+    let Some(step) = verify_code(secret_base32, code).and_then(|s| i64::try_from(s).ok()) else {
+        return Ok(false);
+    };
+    let n = crate::framework::dialect::query(
+        "UPDATE admin_totp SET last_used_step = ? \
+         WHERE user_id = ? AND (last_used_step IS NULL OR last_used_step < ?)",
+    )
+    .bind(step)
+    .bind(user_id)
+    .bind(step)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(n == 1)
+}
+
 /// 활성화하고 복구 코드를 새로 발급한다(평문 반환). 한 트랜잭션.
 pub async fn enable(pool: &DbPool, user_id: i64) -> Result<Vec<String>, sqlx::Error> {
     let mut tx = pool.begin().await?;
@@ -325,21 +349,21 @@ mod tests {
     fn accepts_current_and_adjacent_steps_only() {
         let now = 1_700_000_000;
         for t in [now - 30, now, now + 30] {
-            assert!(verify_code_at(SECRET, &code_at(SECRET, t), now));
+            assert!(verify_code_at(SECRET, &code_at(SECRET, t), now).is_some());
         }
-        assert!(!verify_code_at(SECRET, &code_at(SECRET, now - 90), now));
-        assert!(!verify_code_at(SECRET, &code_at(SECRET, now + 90), now));
+        assert!(verify_code_at(SECRET, &code_at(SECRET, now - 90), now).is_none());
+        assert!(verify_code_at(SECRET, &code_at(SECRET, now + 90), now).is_none());
     }
 
     #[test]
     fn rejects_malformed_codes() {
         let now = 1_700_000_000;
         let good = code_at(SECRET, now);
-        assert!(!verify_code_at(SECRET, &good[..5], now));
-        assert!(!verify_code_at(SECRET, &format!("{good}0"), now));
-        assert!(!verify_code_at(SECRET, "12a456", now));
-        assert!(!verify_code_at(SECRET, "", now));
-        assert!(!verify_code_at("not base32 !!", &good, now));
+        assert!(verify_code_at(SECRET, &good[..5], now).is_none());
+        assert!(verify_code_at(SECRET, &format!("{good}0"), now).is_none());
+        assert!(verify_code_at(SECRET, "12a456", now).is_none());
+        assert!(verify_code_at(SECRET, "", now).is_none());
+        assert!(verify_code_at("not base32 !!", &good, now).is_none());
     }
 
     #[test]
@@ -347,7 +371,7 @@ mod tests {
         let s = generate_secret();
         assert_eq!(s.len(), 26);
         let now = 1_700_000_000;
-        assert!(verify_code_at(&s, &code_at(&s, now), now));
+        assert!(verify_code_at(&s, &code_at(&s, now), now).is_some());
         assert!(otpauth_uri("a@b.c", &s).contains(&format!("secret={s}")));
     }
 
