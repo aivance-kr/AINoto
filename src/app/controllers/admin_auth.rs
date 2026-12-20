@@ -1,11 +1,12 @@
 //! 운영자 로그인/로그아웃 (이슈 #79, PRD A-01 · TRD §5.4).
 //! 사용자 로그인(`user_id`)과 세션 키(`admin_id`)·시도 제한 스코프를 분리한다.
 
-use super::admin_totp::PENDING_KEY;
 use super::auth::within_limit;
 use crate::app::services::admin_totp as totp;
 use crate::app::services::auth::verify_password;
 use crate::app::services::email_verification as ev;
+use crate::app::services::policy::Viewer;
+use crate::app::services::session_auth::{self, Slot};
 use crate::framework::{
     core::{AppError, AppResult, Ctx},
     rate_limit::LoginThrottle,
@@ -26,17 +27,9 @@ fn login_view(ctx: &Ctx, email: &str, error: Option<&str>) -> AppResult {
 }
 
 async fn is_admin_session(ctx: &Ctx) -> bool {
-    let Some(id) = ctx.session.get::<i64>("admin_id").await else {
-        return false;
-    };
     matches!(
-        crate::framework::dialect::query_scalar::<i64>(
-            "SELECT id FROM users WHERE id = ? AND role = 'admin' AND status = 'active'"
-        )
-        .bind(id)
-        .fetch_optional(&ctx.db)
-        .await,
-        Ok(Some(_))
+        session_auth::check_or_guest(&ctx.db, &ctx.session, Slot::Admin).await,
+        Viewer::Admin(_)
     )
 }
 
@@ -91,8 +84,10 @@ pub async fn login(ctx: Ctx) -> AppResult {
         .await
         .map_err(|e| AppError::msg(e.to_string()))?;
 
-    let admin_id = match &row {
-        Some((id, _, role, status)) if ok && role == "admin" && status == "active" => *id,
+    let (admin_id, hash) = match &row {
+        Some((id, hash, role, status)) if ok && role == "admin" && status == "active" => {
+            (*id, hash)
+        }
         _ => return login_view(&ctx, &email, Some(FAIL_MSG)),
     };
 
@@ -101,16 +96,16 @@ pub async fn login(ctx: Ctx) -> AppResult {
     ctx.session.regenerate().await?;
     // 2단계 인증이 켜진 운영자는 `admin_id`(=/admin 권한) 대신 대기 키만 저장한다(#124)
     if totp::is_enabled(&ctx.db, admin_id).await? {
-        ctx.session.set(PENDING_KEY, admin_id).await?;
+        session_auth::store(&ctx.session, Slot::PendingAdmin, admin_id, hash).await?;
         return ctx.redirect("/admin/login/totp");
     }
-    ctx.session.set("admin_id", admin_id).await?;
+    session_auth::store(&ctx.session, Slot::Admin, admin_id, hash).await?;
     ctx.redirect("/admin")
 }
 
 /// POST /admin/logout. 세션 전체가 아니라 `admin_id` 만 지워 사용자 로그인은 유지한다.
 pub async fn logout(ctx: Ctx) -> AppResult {
-    ctx.session.remove("admin_id").await?;
-    ctx.session.remove(PENDING_KEY).await?;
+    session_auth::clear(&ctx.session, Slot::Admin).await?;
+    session_auth::clear(&ctx.session, Slot::PendingAdmin).await?;
     ctx.redirect("/admin/login")
 }

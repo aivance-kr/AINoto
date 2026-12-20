@@ -5,7 +5,9 @@ use crate::app::models::{board::Board, file::File, post::Post};
 use crate::app::services::{
     ip_block,
     policy::{self, Viewer},
-    scheduled_publish, upload as up,
+    scheduled_publish,
+    session_auth::{self, Slot},
+    upload as up,
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
@@ -117,10 +119,10 @@ async fn not_found_counted(ctx: &Ctx) -> AppError {
 }
 
 async fn is_admin_session(ctx: &Ctx) -> bool {
-    match ctx.session.get::<i64>("admin_id").await {
-        Some(id) => matches!(policy::viewer_of(ctx, id).await, Viewer::Admin(_)),
-        None => false,
-    }
+    matches!(
+        session_auth::check_or_guest(&ctx.db, &ctx.session, Slot::Admin).await,
+        Viewer::Admin(_)
+    )
 }
 
 /// 파일이 속한 글의 게시판 `can_read` 와 글의 `can_read_post`(비밀글)를 요구한다. 글에 연결되지 않은 파일은 올린 사람(과 운영자)만,

@@ -36,6 +36,7 @@ pub mod redirect;
 pub mod scheduled_publish;
 pub mod seo;
 pub mod series;
+pub mod session_auth;
 pub mod site;
 pub mod social_auth;
 pub mod social_config;

@@ -1,18 +1,22 @@
 //! 회원가입 + 이메일 인증 (PRD M-01·M-02, TRD §5.1).
 
 use crate::app::jobs::send_mail::SendMailJob;
+use crate::app::services::admin_totp as totp;
 use crate::app::services::auth::{percent_encode, referer_path, safe_next, verify_password};
 use crate::app::services::email_verification as ev;
 use crate::app::services::policy::{viewer, Viewer};
 use crate::app::services::social_config::enabled_providers;
 
 use crate::app::services::password_reset as pr;
+use crate::app::services::session_auth::{self, Slot};
 use crate::app::services::spam;
 use crate::framework::{
     core::{AppError, AppResult, Ctx},
     rate_limit::LoginThrottle,
 };
 
+/// 2단계 인증을 마친 뒤 이동할 경로
+pub(super) const PENDING_NEXT_KEY: &str = "totp_pending_next";
 /// 재발송 제한: IP+이메일당 윈도우 내 최대 횟수
 const RESEND_MAX: i64 = 3;
 const RESEND_WINDOW_SECS: u64 = 3600;
@@ -317,22 +321,22 @@ pub async fn login(ctx: Ctx) -> AppResult {
         return login_view(&ctx, &next, &email, Some(&msg), false);
     }
 
-    let row: Option<(i64, String, String)> = crate::framework::dialect::query_as(&format!(
-        "SELECT id, password_hash, status FROM users WHERE {}",
+    let row: Option<(i64, String, String, String)> = crate::framework::dialect::query_as(&format!(
+        "SELECT id, password_hash, status, role FROM users WHERE {}",
         crate::framework::dialect::eq_ci("email")
     ))
     .bind(&email)
     .fetch_optional(&ctx.db)
     .await?;
-    let stored = row.as_ref().map(|(_, h, _)| h.clone());
+    let stored = row.as_ref().map(|(_, h, _, _)| h.clone());
     let ok = tokio::task::spawn_blocking(move || verify_password(&password, stored.as_deref()))
         .await
         .map_err(|e| AppError::msg(e.to_string()))?;
 
-    let user_id = match &row {
-        Some((id, _, status)) if ok && status == "active" => *id,
+    let (user_id, hash, role) = match &row {
+        Some((id, hash, status, role)) if ok && status == "active" => (*id, hash, role),
         // 비밀번호가 맞는 미인증 계정에만 재발송 안내를 보인다(계정 존재 노출 방지)
-        Some((_, _, status)) if ok && status == "pending" => {
+        Some((_, _, status, _)) if ok && status == "pending" => {
             return login_view(
                 &ctx,
                 &next,
@@ -346,8 +350,14 @@ pub async fn login(ctx: Ctx) -> AppResult {
 
     // 세션 고정 방지: 먼저 ID 를 새로 발급한 뒤 user_id 를 저장한다
     ctx.session.regenerate().await?;
-    ctx.session.set("user_id", user_id).await?;
     throttle.clear(&email, &ctx.ip).await;
+    // 사용자 로그인도 운영자 권한(모든 글 수정·비밀글 열람)을 주므로 2단계 인증을 똑같이 요구한다
+    if role == "admin" && totp::is_enabled(&ctx.db, user_id).await? {
+        session_auth::store(&ctx.session, Slot::PendingUser, user_id, hash).await?;
+        ctx.session.set(PENDING_NEXT_KEY, &next).await?;
+        return ctx.redirect("/login/totp");
+    }
+    session_auth::store(&ctx.session, Slot::User, user_id, hash).await?;
     ctx.redirect(&next)
 }
 
@@ -355,7 +365,7 @@ pub async fn login(ctx: Ctx) -> AppResult {
 pub async fn logout(ctx: Ctx) -> AppResult {
     // 운영자 세션(`admin_id`)이 함께 있으면 사용자 로그인(`user_id`)만 지운다
     if ctx.session.get::<i64>("admin_id").await.is_some() {
-        ctx.session.remove("user_id").await?;
+        session_auth::clear(&ctx.session, Slot::User).await?;
         // 사용자 로그인 시점에 유출됐을 수 있는 세션 ID 로 운영자 세션을 못 쓰게 ID 를 새로 발급한다
         ctx.session.regenerate().await?;
     } else {

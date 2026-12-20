@@ -268,3 +268,121 @@ async fn management_routes_require_admin_login() {
     })
     .await;
 }
+
+// ---- 사용자 로그인(`/login`) 쪽 2단계 인증 ----
+
+async fn user_login(c: &mut Client, email: &str) -> crate::app::login_tests::Res {
+    c.post(
+        "/login",
+        &[("email", email), ("password", PW), ("next", "/me")],
+    )
+    .await
+}
+
+#[tokio::test]
+async fn user_login_of_totp_admin_requires_second_factor() {
+    with_app(|mut c, pool| async move {
+        let (secret, _) = enable_totp(&mut c, &pool, "u2f@test.dev").await;
+        let mut f = c.fresh();
+        assert_eq!(
+            user_login(&mut f, "u2f@test.dev").await.location(),
+            Some("/login/totp")
+        );
+        // 비밀번호만으로는 로그인 상태가 아니다
+        assert_eq!(f.get("/me").await.location(), Some("/login?next=%2Fme"));
+        assert_eq!(f.get("/login/totp").await.status, 200);
+
+        let bad = f
+            .post("/login/totp", &[("code", &wrong_code(&secret))])
+            .await;
+        assert!(bad.body.contains(WRONG));
+        assert_eq!(f.get("/me").await.location(), Some("/login?next=%2Fme"));
+
+        let ok = f.post("/login/totp", &[("code", &now_code(&secret))]).await;
+        assert_eq!(ok.location(), Some("/me"));
+        assert_eq!(f.get("/me").await.status, 200);
+        // 사용자 로그인은 /admin 권한을 주지 않는다
+        assert_eq!(f.get("/admin").await.location(), Some("/admin/login"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn pending_user_login_and_pending_admin_login_do_not_mix() {
+    with_app(|mut c, pool| async move {
+        let (secret, _) = enable_totp(&mut c, &pool, "mix@test.dev").await;
+        let mut u = c.fresh();
+        user_login(&mut u, "mix@test.dev").await;
+        let r = u
+            .post("/admin/login/totp", &[("code", &now_code(&secret))])
+            .await;
+        assert_eq!(r.location(), Some("/admin/login"));
+
+        let mut a = c.fresh();
+        password_login(&mut a, "mix@test.dev").await;
+        let r = a.post("/login/totp", &[("code", &now_code(&secret))]).await;
+        assert_eq!(r.location(), Some("/login"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn login_totp_without_pending_redirects_to_login() {
+    with_app(|mut c, _pool| async move {
+        assert_eq!(c.get("/login/totp").await.location(), Some("/login"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn password_change_revokes_admin_and_pending_sessions() {
+    with_app(|mut c, pool| async move {
+        let (secret, _) = enable_totp(&mut c, &pool, "rev@test.dev").await;
+        let mut pending = c.fresh();
+        password_login(&mut pending, "rev@test.dev").await;
+        assert_eq!(c.get("/admin").await.status, 200);
+
+        crate::framework::dialect::query("UPDATE users SET password_hash = ? WHERE email = ?")
+            .bind(
+                crate::app::services::email_verification::hash_password("new-password-1").unwrap(),
+            )
+            .bind("rev@test.dev")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(c.get("/admin").await.location(), Some("/admin/login"));
+        // 이전 비밀번호로 1단계를 통과한 대기 세션도 무효다
+        let r = pending
+            .post("/admin/login/totp", &[("code", &now_code(&secret))])
+            .await;
+        assert_eq!(r.location(), Some("/admin/login"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn password_change_keeps_own_admin_session() {
+    with_app(|mut c, pool| async move {
+        add_admin(&pool, "own@test.dev").await;
+        password_login(&mut c, "own@test.dev").await;
+        user_login(&mut c, "own@test.dev").await;
+        let mut other = c.fresh();
+        password_login(&mut other, "own@test.dev").await;
+        let r = c
+            .post(
+                "/me/password",
+                &[
+                    ("current_password", PW),
+                    ("password", "new-password-1"),
+                    ("password_confirm", "new-password-1"),
+                ],
+            )
+            .await;
+        assert_eq!(r.location(), Some("/me"));
+        assert_eq!(c.get("/me").await.status, 200);
+        assert_eq!(c.get("/admin").await.status, 200);
+        assert_eq!(other.get("/admin").await.location(), Some("/admin/login"));
+    })
+    .await;
+}
