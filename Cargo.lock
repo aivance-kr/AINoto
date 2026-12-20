@@ -79,8 +79,8 @@ dependencies = [
 
 [[package]]
 name = "aileno"
-version = "0.1.0"
-source = "git+https://github.com/aivance-kr/AILeno?tag=v0.1.0#9fc6b3ca8b31bb5d2823f0bacad3ecc319c7e4f4"
+version = "0.1.1"
+source = "git+https://github.com/aivance-kr/AILeno?tag=v0.1.1#e87cee423e78c07ea6156b578e4c5b1b57a52147"
 dependencies = [
  "argon2",
  "async-trait",
@@ -111,8 +111,8 @@ dependencies = [
 
 [[package]]
 name = "aileno-wasm"
-version = "0.1.0"
-source = "git+https://github.com/aivance-kr/AILeno?tag=v0.1.0#9fc6b3ca8b31bb5d2823f0bacad3ecc319c7e4f4"
+version = "0.1.1"
+source = "git+https://github.com/aivance-kr/AILeno?tag=v0.1.1#e87cee423e78c07ea6156b578e4c5b1b57a52147"
 dependencies = [
  "aileno",
  "ainex-core",
@@ -124,8 +124,8 @@ dependencies = [
 
 [[package]]
 name = "ainex-core"
-version = "0.1.0"
-source = "git+https://github.com/aivance-kr/aivance?rev=6016f3d422412c733a8aa37d332684420cbedbb8#6016f3d422412c733a8aa37d332684420cbedbb8"
+version = "0.1.1"
+source = "git+https://github.com/aivance-kr/AILeno?tag=v0.1.1#e87cee423e78c07ea6156b578e4c5b1b57a52147"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -139,7 +139,7 @@ dependencies = [
 
 [[package]]
 name = "ainoto"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ab_glyph",
  "aes-gcm",
