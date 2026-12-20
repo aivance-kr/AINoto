@@ -95,13 +95,15 @@ jobs:
           rm -f "$GIT_CONFIG_GLOBAL"
           rustup target add wasm32-wasip2
 
-      # 러너에 /cache 볼륨이 마운트돼 있으면 DB 매트릭스별 target 을 거기에 영구 보관한다
+      # 러너에 /cache 볼륨이 마운트돼 있으면 러너·DB 매트릭스별 target 을 거기에 영구 보관한다
       # (GitHub 캐시 복원·저장 없이 바뀐 crate 만 재빌드). 볼륨이 없으면 기존처럼 rust-cache 를 쓴다.
+      # 러너끼리 공유하지 않는다: 디버그 빌드의 rust_embed 는 컴파일한 체크아웃의 절대 경로에서 뷰를 읽는데,
+      # cargo 는 경로가 달라도 재컴파일하지 않아 다른 러너가 만든 바이너리로는 테마 파일을 찾지 못한다.
       - name: Select build cache
         id: buildcache
         run: |
           if [ -d /cache ] && [ -w /cache ]; then
-            T="/cache/target-${{ matrix.db.name }}"
+            T="/cache/target-${RUNNER_NAME:?}-${{ matrix.db.name }}"
             # 오래된 산출물이 쌓이지 않게 20GB 를 넘으면 비운다
             if [ -d "$T" ] && [ "$(du -sk "$T" | cut -f1)" -gt 20971520 ]; then
               echo "target 이 20GB 를 넘어 비웁니다: $T"; rm -rf "$T"
