@@ -1,0 +1,51 @@
+name: 버그 신고
+description: 재현 가능한 버그를 신고합니다
+title: "[버그] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        신고해주셔서 감사합니다. 재현 방법이 구체적일수록 빨리 고칠 수 있습니다.
+        로그를 붙일 때는 비밀번호·토큰 같은 민감한 값을 지워주세요.
+  - type: input
+    id: version
+    attributes:
+      label: AINoto 버전
+      description: 릴리스 버전 또는 커밋 해시
+      placeholder: "예: 0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 환경
+      description: OS, DB 종류와 버전(MySQL/MariaDB/PostgreSQL), 테마, 브라우저
+      placeholder: "예: Ubuntu 24.04, MariaDB 10.6, 백지 테마, Chrome"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 재현 방법
+      description: 어떤 순서로 하면 버그가 나타나는지 적어주세요. 화면 캡처도 좋습니다.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 동작
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 실제 동작
+      description: 오류 메시지나 로그가 있으면 함께 붙여주세요.
+      render: shell
+    validations:
+      required: true

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 질문·의견은 Discussions로
+    url: https://github.com/aivance-kr/AINoto/discussions
+    about: 설치·운영 질문, 기능 의견, 사용 사례는 Discussions에서 나눠주세요
