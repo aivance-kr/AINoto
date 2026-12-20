@@ -14,6 +14,7 @@
 | `apple-touch-icon.png` | 180×180 |
 | `icon-192.png` / `icon-512.png` | PWA 아이콘 (다크 배경, 마스크 안전 여백) |
 | `og-default.png` | OG 기본 이미지 1200×630 (기존 `public/og-default.png` 교체용) |
+| `github-social-preview.png` | GitHub 저장소 소셜 미리보기 1280×640 (Settings → Social preview 에 업로드) |
 
 ## 색
 
