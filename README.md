@@ -4,6 +4,10 @@
 >
 > Write fast, serve lighter — A modern board engine built on AILeno.
 
+**[🚀 데모 보기](https://noto.aivance.kr)** · **[⏱️ 5분 빠른 시작](#빠른-시작)** · **[💬 Discussions](https://github.com/aivance-kr/AINoto/discussions)** · **[🐛 이슈 등록](https://github.com/aivance-kr/AINoto/issues)** · **[📦 릴리스](https://github.com/aivance-kr/AINoto/releases)**
+
+소스 빌드에는 아직 비공개 저장소 읽기 권한이 필요합니다([요구 사항](#요구-사항)). 권한이 없다면 데모로 먼저 둘러보세요.
+
 [AILeno](https://github.com/aivance-kr/AILeno) 프레임워크(git 태그 `v0.1.0`) 위에서 만든 서버 렌더링(SSR) 커뮤니티 게시판입니다.
 뷰·CSS·마이그레이션을 실행 파일에 담아 바이너리 하나로 배포합니다.
 
