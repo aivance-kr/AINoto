@@ -1,0 +1,34 @@
+name: 설치·첫인상 피드백
+description: 버그는 아니지만 설치 과정이나 첫인상을 남깁니다
+title: "[첫인상] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        설치에 성공했든 포기했든, 그 경험 자체가 소중한 피드백입니다.
+        짧게 적어주셔도 됩니다.
+  - type: dropdown
+    id: result
+    attributes:
+      label: 설치 결과
+      options:
+        - 성공해서 사이트까지 띄웠다
+        - 성공했지만 오래 헤맸다
+        - 중간에 포기했다
+        - 설치는 안 하고 데모만 봤다
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: 막히거나 어색했던 지점
+      description: README의 어느 단계였는지, 어떤 오류가 있었는지 적어주세요.
+  - type: textarea
+    id: impression
+    attributes:
+      label: 첫인상 한마디
+      description: 화면, 테마, 관리자 기능 등 무엇이든 좋습니다.
+  - type: textarea
+    id: missing
+    attributes:
+      label: 운영에 꼭 필요한데 없어 보인 기능

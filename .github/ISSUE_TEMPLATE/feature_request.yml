@@ -1,0 +1,27 @@
+name: 기능 제안
+description: 새 기능이나 운영 개선을 제안합니다
+title: "[제안] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        게시판을 실제로 운영해본 경험에서 나온 제안이 가장 소중합니다.
+        기능 자체보다 "어떤 운영 상황에서 무엇이 불편했는지"를 알려주세요.
+  - type: textarea
+    id: problem
+    attributes:
+      label: 어떤 운영 상황에서 불편했나요?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 제안하는 해결 방법
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 지금은 어떻게 우회하고 있나요?
+      description: 다른 게시판 솔루션에서는 어떻게 하는지도 환영합니다.
