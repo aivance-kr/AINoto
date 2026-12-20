@@ -390,6 +390,15 @@ pub(super) async fn add_user(pool: &DbPool, email: &str, status: &str) -> i64 {
 const FAIL: &str = "이메일 또는 비밀번호가 일치하지 않습니다.";
 
 #[tokio::test]
+async fn login_page_links_to_password_reset() {
+    with_app(|mut c, _pool| async move {
+        let page = c.get("/login").await;
+        assert!(page.body.contains(r#"href="/password/forgot""#));
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn returns_to_original_page_with_query() {
     with_app(|mut c, pool| async move {
         add_user(&pool, "a@test.dev", "active").await;

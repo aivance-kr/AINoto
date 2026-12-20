@@ -6,7 +6,7 @@
 
 **[🚀 데모 보기](https://noto.aivance.kr)** · **[⏱️ 5분 빠른 시작](#빠른-시작)** · **[💬 Discussions](https://github.com/aivance-kr/AINoto/discussions)** · **[🐛 이슈 등록](https://github.com/aivance-kr/AINoto/issues)** · **[📦 릴리스](https://github.com/aivance-kr/AINoto/releases)**
 
-[AILeno](https://github.com/aivance-kr/AILeno) 프레임워크(git 태그 `v0.1.0`) 위에서 만든 서버 렌더링(SSR) 커뮤니티 게시판입니다.
+[AILeno](https://github.com/aivance-kr/AILeno) 프레임워크(git 태그 `v0.1.1`) 위에서 만든 서버 렌더링(SSR) 커뮤니티 게시판입니다.
 뷰·CSS·마이그레이션을 실행 파일에 담아 바이너리 하나로 배포합니다.
 
 ## 주요 기능
@@ -53,7 +53,17 @@
 
 ## 빠른 시작
 
-1. DB 를 만들고 설정 파일을 복사합니다.
+1. 소스를 받습니다.
+
+   ```bash
+   git clone https://github.com/aivance-kr/AINoto.git
+   ```
+
+   ```bash
+   cd AINoto
+   ```
+
+2. DB 를 만들고 설정 파일을 복사합니다.
 
    ```bash
    mysql -u root -p -e "CREATE DATABASE ainoto CHARACTER SET utf8mb4"
@@ -63,9 +73,9 @@
    cp .env.example .env
    ```
 
-2. `.env` 를 열어(`vi .env`) `DATABASE_URL` 을 DB 계정에 맞추고, 첫 운영자 계정으로 쓸 `ADMIN_SEED_EMAIL`·`ADMIN_SEED_PASSWORD` 를 채웁니다.
+3. `.env` 를 열어(`vi .env`) `DATABASE_URL` 을 DB 계정에 맞추고, 첫 운영자 계정으로 쓸 `ADMIN_SEED_EMAIL`·`ADMIN_SEED_PASSWORD`(8~72자)를 채웁니다.
 
-3. 마이그레이션을 적용하고 운영자를 만든 뒤 서버를 띄웁니다.
+4. 마이그레이션을 적용하고 운영자를 만든 뒤 서버를 띄웁니다.
 
    ```bash
    cargo spark migrate
@@ -80,6 +90,12 @@
    ```
 
 사이트는 <http://127.0.0.1:3000>, 운영자 화면은 <http://127.0.0.1:3000/admin> 입니다.
+
+처음에는 게시판이 없어 첫 화면이 비어 있습니다.
+
+1. `/admin` 에 로그인해 **게시판 → 게시판 만들기** 로 게시판을 추가합니다.
+2. 글을 쓰려면 [`/login`](http://127.0.0.1:3000/login) 에서 같은 계정으로 한 번 더 로그인합니다. 운영자 화면과 사이트의 로그인은 따로 관리됩니다.
+
 메일 설정이 비어 있으면 개발 환경에서는 인증·재설정 메일을 로그로만 출력합니다.
 
 ### PostgreSQL 로 실행
