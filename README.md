@@ -16,6 +16,32 @@
 - **확장**: 테마(내장 + 업로드), 플러그인, 웹훅, 뉴스레터, 글쓰기 AI 보조(Groq, 선택)
 - **SEO·다국어**: 사이트맵, RSS, `llms.txt`, OG 이미지 생성, IndexNow, 리다이렉트, 한국어·영어
 
+## 성능
+
+글 5만 건이 든 게시판에서 측정하며 병목을 줄였습니다. 로컬 MySQL, release 빌드 기준입니다.
+
+| 화면 | 개선 전 | 개선 후 | 적용한 방법 |
+|------|--------:|--------:|-------------|
+| 목록 1페이지 | 131ms | 11ms | 지연 조인 + 커버링 인덱스 ([#274](https://github.com/aivance-kr/AILeno/issues/274)) |
+| 목록 500페이지 | 143ms | 11ms | 〃 |
+| 목록 2500페이지 | 147ms | 17ms | 〃 |
+| 제목 검색 | 51ms | 41ms | COUNT 생략·`lower()` 제거 ([#278](https://github.com/aivance-kr/AILeno/issues/278)) + 전문 인덱스 ([#279](https://github.com/aivance-kr/AILeno/issues/279)) |
+| 전체 검색 | 261ms | 44ms | 〃 |
+| 전체 검색 (결과 0건) | 592ms | 2ms | 〃 |
+| 홈, 동시 접속 50 (p95) | 4.8s | 25ms | 글 수·최신글 60초 캐시 ([#283](https://github.com/aivance-kr/AILeno/issues/283)) |
+
+목록·검색은 요청을 하나씩 보낸 응답 시간의 중앙값이고, 홈은 ApacheBench 부하 측정값(개선 후 2,911 req/s)입니다.
+
+- **목록**: 한 페이지 분량의 글 id 만 인덱스로 먼저 고른 뒤 작성자·썸네일을 붙입니다. 필터 컬럼을 모두 담은 `idx_posts_list` 로 건수도 인덱스만 읽어 셉니다.
+- **검색**: 전문 인덱스로 후보를 좁히고 `LIKE` 로 다시 확인해 결과는 이전과 같습니다. 목록이 한 페이지를 못 채우면 건수 쿼리를 생략합니다.
+- **홈**: 열람자 권한별로 캐시하고, 글을 쓰거나 고치거나 지우면 바로 무효화합니다.
+
+운영 서버에서 네트워크를 포함해 잰 값도 전체 검색 597 → 154ms, 결과 0건 검색 1,287 → 77ms 로 줄었습니다([#277](https://github.com/aivance-kr/AILeno/issues/277)).
+
+> 검색 효과는 DB 에 따라 다릅니다. MariaDB 는 ngram 파서가 없어 `LIKE` 로 동작하고, PostgreSQL 은 세 글자 이상 검색어부터 인덱스를 탑니다.
+
+측정 방법은 [대용량 성능 측정](docs/book/src/deploy/deployment-ainoto.md#대용량-성능-측정-더미-글-5만-건)에 있습니다. 읽기 경로 부하는 서버를 띄운 뒤 `scripts/bench-ainoto.sh` 로 잽니다(`ab` 필요).
+
 ## 요구 사항
 
 | 항목 | 버전 |
@@ -154,4 +180,11 @@ cp .githooks/test-db.env.example .githooks/test-db.env
 
 ## 라이선스
 
-Apache-2.0
+AINoto 자체 코드는 [Apache License 2.0](LICENSE) 을 따릅니다. 함께 담긴 아래 구성 요소는 각자의 라이선스를 따릅니다.
+
+| 구성 요소 | 라이선스 |
+|-----------|----------|
+| [TinyMCE](public/vendor/tinymce/license.md) (글쓰기 에디터) | GPL-2.0 이상 또는 Tiny 상용 라이선스. 이 저장소는 GPL 로 사용 |
+| 글꼴 [Pretendard](public/vendor/fonts/LICENSE-Pretendard.txt) · [Noto Serif KR](public/vendor/fonts/LICENSE-NotoSerifKR.txt) · [IBM Plex Mono](public/vendor/fonts/LICENSE-IBMPlexMono.txt) | SIL Open Font License 1.1 |
+
+> TinyMCE 는 빌드할 때 실행 파일에 포함됩니다. 빌드한 바이너리를 배포하려면 GPL 조건도 확인하세요.
