@@ -19,6 +19,7 @@
             <nav class="site-nav" aria-label="주 메뉴">
                 {% block nav %}{% if site is defined and site.menus %}{% for m in site.menus %}<a href="{{ m.url }}"{% if m.external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ m.label }}{% if m.external %}<span class="sr-only"> (새 창)</span>{% endif %}</a>{% endfor %}{% else %}<a href="/">홈</a>{% endif %}{% endblock %}
                 {% if user %}
+                <a href="/me">내 정보</a>
                 <form class="inline-form" action="/logout" method="POST">{{ csrf_field() | safe }}<button type="submit" class="link-btn">로그아웃</button></form>
                 {% else %}
                 <a href="/login">로그인</a>
