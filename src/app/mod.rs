@@ -22,6 +22,8 @@ mod backup_tests;
 mod banner_tests;
 #[cfg(test)]
 mod blocked_word_tests;
+#[cfg(all(test, feature = "mysql"))]
+mod board_api_tests;
 #[cfg(test)]
 mod board_extras_tests;
 #[cfg(test)]

@@ -4,6 +4,7 @@
 //! 조회 전용이며 비회원(그룹 0) 기준 권한만 판정한다. 인증/쓰기는 후속 이슈.
 //! 응답은 CI4 와 같은 `{success, data, message|meta}` 형태로 맞춘다(벤치 비교용).
 
+use crate::app::services::board_search::SECRET_TITLE;
 use crate::framework::core::{AppResult, Ctx};
 use crate::framework::db::DbPool;
 use axum::{http::StatusCode, response::IntoResponse};
@@ -311,8 +312,9 @@ pub async fn articles(ctx: Ctx) -> AppResult {
         .get("keyword")
         .filter(|k| !k.is_empty())
         .map(|k| format!("%{k}%"));
+    // 검색 결과 유무로 비밀글 제목을 알아낼 수 없게 검색에서는 비밀글을 뺀다
     let filter = if like.is_some() {
-        " AND a.title LIKE ?"
+        " AND a.is_secret = 0 AND a.title LIKE ?"
     } else {
         ""
     };
@@ -340,11 +342,15 @@ pub async fn articles(ctx: Ctx) -> AppResult {
     if let Some(l) = &like {
         list_q = list_q.bind(l);
     }
-    let rows = list_q
+    let mut rows = list_q
         .bind(per_page)
         .bind(offset)
         .fetch_all(&ctx.db)
         .await?;
+    // 비회원 전용 API 라 비밀글 제목은 항상 가린다
+    for row in rows.iter_mut().filter(|r| r.is_secret != 0) {
+        row.title = SECRET_TITLE.to_string();
+    }
 
     ctx.json(json!({
         "success": true,
