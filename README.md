@@ -154,4 +154,11 @@ cp .githooks/test-db.env.example .githooks/test-db.env
 
 ## 라이선스
 
-Apache-2.0
+AINoto 자체 코드는 [Apache License 2.0](LICENSE) 을 따릅니다. 함께 담긴 아래 구성 요소는 각자의 라이선스를 따릅니다.
+
+| 구성 요소 | 라이선스 |
+|-----------|----------|
+| [TinyMCE](public/vendor/tinymce/license.md) (글쓰기 에디터) | GPL-2.0 이상 또는 Tiny 상용 라이선스. 이 저장소는 GPL 로 사용 |
+| 글꼴 [Pretendard](public/vendor/fonts/LICENSE-Pretendard.txt) · [Noto Serif KR](public/vendor/fonts/LICENSE-NotoSerifKR.txt) · [IBM Plex Mono](public/vendor/fonts/LICENSE-IBMPlexMono.txt) | SIL Open Font License 1.1 |
+
+> TinyMCE 는 빌드할 때 실행 파일에 포함됩니다. 빌드한 바이너리를 배포하려면 GPL 조건도 확인하세요.
