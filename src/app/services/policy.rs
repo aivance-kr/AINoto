@@ -2,6 +2,7 @@
 
 use crate::app::models::{board::Board, post::Post};
 use crate::app::services::auth::{login_url, safe_next};
+use crate::app::services::session_auth::{self, Slot};
 use crate::framework::core::{AppError, Ctx};
 use axum::{http::StatusCode, response::IntoResponse};
 
@@ -127,30 +128,9 @@ pub fn viewer_from_row(id: i64, role: &str, status: &str) -> Viewer {
     }
 }
 
-/// 현재 요청의 Viewer. 세션이 없거나 계정이 없거나 탈퇴 상태면 Guest.
+/// 현재 요청의 Viewer. 세션이 없거나 무효(비밀번호 변경 포함)이거나 계정이 없거나 탈퇴 상태면 Guest.
 pub async fn viewer(ctx: &Ctx) -> Viewer {
-    match ctx.session.get::<i64>("user_id").await {
-        Some(uid) => viewer_of(ctx, uid).await,
-        None => Viewer::Guest,
-    }
-}
-
-/// 계정 `uid` 의 현재 DB 상태 기준 Viewer.
-pub async fn viewer_of(ctx: &Ctx, uid: i64) -> Viewer {
-    match crate::framework::dialect::query_as::<(String, String)>(
-        "SELECT role, status FROM users WHERE id = ?",
-    )
-    .bind(uid)
-    .fetch_optional(&ctx.db)
-    .await
-    {
-        Ok(Some((role, status))) => viewer_from_row(uid, &role, &status),
-        Ok(None) => Viewer::Guest,
-        Err(e) => {
-            tracing::error!(error = %e, "viewer 조회 실패 → Guest");
-            Viewer::Guest
-        }
-    }
+    session_auth::check_or_guest(&ctx.db, &ctx.session, Slot::User).await
 }
 
 #[cfg(test)]

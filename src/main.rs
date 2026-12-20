@@ -59,6 +59,12 @@ fn routes(app: App, config: &AppConfig) -> App {
         // 로그인/로그아웃 (이슈 #71)
         .get("/login", app::controllers::auth::login_form)
         .post("/login", app::controllers::auth::login)
+        // 2단계 인증이 켜진 운영자가 사용자 로그인으로 들어올 때의 두 번째 단계
+        .get("/login/totp", app::controllers::admin_totp::user_login_form)
+        .post(
+            "/login/totp",
+            app::controllers::admin_totp::user_login_verify,
+        )
         .post("/logout", app::controllers::auth::logout)
         // 소셜 로그인 시작·콜백 (이슈 #145). 미설정·미지원 제공자는 404
         .get("/auth/:provider", app::controllers::social_auth::start)

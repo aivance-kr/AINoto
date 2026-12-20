@@ -1,4 +1,5 @@
-use crate::app::services::policy::{viewer_from_row, Viewer};
+use crate::app::services::policy::Viewer;
+use crate::app::services::session_auth::{self, Slot};
 use crate::framework::core::{AppSession, BoxedFilter, Filter};
 use crate::framework::db::DbPool;
 use async_trait::async_trait;
@@ -48,21 +49,11 @@ impl Filter for AdminFilter {
             return Ok(());
         }
 
-        if let Some(id) = session.get::<i64>("admin_id").await {
-            match crate::framework::dialect::query_as::<(String, String)>(
-                "SELECT role, status FROM users WHERE id = ?",
-            )
-            .bind(id)
-            .fetch_optional(&self.db)
-            .await
-            {
-                Ok(Some((role, status)))
-                    if matches!(viewer_from_row(id, &role, &status), Viewer::Admin(_)) =>
-                {
-                    return Ok(());
-                }
+        if session.get::<i64>("admin_id").await.is_some() {
+            match session_auth::check(&self.db, session, Slot::Admin).await {
+                Ok(Viewer::Admin(_)) => return Ok(()),
                 Ok(_) => {
-                    let _ = session.remove("admin_id").await;
+                    let _ = session_auth::clear(session, Slot::Admin).await;
                 }
                 Err(e) => {
                     tracing::error!(error = %e, "AdminFilter 계정 조회 실패 → 차단");

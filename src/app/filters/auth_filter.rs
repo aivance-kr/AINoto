@@ -1,5 +1,6 @@
 use crate::app::services::auth::{login_url, safe_next};
-use crate::app::services::policy::{viewer_from_row, Viewer};
+use crate::app::services::policy::Viewer;
+use crate::app::services::session_auth::{self, Slot};
 use crate::framework::core::{AppSession, BoxedFilter, Filter};
 use crate::framework::db::DbPool;
 use async_trait::async_trait;
@@ -28,19 +29,9 @@ impl AuthFilter {
 #[async_trait]
 impl Filter for AuthFilter {
     async fn before(&self, req: &mut Request, session: &AppSession) -> Result<(), Response> {
-        if let Some(uid) = session.get::<i64>("user_id").await {
-            match crate::framework::dialect::query_as::<(String, String)>(
-                "SELECT role, status FROM users WHERE id = ?",
-            )
-            .bind(uid)
-            .fetch_optional(&self.db)
-            .await
-            {
-                Ok(Some((role, status)))
-                    if viewer_from_row(uid, &role, &status) != Viewer::Guest =>
-                {
-                    return Ok(());
-                }
+        if session.get::<i64>("user_id").await.is_some() {
+            match session_auth::check(&self.db, session, Slot::User).await {
+                Ok(viewer) if viewer != Viewer::Guest => return Ok(()),
                 Ok(_) => session.destroy().await,
                 Err(e) => {
                     tracing::error!(error = %e, "AuthFilter 계정 조회 실패 → 차단");

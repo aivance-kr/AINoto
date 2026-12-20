@@ -4,6 +4,7 @@
 use super::auth::{login_view, within_limit};
 use crate::app::services::auth::safe_next;
 use crate::app::services::policy::{viewer, Viewer};
+use crate::app::services::session_auth::{self, Slot};
 use crate::app::services::social_auth::{link_account, resolve_login, LinkResult, LoginOutcome};
 use crate::app::services::social_config::{config, Provider, ProviderConfig};
 use crate::app::services::social_flow::{
@@ -163,7 +164,13 @@ pub async fn callback(ctx: Ctx) -> AppResult {
             LoginOutcome::LoggedIn { user_id } => {
                 // 세션 고정 방지: 먼저 ID 를 새로 발급한 뒤 user_id 를 저장한다(`auth::login` 과 같은 순서)
                 ctx.session.regenerate().await?;
-                ctx.session.set("user_id", user_id).await?;
+                let hash: String = crate::framework::dialect::query_scalar(
+                    "SELECT password_hash FROM users WHERE id = ?",
+                )
+                .bind(user_id)
+                .fetch_one(&ctx.db)
+                .await?;
+                session_auth::store(&ctx.session, Slot::User, user_id, &hash).await?;
                 tracing::info!(provider = p.slug(), "social login succeeded");
                 ctx.redirect(&flow.next)
             }

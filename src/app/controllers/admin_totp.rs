@@ -1,15 +1,16 @@
 //! 운영자 2단계 인증 등록·관리 + 로그인 2단계 검증 (이슈 #124).
 //! 등록·관리는 `/admin` 그룹의 AdminFilter 뒤, 로그인 2단계(`/admin/login/totp`)는 필터가 통과시킨다.
 
+use super::auth::PENDING_NEXT_KEY;
 use crate::app::services::admin_totp as svc;
+use crate::app::services::policy::Viewer;
+use crate::app::services::session_auth::{self, Slot};
 use crate::framework::{
     core::{AppError, AppResult, Ctx},
     rate_limit::LoginThrottle,
 };
 
 const WRONG_MSG: &str = "인증 코드가 일치하지 않습니다.";
-/// 로그인 1단계 통과 후 2단계 대기 중인 운영자. `/admin` 권한(`admin_id`)이 아니다
-pub(super) const PENDING_KEY: &str = "totp_pending_admin_id";
 
 enum Factor {
     Ok,
@@ -59,10 +60,38 @@ fn locked_msg(wait: u64) -> String {
     format!("인증 시도가 너무 많습니다. {wait}초 후 다시 시도해 주세요.")
 }
 
-async fn pending_admin(ctx: &Ctx) -> Option<(i64, String)> {
-    let id = ctx.session.get::<i64>(PENDING_KEY).await?;
-    crate::framework::dialect::query_as::<(i64, String)>(
-        "SELECT id, email FROM users WHERE id = ? AND role = 'admin' AND status = 'active'",
+/// 2단계 인증을 기다리는 로그인 경로별 설정
+#[derive(Clone, Copy)]
+struct Step {
+    pending: Slot,
+    granted: Slot,
+    view: &'static str,
+    login_path: &'static str,
+}
+
+const ADMIN_STEP: Step = Step {
+    pending: Slot::PendingAdmin,
+    granted: Slot::Admin,
+    view: "admin/totp.html",
+    login_path: "/admin/login",
+};
+
+/// 사용자 로그인. 통과해도 `/admin` 권한(`Slot::Admin`)은 주지 않는다
+const USER_STEP: Step = Step {
+    pending: Slot::PendingUser,
+    granted: Slot::User,
+    view: "auth/totp.html",
+    login_path: "/login",
+};
+
+/// 대기 중인 운영자의 (id, email, password_hash)
+async fn pending_admin(ctx: &Ctx, step: Step) -> Option<(i64, String, String)> {
+    let Viewer::Admin(id) = session_auth::check_or_guest(&ctx.db, &ctx.session, step.pending).await
+    else {
+        return None;
+    };
+    crate::framework::dialect::query_as::<(i64, String, String)>(
+        "SELECT id, email, password_hash FROM users WHERE id = ?",
     )
     .bind(id)
     .fetch_optional(&ctx.db)
@@ -71,39 +100,59 @@ async fn pending_admin(ctx: &Ctx) -> Option<(i64, String)> {
     .flatten()
 }
 
-fn step_view(ctx: &Ctx, error: Option<&str>) -> AppResult {
-    ctx.view(
-        "admin/totp.html",
-        minijinja::context! { login_error => error },
-    )
+fn step_view(ctx: &Ctx, step: Step, error: Option<&str>) -> AppResult {
+    ctx.view(step.view, minijinja::context! { login_error => error })
 }
 
-pub async fn login_form(ctx: Ctx) -> AppResult {
-    if pending_admin(&ctx).await.is_none() {
-        return ctx.redirect("/admin/login");
+async fn show_step(ctx: &Ctx, step: Step) -> AppResult {
+    if pending_admin(ctx, step).await.is_none() {
+        return ctx.redirect(step.login_path);
     }
-    step_view(&ctx, None)
+    step_view(ctx, step, None)
 }
 
-/// 대기 세션 확인 → 코드 검증 → 세션 재발급 → `admin_id` 저장(대기 키는 재발급으로 사라진다).
-pub async fn login_verify(ctx: Ctx) -> AppResult {
-    let Some((id, email)) = pending_admin(&ctx).await else {
-        return ctx.redirect("/admin/login");
+/// 대기 세션 확인 → 코드 검증 → 세션 재발급 → 로그인 저장 후 `next` 로 이동.
+async fn verify_step(ctx: &Ctx, step: Step, next: &str) -> AppResult {
+    let Some((id, email, hash)) = pending_admin(ctx, step).await else {
+        return ctx.redirect(step.login_path);
     };
     let code = ctx.post("code").cloned().unwrap_or_default();
     if code.is_empty() || code.len() > 64 {
-        return step_view(&ctx, Some(WRONG_MSG));
+        return step_view(ctx, step, Some(WRONG_MSG));
     }
-    match check_factor(&ctx, id, &email, &code, true).await? {
-        Factor::Locked(wait) => step_view(&ctx, Some(&locked_msg(wait))),
-        Factor::Wrong => step_view(&ctx, Some(WRONG_MSG)),
+    match check_factor(ctx, id, &email, &code, true).await? {
+        Factor::Locked(wait) => step_view(ctx, step, Some(&locked_msg(wait))),
+        Factor::Wrong => step_view(ctx, step, Some(WRONG_MSG)),
         Factor::Ok => {
             ctx.session.regenerate().await?;
-            ctx.session.remove(PENDING_KEY).await?;
-            ctx.session.set("admin_id", id).await?;
-            ctx.redirect("/admin")
+            session_auth::clear(&ctx.session, step.pending).await?;
+            session_auth::store(&ctx.session, step.granted, id, &hash).await?;
+            ctx.redirect(next)
         }
     }
+}
+
+pub async fn login_form(ctx: Ctx) -> AppResult {
+    show_step(&ctx, ADMIN_STEP).await
+}
+
+pub async fn login_verify(ctx: Ctx) -> AppResult {
+    verify_step(&ctx, ADMIN_STEP, "/admin").await
+}
+
+/// GET /login/totp
+pub async fn user_login_form(ctx: Ctx) -> AppResult {
+    show_step(&ctx, USER_STEP).await
+}
+
+/// POST /login/totp. `next` 는 로그인 1단계에서 검증해 세션에 저장한 값이다.
+pub async fn user_login_verify(ctx: Ctx) -> AppResult {
+    let next = ctx
+        .session
+        .get::<String>(PENDING_NEXT_KEY)
+        .await
+        .unwrap_or_else(|| "/".to_string());
+    verify_step(&ctx, USER_STEP, &next).await
 }
 
 // ---- 등록·관리 (로그인된 운영자 본인) ----

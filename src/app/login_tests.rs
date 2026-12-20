@@ -667,3 +667,55 @@ async fn auth_filter_rejects_session_of_withdrawn_account() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn password_change_logs_out_other_sessions_only() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "multi@test.dev", "active").await;
+        let login = [("email", "multi@test.dev"), ("password", "password123")];
+        let mut other = c.fresh();
+        c.post("/login", &login).await;
+        other.post("/login", &login).await;
+        assert_eq!(other.get("/me").await.status, 200);
+
+        let r = c
+            .post(
+                "/me/password",
+                &[
+                    ("current_password", "password123"),
+                    ("password", "new-password-1"),
+                    ("password_confirm", "new-password-1"),
+                ],
+            )
+            .await;
+        assert_eq!(r.location(), Some("/me"));
+        // 바꾼 세션은 유지, 다른 기기는 로그아웃
+        assert_eq!(c.get("/me").await.status, 200);
+        assert_eq!(other.get("/me").await.location(), Some("/login?next=%2Fme"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn password_reset_logs_out_existing_sessions() {
+    with_app(|mut c, pool| async move {
+        let id = add_user(&pool, "reset-s@test.dev", "active").await;
+        c.post(
+            "/login",
+            &[("email", "reset-s@test.dev"), ("password", "password123")],
+        )
+        .await;
+        assert_eq!(c.get("/me").await.status, 200);
+        crate::app::services::account::set_password_hash(
+            &pool,
+            id,
+            &ev::hash_password("new-password-1").unwrap(),
+        )
+        .await
+        .unwrap();
+        // AuthFilter 가 없는 공개 화면에서도 비회원으로 본다
+        assert_eq!(c.get("/login").await.status, 200);
+        assert_eq!(c.get("/me").await.location(), Some("/login?next=%2Fme"));
+    })
+    .await;
+}
