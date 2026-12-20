@@ -1,6 +1,2 @@
 [alias]
 spark = "run --"
-
-# 비공개 git 의존성(ainex-core)은 git 의 자격 증명(gh, SSH 등)으로 받는다
-[net]
-git-fetch-with-cli = true

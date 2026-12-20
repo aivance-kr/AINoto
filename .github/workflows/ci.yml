@@ -77,23 +77,8 @@ jobs:
           command -v cc >/dev/null 2>&1 || (sudo -n apt-get update && sudo -n apt-get install -y build-essential) || true
           cargo --version
 
-      # 비공개 의존성(ainex-core): feature 를 꺼도 cargo 가 소스를 받아야 한다.
-      # AINEX_READ_TOKEN = aivance-kr/aivance 의 Contents 읽기 전용 토큰
-      - name: Allow private git dependency
-        env:
-          AINEX_READ_TOKEN: ${{ secrets.AINEX_READ_TOKEN }}
-        run: |
-          if [ -z "$AINEX_READ_TOKEN" ]; then
-            echo "::error::AINEX_READ_TOKEN secret 이 없습니다"; exit 1
-          fi
-          # 러너의 전역 git 설정을 남기지 않도록 실행별 파일을 쓴다
-          export GIT_CONFIG_GLOBAL="$RUNNER_TEMP/gitconfig"
-          git config --global \
-            "url.https://x-access-token:${AINEX_READ_TOKEN}@github.com/aivance-kr/aivance.insteadOf" \
-            "https://github.com/aivance-kr/aivance"
-          cargo fetch --locked
-          rm -f "$GIT_CONFIG_GLOBAL"
-          rustup target add wasm32-wasip2
+      - name: Add wasm32-wasip2 target
+        run: rustup target add wasm32-wasip2
 
       # 러너에 /cache 볼륨이 마운트돼 있으면 러너·DB 매트릭스별 target 을 거기에 영구 보관한다
       # (GitHub 캐시 복원·저장 없이 바뀐 crate 만 재빌드). 볼륨이 없으면 기존처럼 rust-cache 를 쓴다.
