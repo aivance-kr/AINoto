@@ -10,7 +10,7 @@ use crate::framework::{
     rate_limit::LoginThrottle,
 };
 
-const WRONG_MSG: &str = "인증 코드가 일치하지 않습니다.";
+const WRONG_MSG: &str = "인증 코드가 일치하지 않거나 이미 사용한 코드입니다.";
 
 enum Factor {
     Ok,
@@ -35,7 +35,7 @@ async fn check_factor(
     let input = input.trim();
     let ok = if svc::is_totp_format(input) {
         match svc::find(&ctx.db, user_id).await {
-            Ok(Some(row)) => svc::verify_code(&row.secret, input),
+            Ok(Some(row)) => svc::consume_code(&ctx.db, user_id, &row.secret, input).await?,
             Ok(None) => false,
             Err(e) => {
                 // 키 분실·변조: 복구 코드로만 로그인할 수 있다
@@ -230,7 +230,7 @@ pub async fn setup_confirm(ctx: Ctx) -> AppResult {
     let Some(row) = row.filter(|r| !r.enabled) else {
         return ctx.redirect("/admin/totp/setup");
     };
-    if !svc::verify_code(&row.secret, &code) {
+    if !svc::consume_code(&ctx.db, id, &row.secret, &code).await? {
         return flash_back(&ctx, WRONG_MSG).await;
     }
     let codes = svc::enable(&ctx.db, id).await?;

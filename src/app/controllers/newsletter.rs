@@ -2,6 +2,7 @@
 //! 구독 응답은 주소의 가입 여부와 무관하게 같은 문구로 돌려준다(주소 존재 비노출).
 
 use crate::app::jobs::send_mail::SendMailJob;
+use crate::app::services::policy::{self, Viewer};
 use crate::app::services::{email_verification as ev, newsletter, seo};
 use crate::framework::core::{AppResult, Ctx};
 
@@ -10,7 +11,11 @@ const MAX_PER_IP: i64 = 10;
 const WINDOW_SECS: u64 = 3600;
 
 pub async fn form(ctx: Ctx) -> AppResult {
-    ctx.view("newsletter/index.html", minijinja::context! {})
+    let viewer = policy::viewer(&ctx).await;
+    ctx.view(
+        "newsletter/index.html",
+        minijinja::context! { user => viewer != Viewer::Guest },
+    )
 }
 
 /// 캐시 오류는 차단(fail-closed)한다.
@@ -59,17 +64,19 @@ pub async fn subscribe(ctx: Ctx) -> AppResult {
 
 pub async fn confirm(ctx: Ctx) -> AppResult {
     let ok = newsletter::confirm(&ctx.db, ctx.get("token").map_or("", |s| s.as_str())).await?;
+    let viewer = policy::viewer(&ctx).await;
     ctx.view(
         "newsletter/result.html",
-        minijinja::context! { kind => "confirm", ok },
+        minijinja::context! { user => viewer != Viewer::Guest, kind => "confirm", ok },
     )
 }
 
 /// 메일의 해지 링크. 열면 바로 해지한다(원클릭).
 pub async fn unsubscribe(ctx: Ctx) -> AppResult {
     let ok = newsletter::unsubscribe(&ctx.db, ctx.get("token").map_or("", |s| s.as_str())).await?;
+    let viewer = policy::viewer(&ctx).await;
     ctx.view(
         "newsletter/result.html",
-        minijinja::context! { kind => "unsubscribe", ok },
+        minijinja::context! { user => viewer != Viewer::Guest, kind => "unsubscribe", ok },
     )
 }

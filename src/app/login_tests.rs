@@ -719,3 +719,41 @@ async fn password_reset_logs_out_existing_sessions() {
     })
     .await;
 }
+
+const ME_LINK: &str = r#"<a href="/me">내 정보</a>"#;
+
+#[tokio::test]
+async fn header_shows_account_link_only_when_logged_in() {
+    with_app(|mut c, pool| async move {
+        let pages = ["/", "/newsletter", "/newsletter/confirm?token=x"];
+        for path in pages {
+            let r = c.get(path).await;
+            assert_eq!(r.status, 200, "{path}");
+            assert!(!r.body.contains(ME_LINK), "비로그인 {path}");
+        }
+        add_user(&pool, "menu@test.dev", "active").await;
+        let login = [("email", "menu@test.dev"), ("password", "password123")];
+        c.post("/login", &login).await;
+        for path in pages {
+            assert!(c.get(path).await.body.contains(ME_LINK), "로그인 {path}");
+        }
+    })
+    .await;
+}
+
+/// 테마마다 레이아웃을 통째로 복제하므로 한 곳이라도 메뉴가 빠지면 잡는다.
+#[test]
+fn every_theme_layout_has_account_link() {
+    let mut layouts = vec![std::path::PathBuf::from("views/layouts/base.html")];
+    for dir in std::fs::read_dir("views/themes").unwrap() {
+        let path = dir.unwrap().path().join("layouts/base.html");
+        if path.exists() {
+            layouts.push(path);
+        }
+    }
+    assert!(layouts.len() > 1);
+    for path in layouts {
+        let html = std::fs::read_to_string(&path).unwrap();
+        assert!(html.contains(ME_LINK), "{}", path.display());
+    }
+}
