@@ -312,7 +312,10 @@ async fn dump_db(
                 q(&t.name),
                 order.join(", ")
             );
-            let rows = sqlx::query(&sql).fetch_all(&mut *conn).await.map_err(e)?;
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(e)?;
             for row in &rows {
                 let cells: Vec<Option<String>> = (0..t.columns.len())
                     .map(|i| row.try_get::<Option<String>, _>(i).map_err(e))
@@ -478,7 +481,8 @@ pub async fn restore_backup(
     // 3) DB 교체: 한 트랜잭션에서 자식부터 지우고 부모부터 넣는다. 실패하면 모두 롤백된다.
     let mut tx = conn.begin().await.map_err(e)?;
     for t in manifest.tables.iter().rev() {
-        sqlx::query(&format!("DELETE FROM {}", q(&t.name)))
+        // 표 이름은 위에서 safe_ident 검증 + 현재 DB 표 목록 대조를 통과한 값만 온다.
+        sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {}", q(&t.name))))
             .execute(&mut *tx)
             .await
             .map_err(e)?;
@@ -507,7 +511,11 @@ pub async fn restore_backup(
                 "SELECT setval(pg_get_serial_sequence('{tn}', 'id'), \
                  (SELECT COALESCE(MAX(id), 1) FROM {tn}), (SELECT MAX(id) IS NOT NULL FROM {tn}))"
             );
-            sqlx::query(&sql).execute(&mut *tx).await.map_err(e)?;
+            // 표 이름은 safe_ident 검증을 통과한 값(q 로 인용)만 들어간다.
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&mut *tx)
+                .await
+                .map_err(e)?;
         }
     }
     tx.commit().await.map_err(e)?;
@@ -613,7 +621,8 @@ async fn load_table(conn: &mut Conn, t: &TableInfo, path: &Path) -> R<u64> {
             }
             sql.push(')');
         }
-        let mut query = sqlx::query(&sql);
+        // 표·컬럼 이름은 safe_ident 검증을 통과한 값, 행 값은 모두 바인딩한다.
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()));
         for row in &batch {
             for cell in row {
                 query = query.bind(cell.clone());

@@ -94,7 +94,7 @@ pub async fn publish_due(state: &AppState) -> Result<usize, sqlx::Error> {
          WHERE {} AND p.published_at > ? ORDER BY p.id",
         seo::public_post_cond()
     );
-    let ids: Vec<i64> = crate::framework::dialect::query_scalar(&sql)
+    let ids: Vec<i64> = crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(since)
         .fetch_all(&state.db)
         .await?;

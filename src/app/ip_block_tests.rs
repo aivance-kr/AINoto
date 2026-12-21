@@ -307,10 +307,10 @@ async fn expired_block_is_ignored() {
         setup(&pool).await;
         let mut v = c.fresh().with_ip(SCANNER_IP);
         assert_eq!(v.get("/wp-login.php").await.status, StatusCode::FORBIDDEN);
-        crate::framework::dialect::query(&format!(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
             "UPDATE blocked_ips SET blocked_until = {UTC_NOW} - {iv0} WHERE ip = ?",
             iv0 = interval("1", "HOUR")
-        ))
+        )))
         .bind(SCANNER_IP)
         .execute(&pool)
         .await

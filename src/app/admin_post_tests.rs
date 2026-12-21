@@ -176,9 +176,9 @@ async fn admin_delete_moves_post_to_trash_and_hides_it_from_list() {
         let r = ad.get(&format!("/admin/posts?board={a}")).await;
         assert!(r.body.contains("남는글") && !r.body.contains("지울글"));
         // 하드 삭제가 아니라 휴지통 이동이다 (#121)
-        let n: i64 = crate::framework::dialect::query_scalar(&format!(
+        let n: i64 = crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM posts WHERE id = {gone} AND deleted_at IS NOT NULL"
-        ))
+        )))
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -210,9 +210,9 @@ async fn guests_and_members_are_sent_to_admin_login() {
             let r = cl.post(&format!("/admin/posts/{id}/delete"), &[]).await;
             assert_eq!(r.location(), Some("/admin/login"));
         }
-        let n: i64 = crate::framework::dialect::query_scalar(&format!(
+        let n: i64 = crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT COUNT(*) FROM posts WHERE id = {id} AND deleted_at IS NULL"
-        ))
+        )))
         .fetch_one(&pool)
         .await
         .unwrap();

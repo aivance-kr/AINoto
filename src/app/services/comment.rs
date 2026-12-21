@@ -86,10 +86,10 @@ pub async fn trash_comment(
     comment_id: i64,
 ) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let n = crate::framework::dialect::query(&format!(
+    let n = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE comments SET deleted_at = {UTC_NOW} \
          WHERE id = ? AND post_id = ? AND deleted_at IS NULL"
-    ))
+    )))
     .bind(comment_id)
     .bind(post_id)
     .execute(&mut *tx)

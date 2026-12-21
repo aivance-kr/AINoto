@@ -34,9 +34,9 @@ async fn add_post(pool: &DbPool, owner: i64) -> i64 {
 }
 
 async fn make_new(pool: &DbPool, id: i64) {
-    crate::framework::dialect::query(&format!(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE users SET created_at = {UTC_NOW} WHERE id = ?"
-    ))
+    )))
     .bind(id)
     .execute(pool)
     .await
@@ -44,7 +44,7 @@ async fn make_new(pool: &DbPool, id: i64) {
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    crate::framework::dialect::query_scalar(sql)
+    crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(sql))
         .fetch_one(pool)
         .await
         .unwrap()

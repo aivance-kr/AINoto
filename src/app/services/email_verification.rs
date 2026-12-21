@@ -76,18 +76,18 @@ pub async fn register_user(
 pub async fn issue_verify_token(pool: &DbPool, user_id: i64) -> Result<String, sqlx::Error> {
     let raw = generate_token();
     let mut tx = pool.begin().await?;
-    crate::framework::dialect::query(&format!(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE email_tokens SET used_at = {UTC_NOW} \
          WHERE user_id = ? AND kind = 'verify' AND used_at IS NULL"
-    ))
+    )))
     .bind(user_id)
     .execute(&mut *tx)
     .await?;
-    crate::framework::dialect::query(&format!(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) \
          VALUES (?, 'verify', ?, {UTC_NOW} + {iv0})",
         iv0 = interval("?", "HOUR")
-    ))
+    )))
     .bind(user_id)
     .bind(hash_token(&raw))
     .bind(i64::from(TOKEN_TTL_HOURS))
@@ -112,10 +112,10 @@ pub async fn verify_email_user(pool: &DbPool, raw: &str) -> Result<Option<i64>, 
     }
     let hash = hash_token(raw);
     let mut tx = pool.begin().await?;
-    let used = crate::framework::dialect::query(&format!(
+    let used = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE email_tokens SET used_at = {UTC_NOW} \
          WHERE token_hash = ? AND kind = 'verify' AND used_at IS NULL AND expires_at > {UTC_NOW}"
-    ))
+    )))
     .bind(&hash)
     .execute(&mut *tx)
     .await?;
@@ -128,10 +128,10 @@ pub async fn verify_email_user(pool: &DbPool, raw: &str) -> Result<Option<i64>, 
     .bind(&hash)
     .fetch_one(&mut *tx)
     .await?;
-    let activated = crate::framework::dialect::query(&format!(
+    let activated = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE users SET status = 'active', email_verified_at = {UTC_NOW} \
          WHERE id = ? AND status = 'pending'"
-    ))
+    )))
     .bind(user_id)
     .execute(&mut *tx)
     .await?;
@@ -146,10 +146,10 @@ pub async fn verify_email_user(pool: &DbPool, raw: &str) -> Result<Option<i64>, 
 /// 재발송: 해당 이메일의 `pending` 사용자가 있으면 새 토큰 원문을, 없으면 `None`.
 /// 호출자는 결과와 무관하게 같은 응답을 내야 한다(계정 존재 비노출).
 pub async fn resend_token(pool: &DbPool, email: &str) -> Result<Option<String>, sqlx::Error> {
-    let row: Option<(i64,)> = crate::framework::dialect::query_as(&format!(
+    let row: Option<(i64,)> = crate::framework::dialect::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM users WHERE {} AND status = 'pending'",
         crate::framework::dialect::eq_ci("email")
-    ))
+    )))
     .bind(email)
     .fetch_optional(pool)
     .await?;

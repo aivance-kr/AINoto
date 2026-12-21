@@ -24,7 +24,7 @@ async fn add_post(pool: &DbPool, user_id: i64, slug: &str, title: &str, extra: &
         if extra.is_empty() { "" } else { ", is_secret" },
         if extra.is_empty() { "" } else { ", TRUE" },
     );
-    crate::framework::dialect::insert_id(&sql)
+    crate::framework::dialect::insert_id(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(slug)
         .bind(user_id)
         .bind(title)

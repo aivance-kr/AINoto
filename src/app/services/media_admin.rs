@@ -122,7 +122,8 @@ pub async fn list(
     let pattern = format!("%{}%", escape_like(&q.q));
 
     let count_sql = format!("SELECT COUNT(*){FROM}{cond}");
-    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql);
+    let mut cq =
+        crate::framework::dialect::query_scalar::<i64>(sqlx::AssertSqlSafe(count_sql.as_str()));
     for _ in 0..n {
         cq = cq.bind(&pattern);
     }
@@ -133,7 +134,7 @@ pub async fn list(
          f.post_id, p.title AS post_title, b.slug AS board_slug{FROM}{cond} \
          ORDER BY f.id DESC LIMIT ? OFFSET ?"
     );
-    let mut rq = crate::framework::dialect::query_as::<Row>(&sql);
+    let mut rq = crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(sql.as_str()));
     for _ in 0..n {
         rq = rq.bind(&pattern);
     }
@@ -152,7 +153,7 @@ pub async fn find(pool: &DbPool, id: i64) -> Result<Option<MediaItem>, sqlx::Err
         "SELECT f.id, f.kind, f.original_name, f.size, f.created_at, u.nickname AS uploader, \
          f.post_id, p.title AS post_title, b.slug AS board_slug{FROM} WHERE f.id = ?"
     );
-    let row = crate::framework::dialect::query_as::<Row>(&sql)
+    let row = crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_optional(pool)
         .await?;

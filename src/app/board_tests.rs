@@ -33,17 +33,17 @@ async fn add_post(pool: &DbPool, board_id: i64, user_id: i64, title: &str, conte
 }
 
 async fn add_tag(pool: &DbPool, post_id: i64, name: &str) {
-    crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
-        "tags", "name", "?",
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(
+        crate::framework::dialect::insert_ignore("tags", "name", "?"),
     ))
     .bind(name)
     .execute(pool)
     .await
     .unwrap();
-    crate::framework::dialect::query(&format!(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO post_tags (post_id, tag_id) SELECT ?, id FROM tags WHERE {}",
         crate::framework::dialect::eq_ci("name")
-    ))
+    )))
     .bind(post_id)
     .bind(name)
     .execute(pool)
@@ -256,9 +256,9 @@ async fn search_index_path_matches_like_semantics() {
         let t = add_post(&pool, b, u, "태그만", "본문").await;
         add_tag(&pool, t, "데이터").await;
         let s = add_post(&pool, b, m, "비밀 데이터 글", "본문").await;
-        sqlx::query(&crate::framework::dialect::sql(
+        sqlx::query(sqlx::AssertSqlSafe(crate::framework::dialect::sql(
             "UPDATE posts SET is_secret = TRUE WHERE id = ?",
-        ))
+        )))
         .bind(s)
         .execute(&pool)
         .await

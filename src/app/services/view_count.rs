@@ -43,10 +43,12 @@ pub async fn record_view(
     salt: &str,
     today: NaiveDate,
 ) -> Result<bool, sqlx::Error> {
-    let inserted = crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
-        "post_views",
-        "post_id, ip_hash, view_date",
-        "?, ?, ?",
+    let inserted = crate::framework::dialect::query(sqlx::AssertSqlSafe(
+        crate::framework::dialect::insert_ignore(
+            "post_views",
+            "post_id, ip_hash, view_date",
+            "?, ?, ?",
+        ),
     ))
     .bind(post_id)
     .bind(ip_hash(ip, salt))

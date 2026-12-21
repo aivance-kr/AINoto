@@ -63,7 +63,7 @@ async fn user_row(pool: &DbPool, id: i64) -> (String, String, bool) {
 }
 
 async fn count(pool: &DbPool, sql: &str, id: i64) -> i64 {
-    crate::framework::dialect::query_scalar(sql)
+    crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .fetch_one(pool)
         .await

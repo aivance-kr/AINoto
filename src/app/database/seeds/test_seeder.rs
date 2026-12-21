@@ -89,11 +89,11 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
     let hash = hash_password(&password).map_err(AppError::msg)?;
 
     for (email, nickname, role) in seed_users() {
-        crate::framework::dialect::query(&insert_ignore(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(insert_ignore(
             "users",
             "email, password_hash, nickname, role, status, email_verified_at",
             &format!("?, ?, ?, ?, 'active', {UTC_NOW}"),
-        ))
+        )))
         .bind(email)
         .bind(&hash)
         .bind(nickname)
@@ -104,19 +104,19 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
     }
     println!("   -> 운영자 {ADMIN_COUNT}명, 회원 {MEMBER_COUNT}명 준비 완료");
 
-    crate::framework::dialect::query(&insert_ignore(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(insert_ignore(
         "boards",
         "slug, name, description",
         "?, '테스트 시드', '성능 점검용'",
-    ))
+    )))
     .bind(BOARD_SLUG)
     .execute(db)
     .await
     .map_err(|e| db_err("게시판 생성", e))?;
-    let board_id: i64 = crate::framework::dialect::query_scalar(&format!(
+    let board_id: i64 = crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM boards WHERE {}",
         crate::framework::dialect::eq_ci("slug")
-    ))
+    )))
     .bind(BOARD_SLUG)
     .fetch_one(db)
     .await

@@ -238,7 +238,7 @@ async fn withdraw_user_service_is_reusable_and_idempotent() {
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.unwrap();
         let id = add_user(&pool, "a@test.dev", "active").await;
-        crate::framework::dialect::query(&format!("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (?, 'reset', ?, {UTC_NOW} + {iv0})", iv0=interval("1", "HOUR")))
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (?, 'reset', ?, {UTC_NOW} + {iv0})", iv0=interval("1", "HOUR"))))
             .bind(id)
             .bind("a".repeat(64))
             .execute(&pool)

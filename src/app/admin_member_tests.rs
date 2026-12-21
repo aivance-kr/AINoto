@@ -44,11 +44,13 @@ async fn bulk_users(pool: &DbPool, n: i64, prefix: &str) {
 }
 
 async fn col(pool: &DbPool, id: i64, column: &str) -> String {
-    crate::framework::dialect::query_scalar(&format!("SELECT {column} FROM users WHERE id = ?"))
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .unwrap()
+    crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT {column} FROM users WHERE id = ?"
+    )))
+    .bind(id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
 }
 
 #[tokio::test]

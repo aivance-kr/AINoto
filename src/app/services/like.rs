@@ -6,10 +6,8 @@ use crate::framework::db::DbPool;
 /// 증가는 실제로 삽입됐을 때만, 감소는 실제로 지워졌을 때만 한다.
 pub async fn toggle_like(pool: &DbPool, post_id: i64, user_id: i64) -> Result<bool, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let inserted = crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
-        "post_likes",
-        "post_id, user_id",
-        "?, ?",
+    let inserted = crate::framework::dialect::query(sqlx::AssertSqlSafe(
+        crate::framework::dialect::insert_ignore("post_likes", "post_id, user_id", "?, ?"),
     ))
     .bind(post_id)
     .bind(user_id)

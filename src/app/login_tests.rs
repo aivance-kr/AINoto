@@ -368,10 +368,10 @@ pub(super) async fn add_user(pool: &DbPool, email: &str, status: &str) -> i64 {
     let h = ev::hash_password("password123").unwrap();
     let id = ev::register_user(pool, email, &h, "tester").await.unwrap();
     // 신규회원 캡차 대상이 아니게 가입일을 앞당긴다
-    crate::framework::dialect::query(&format!(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE users SET created_at = created_at - {iv0} WHERE id = ?",
         iv0 = interval("8", "DAY")
-    ))
+    )))
     .bind(id)
     .execute(pool)
     .await

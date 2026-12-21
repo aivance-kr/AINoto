@@ -11,7 +11,7 @@ use std::io::Read;
 use std::path::Path;
 
 async fn count(pool: &DbPool, table: &str) -> i64 {
-    dialect::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+    dialect::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
         .fetch_one(pool)
         .await
         .unwrap()
@@ -156,18 +156,33 @@ async fn admin_requests_one_backup_at_a_time() {
         assert!(r.body.contains("백업이 없습니다"));
         assert!(!r.body.contains("복원 버튼"));
 
-        // 요청하면 pending 행이 생기고, 생성 중에는 다시 요청하거나 지울 수 없다
+        // 요청하면 백업 행이 하나 생긴다
         assert_eq!(
             c.post("/admin/backups", &[]).await.location(),
             Some("/admin/backups")
         );
         assert_eq!(count(&pool, "backups").await, 1);
-        c.post("/admin/backups", &[]).await;
-        assert_eq!(count(&pool, "backups").await, 1);
+
+        // 큐 워커가 백그라운드에서 그 잡을 바로 끝낼 수 있으므로(빠른 DB 에선 다음 요청 전에 ready 가 된다)
+        // 요청 행을 지우고 생성 중(running) 행을 직접 넣어 상태를 고정한다.
+        // 앞의 잡은 지워진 id 만 가리키므로 이 행을 건드리지 않는다.
+        dialect::query("DELETE FROM backups")
+            .execute(&pool)
+            .await
+            .unwrap();
+        dialect::query("INSERT INTO backups (filename, status) VALUES (?, 'running')")
+            .bind("ainoto-backup-test.zip")
+            .execute(&pool)
+            .await
+            .unwrap();
         let bid: i64 = dialect::query_scalar("SELECT id FROM backups")
             .fetch_one(&pool)
             .await
             .unwrap();
+
+        // 생성 중에는 다시 요청하거나 지울 수 없다
+        c.post("/admin/backups", &[]).await;
+        assert_eq!(count(&pool, "backups").await, 1);
         c.post(&format!("/admin/backups/{bid}/delete"), &[]).await;
         assert_eq!(count(&pool, "backups").await, 1);
         // 완료 전에는 내려받을 수 없다

@@ -24,7 +24,7 @@ async fn login_admin(c: &mut Client, pool: &DbPool) {
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    crate::framework::dialect::query_scalar(sql)
+    crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(sql))
         .fetch_one(pool)
         .await
         .unwrap()
@@ -273,9 +273,9 @@ async fn home_shows_latest_posts_respecting_read_permission_and_toggle() {
         add_board_post(&pool, "gone", "all", "휴지통에 간 글").await;
         c.get("/__test/invalidate-home").await;
         assert!(c.get("/").await.body.contains("휴지통에 간 글"));
-        crate::framework::dialect::query(&format!(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
             "UPDATE posts SET deleted_at = {UTC_NOW} WHERE title = '휴지통에 간 글'"
-        ))
+        )))
         .execute(&pool)
         .await
         .unwrap();

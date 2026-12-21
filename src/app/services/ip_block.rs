@@ -89,9 +89,9 @@ pub fn normalize_ip(ip: &str) -> String {
 
 /// 지금 유효한 차단 IP 전체(정규화된 표기). DB 에 `::ffff:` 형태 행이 남아 있어도 같은 IP 로 본다.
 async fn active_ips(pool: &DbPool) -> Result<Vec<String>, sqlx::Error> {
-    let rows = query_scalar::<String>(&format!(
+    let rows = query_scalar::<String>(sqlx::AssertSqlSafe(format!(
         "SELECT ip FROM blocked_ips WHERE blocked_until IS NULL OR blocked_until > {UTC_NOW}"
-    ))
+    )))
     .fetch_all(pool)
     .await?;
     Ok(rows.iter().map(|i| normalize_ip(i)).collect())
@@ -141,7 +141,9 @@ pub async fn block_ip(
         "ip, reason, blocked_until, note, created_by_admin_id",
         &format!("?, ?, {until}, ?, ?"),
     );
-    let mut q = query(&insert).bind(ip).bind(reason.as_str());
+    let mut q = query(sqlx::AssertSqlSafe(insert.as_str()))
+        .bind(ip)
+        .bind(reason.as_str());
     if let Some(h) = hours {
         q = q.bind(h);
     }
@@ -156,7 +158,7 @@ pub async fn block_ip(
             "UPDATE blocked_ips SET reason = ?, blocked_until = {until}, note = ?, \
              created_by_admin_id = ? WHERE ip = ?{guard}"
         );
-        let mut q = query(&update).bind(reason.as_str());
+        let mut q = query(sqlx::AssertSqlSafe(update.as_str())).bind(reason.as_str());
         if let Some(h) = hours {
             q = q.bind(h);
         }

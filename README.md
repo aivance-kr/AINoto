@@ -6,7 +6,7 @@
 
 **[🚀 데모 보기](https://noto.aivance.kr)** · **[⏱️ 5분 빠른 시작](#빠른-시작)** · **[💬 Discussions](https://github.com/aivance-kr/AINoto/discussions)** · **[🐛 이슈 등록](https://github.com/aivance-kr/AINoto/issues)** · **[📦 릴리스](https://github.com/aivance-kr/AINoto/releases)**
 
-[AILeno](https://github.com/aivance-kr/AILeno) 프레임워크(git 태그 `v0.1.1`) 위에서 만든 서버 렌더링(SSR) 커뮤니티 게시판입니다.
+[AILeno](https://github.com/aivance-kr/AILeno) 프레임워크(git 태그 `v0.2.0`) 위에서 만든 서버 렌더링(SSR) 커뮤니티 게시판입니다.
 뷰·CSS·마이그레이션을 실행 파일에 담아 바이너리 하나로 배포합니다.
 
 ## 주요 기능
@@ -48,7 +48,7 @@
 
 | 항목 | 버전 |
 |------|------|
-| Rust | 1.89 이상 (`wasm` feature 는 1.97 이상) |
+| Rust | 1.94 이상 (`wasm` feature 는 1.97 이상) |
 | DB | MySQL 8.0 / MariaDB 10.6 이상(기본 빌드), 또는 PostgreSQL(CI 기준 16) |
 
 ## 빠른 시작

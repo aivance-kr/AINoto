@@ -171,10 +171,10 @@ fn as_pairs(v: &[(&'static str, DbValue)]) -> Vec<(&'static str, DbValue)> {
 
 /// 쓰기 실패가 사전 검증 뒤 동시 생성 경쟁(슬러그 UNIQUE 위반)인지 확인한다.
 async fn slug_taken(ctx: &Ctx, slug: &str, except_id: i64) -> bool {
-    crate::framework::dialect::query_scalar::<i64>(&format!(
+    crate::framework::dialect::query_scalar::<i64>(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM boards WHERE {} AND id <> ?",
         crate::framework::dialect::eq_ci("slug")
-    ))
+    )))
     .bind(slug)
     .bind(except_id)
     .fetch_one(&ctx.db)

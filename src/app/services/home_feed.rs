@@ -109,7 +109,8 @@ async fn counts_cached(
         "SELECT p.board_id, COUNT(*) FROM posts p \
          WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret}{vis} GROUP BY p.board_id"
     );
-    let mut cq = crate::framework::dialect::query_as::<(i64, i64)>(&count_sql);
+    let mut cq =
+        crate::framework::dialect::query_as::<(i64, i64)>(sqlx::AssertSqlSafe(count_sql.as_str()));
     for id in readable {
         cq = cq.bind(id);
     }
@@ -146,7 +147,8 @@ async fn feed_cached(
          WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret}{vis} \
          ORDER BY p.id DESC LIMIT ?"
     );
-    let mut fq = crate::framework::dialect::query_as::<FeedPost>(&feed_sql);
+    let mut fq =
+        crate::framework::dialect::query_as::<FeedPost>(sqlx::AssertSqlSafe(feed_sql.as_str()));
     for id in readable {
         fq = fq.bind(id);
     }

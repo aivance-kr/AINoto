@@ -228,13 +228,14 @@ pub async fn resend(ctx: Ctx) -> AppResult {
     }
 
     if let Some(raw) = ev::resend_token(&ctx.db, &email).await? {
-        let nickname: String = crate::framework::dialect::query_scalar(&format!(
-            "SELECT nickname FROM users WHERE {}",
-            crate::framework::dialect::eq_ci("email")
-        ))
-        .bind(&email)
-        .fetch_one(&ctx.db)
-        .await?;
+        let nickname: String =
+            crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT nickname FROM users WHERE {}",
+                crate::framework::dialect::eq_ci("email")
+            )))
+            .bind(&email)
+            .fetch_one(&ctx.db)
+            .await?;
         send_verify_mail(&ctx, &email, &nickname, &raw).await;
     }
     ctx.session
@@ -321,13 +322,14 @@ pub async fn login(ctx: Ctx) -> AppResult {
         return login_view(&ctx, &next, &email, Some(&msg), false);
     }
 
-    let row: Option<(i64, String, String, String)> = crate::framework::dialect::query_as(&format!(
-        "SELECT id, password_hash, status, role FROM users WHERE {}",
-        crate::framework::dialect::eq_ci("email")
-    ))
-    .bind(&email)
-    .fetch_optional(&ctx.db)
-    .await?;
+    let row: Option<(i64, String, String, String)> =
+        crate::framework::dialect::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT id, password_hash, status, role FROM users WHERE {}",
+            crate::framework::dialect::eq_ci("email")
+        )))
+        .bind(&email)
+        .fetch_optional(&ctx.db)
+        .await?;
     let stored = row.as_ref().map(|(_, h, _, _)| h.clone());
     let ok = tokio::task::spawn_blocking(move || verify_password(&password, stored.as_deref()))
         .await

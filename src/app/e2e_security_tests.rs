@@ -41,7 +41,7 @@ async fn add_post(pool: &DbPool, board_id: i64, user_id: i64, title: &str) -> i6
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    crate::framework::dialect::query_scalar(sql)
+    crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(sql))
         .fetch_one(pool)
         .await
         .unwrap()
@@ -74,10 +74,10 @@ async fn signup_verify_login_write_edit_delete_scenario() {
         .unwrap();
         assert_eq!(status, "pending");
         // 이 시나리오는 글쓰기가 대상이라 신규회원 캡차는 건너뛴다(comment_spam_tests 가 다룬다)
-        crate::framework::dialect::query(&format!(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
             "UPDATE users SET created_at = created_at - {iv0} WHERE id = ?",
             iv0 = interval("8", "DAY")
-        ))
+        )))
         .bind(uid)
         .execute(&pool)
         .await
