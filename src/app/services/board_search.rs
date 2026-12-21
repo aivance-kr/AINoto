@@ -69,7 +69,7 @@ pub struct PostItem {
 }
 
 /// `locked` 항목에 제목 대신 보여 주는 문구
-pub(crate) const SECRET_TITLE: &str = "비밀글";
+const SECRET_TITLE: &str = "비밀글";
 
 /// 열람자가 볼 수 없는 비밀글을 빼는 (WHERE 절 조각, 바인딩할 작성자 id).
 /// 규칙은 `policy::can_read_secret` 과 같아야 한다.

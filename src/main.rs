@@ -32,8 +32,7 @@ fn routes(app: App, config: &AppConfig) -> App {
     let theme_sync = ThemeSyncFilter::with_db(app.db_handle());
     let site_sync = SiteSyncFilter::with_db(app.db_handle());
     let visit_stats = VisitStatsFilter::with_db(app.db_handle(), config.trust_proxy);
-    let app = app
-        .register_job::<app::jobs::send_mail::SendMailJob>()
+    app.register_job::<app::jobs::send_mail::SendMailJob>()
         .register_job::<app::jobs::index_now::IndexNowJob>()
         .register_job::<app::jobs::newsletter::NewsletterPostJob>()
         .register_job::<app::jobs::webhook::WebhookJob>()
@@ -291,18 +290,7 @@ fn routes(app: App, config: &AppConfig) -> App {
         .get("/img/:id", app::controllers::upload::image_show)
         // 어떤 라우트에도 맞지 않는 요청도 전역 필터(IP 차단)를 거치게 한다(이슈 #125). 정적 경로가 항상 우선한다
         .get("/*path", app::controllers::not_found::index)
-        .post("/*path", app::controllers::not_found::index);
-    // ci4-board 핵심 읽기 API (이슈 #62). 레거시 CI4 `tb_*` MySQL 테이블 전용이라 PostgreSQL 빌드에서는 뺀다.
-    #[cfg(feature = "mysql")]
-    let app = app.group("/api/v1", &[], |g| {
-        use app::controllers::board_api as b;
-        g.get("/boards", b::boards)
-            .get("/boards/:slug", b::board_show)
-            .get("/boards/:slug/articles", b::articles)
-            .get("/boards/:slug/articles/:id", b::article_show)
-            .get("/boards/:slug/articles/:id/comments", b::comments)
-    });
-    app
+        .post("/*path", app::controllers::not_found::index)
 }
 
 #[tokio::main]
