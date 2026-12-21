@@ -41,7 +41,7 @@ fn board_form(slug: &str) -> Vec<(&str, &str)> {
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    crate::framework::dialect::query_scalar(sql)
+    crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(sql))
         .fetch_one(pool)
         .await
         .unwrap()
@@ -193,10 +193,10 @@ async fn purge_removes_only_logs_older_than_six_months() {
                 .unwrap();
         }
         for (path, months) in [("/admin/old", 7), ("/admin/recent", 5)] {
-            crate::framework::dialect::query(&format!(
+            crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE admin_logs SET created_at = NOW() - {} WHERE path = ?",
                 crate::framework::dialect::interval(&months.to_string(), "MONTH")
-            ))
+            )))
             .bind(path)
             .execute(&pool)
             .await

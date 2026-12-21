@@ -58,11 +58,11 @@ pub async fn withdraw_user_tx(
     tx: &mut sqlx::Transaction<'_, Db>,
     user_id: i64,
 ) -> Result<bool, sqlx::Error> {
-    let r = crate::framework::dialect::query(&format!(
+    let r = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE users SET status = 'withdrawn', email = CONCAT('withdrawn-', id, '@invalid'), \
          nickname = ?, password_hash = '', withdrawn_at = {UTC_NOW} \
          WHERE id = ? AND status <> 'withdrawn'"
-    ))
+    )))
     .bind(WITHDRAWN_NICKNAME)
     .bind(user_id)
     .execute(&mut **tx)

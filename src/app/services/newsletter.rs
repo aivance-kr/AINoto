@@ -51,11 +51,11 @@ pub async fn subscribe(pool: &DbPool, email: &str) -> Result<Option<String>, sql
             Ok(Some(token))
         }
         None => {
-            let res = dialect::query(&dialect::insert_ignore(
+            let res = dialect::query(sqlx::AssertSqlSafe(dialect::insert_ignore(
                 "newsletter_subscribers",
                 "email, status, confirm_token, unsub_token",
                 "?, 'pending', ?, ?",
-            ))
+            )))
             .bind(email)
             .bind(&token)
             .bind(ev::generate_token())
@@ -173,13 +173,19 @@ pub async fn claim_new_posts(pool: &DbPool) -> Result<Vec<i64>, sqlx::Error> {
          ORDER BY p.id LIMIT {POSTS_PER_RUN}",
         seo::public_post_cond()
     );
-    let ids: Vec<i64> = dialect::query_scalar(&sql).fetch_all(pool).await?;
+    let ids: Vec<i64> = dialect::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
+        .fetch_all(pool)
+        .await?;
     let mut claimed = Vec::new();
     for id in ids {
-        let res = dialect::query(&dialect::insert_ignore("newsletter_posts", "post_id", "?"))
-            .bind(id)
-            .execute(pool)
-            .await?;
+        let res = dialect::query(sqlx::AssertSqlSafe(dialect::insert_ignore(
+            "newsletter_posts",
+            "post_id",
+            "?",
+        )))
+        .bind(id)
+        .execute(pool)
+        .await?;
         if res.rows_affected() == 1 {
             claimed.push(id);
         }

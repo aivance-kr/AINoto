@@ -79,13 +79,14 @@ pub fn upload_rate_per_min() -> i64 {
 /// 사용자의 미연결 이미지 `(개수, 총 바이트)`. 운영자 페이지가 참조하는 파일(비공개 페이지 포함)은
 /// 정리 대상이 아닌 사용 중 파일이라 세지 않는다(이슈 #263).
 pub async fn orphan_usage(pool: &DbPool, user_id: i64) -> Result<(i64, i64), sqlx::Error> {
-    let files: Vec<(i64, String, i64)> = crate::framework::dialect::query_as(&format!(
-        "SELECT id, path, CAST(size AS {SIGNED}) FROM files \
+    let files: Vec<(i64, String, i64)> =
+        crate::framework::dialect::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT id, path, CAST(size AS {SIGNED}) FROM files \
          WHERE user_id = ? AND kind = 'image' AND post_id IS NULL"
-    ))
-    .bind(user_id)
-    .fetch_all(pool)
-    .await?;
+        )))
+        .bind(user_id)
+        .fetch_all(pool)
+        .await?;
     if files.is_empty() {
         return Ok((0, 0));
     }
@@ -356,14 +357,15 @@ pub async fn release_page_refs(pool: &DbPool, old: &str, new: &str) -> Result<()
 
 /// 글에도 운영자 페이지에도 연결되지 않은 채 `ORPHAN_HOURS` 가 지난 파일을 디스크·DB 에서 지운다. 지운 행 수를 돌려준다.
 pub async fn purge_orphan_files(pool: &DbPool) -> Result<u64, sqlx::Error> {
-    let rows: Vec<(i64, String)> = crate::framework::dialect::query_as(&format!(
-        "SELECT id, path FROM files WHERE post_id IS NULL \
+    let rows: Vec<(i64, String)> =
+        crate::framework::dialect::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT id, path FROM files WHERE post_id IS NULL \
          AND created_at < (NOW() - {iv0})",
-        iv0 = interval("?", "HOUR")
-    ))
-    .bind(ORPHAN_HOURS)
-    .fetch_all(pool)
-    .await?;
+            iv0 = interval("?", "HOUR")
+        )))
+        .bind(ORPHAN_HOURS)
+        .fetch_all(pool)
+        .await?;
     let mut n = 0;
     for (id, path) in rows {
         if page_referenced(pool, id, &path, false).await? {

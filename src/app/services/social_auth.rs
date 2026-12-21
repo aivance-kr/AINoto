@@ -84,11 +84,13 @@ async fn resolve_once(
     }
 
     let email = ev::normalize_email(&profile.email);
-    let existing: Option<(i64,)> =
-        query_as(&format!("SELECT id FROM users WHERE {}", eq_ci("email")))
-            .bind(&email)
-            .fetch_optional(pool)
-            .await?;
+    let existing: Option<(i64,)> = query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT id FROM users WHERE {}",
+        eq_ci("email")
+    )))
+    .bind(&email)
+    .fetch_optional(pool)
+    .await?;
 
     match existing {
         // 2. 같은 이메일의 기존 회원
@@ -132,10 +134,10 @@ async fn link_existing(
     }
     if status == "pending" {
         // 미인증 선점 계정: 활성화 + 선점자 비밀번호·닉네임 무효화 + 인증 토큰 삭제(한 트랜잭션)
-        query(&format!(
+        query(sqlx::AssertSqlSafe(format!(
             "UPDATE users SET status = 'active', password_hash = '', nickname = ?, \
              email_verified_at = {UTC_NOW} WHERE id = ?"
-        ))
+        )))
         .bind(&profile.nickname)
         .bind(uid)
         .execute(&mut *tx)
@@ -174,10 +176,10 @@ async fn create_user(
     email: &str,
 ) -> Result<Attempt, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let res = insert_id(&format!(
+    let res = insert_id(sqlx::AssertSqlSafe(format!(
         "INSERT INTO users (email, password_hash, nickname, status, email_verified_at) \
          VALUES (?, '', ?, 'active', {UTC_NOW})"
-    ))
+    )))
     .bind(email)
     .bind(&profile.nickname)
     .fetch(&mut *tx)

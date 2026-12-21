@@ -87,7 +87,8 @@ pub async fn list(
     let pattern = format!("%{}%", escape_like(&q.q));
 
     let count_sql = format!("SELECT COUNT(*) {FROM}{board_cond}{cond}");
-    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql);
+    let mut cq =
+        crate::framework::dialect::query_scalar::<i64>(sqlx::AssertSqlSafe(count_sql.as_str()));
     if let Some(b) = board_id {
         cq = cq.bind(b);
     }
@@ -102,7 +103,7 @@ pub async fn list(
          p.is_notice, p.is_secret, p.created_at \
          {FROM}{board_cond}{cond} ORDER BY p.id DESC LIMIT ? OFFSET ?"
     );
-    let mut rq = crate::framework::dialect::query_as::<Row>(&sql);
+    let mut rq = crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(sql.as_str()));
     if let Some(b) = board_id {
         rq = rq.bind(b);
     }

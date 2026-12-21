@@ -196,10 +196,12 @@ pub async fn is_enabled(pool: &DbPool, user_id: i64) -> Result<bool, sqlx::Error
 /// 등록 중 시크릿을 새로 저장한다(이미 있으면 덮어쓰지 않는다 → 새로고침해도 QR 이 같다).
 pub async fn create_pending(pool: &DbPool, user_id: i64, secret: &str) -> Result<(), String> {
     let (ct, nonce) = encrypt_secret(secret, &key()?)?;
-    crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
-        "admin_totp",
-        "user_id, secret_encrypted, nonce",
-        "?, ?, ?",
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(
+        crate::framework::dialect::insert_ignore(
+            "admin_totp",
+            "user_id, secret_encrypted, nonce",
+            "?, ?, ?",
+        ),
     ))
     .bind(user_id)
     .bind(ct)
@@ -237,9 +239,9 @@ pub async fn consume_code(
 /// 활성화하고 복구 코드를 새로 발급한다(평문 반환). 한 트랜잭션.
 pub async fn enable(pool: &DbPool, user_id: i64) -> Result<Vec<String>, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    crate::framework::dialect::query(&format!(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE admin_totp SET enabled_at = {UTC_NOW} WHERE user_id = ?"
-    ))
+    )))
     .bind(user_id)
     .execute(&mut *tx)
     .await?;
@@ -286,10 +288,10 @@ pub async fn consume_recovery(
     if code.len() != 12 || !code.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Ok(false);
     }
-    let n = crate::framework::dialect::query(&format!(
+    let n = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE admin_recovery_codes SET used_at = {UTC_NOW} \
          WHERE user_id = ? AND code_hash = ? AND used_at IS NULL"
-    ))
+    )))
     .bind(user_id)
     .bind(hash_recovery_code(&code))
     .execute(pool)

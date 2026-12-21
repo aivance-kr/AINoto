@@ -393,7 +393,7 @@ impl Report {
 }
 
 async fn exec(pool: &DbPool, sql: &str) {
-    query(sql).execute(pool).await.unwrap();
+    query(sqlx::AssertSqlSafe(sql)).execute(pool).await.unwrap();
 }
 
 struct Seed {

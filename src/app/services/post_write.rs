@@ -226,16 +226,16 @@ async fn replace_tags(
         .execute(&mut **tx)
         .await?;
     for name in tags {
-        crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
-            "tags", "name", "?",
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(
+            crate::framework::dialect::insert_ignore("tags", "name", "?"),
         ))
         .bind(name)
         .execute(&mut **tx)
         .await?;
-        crate::framework::dialect::query(&format!(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO post_tags (post_id, tag_id) SELECT ?, id FROM tags WHERE {}",
             crate::framework::dialect::eq_ci("name")
-        ))
+        )))
         .bind(post_id)
         .bind(name)
         .execute(&mut **tx)
@@ -350,9 +350,9 @@ pub async fn update_post(
 
 /// 글을 휴지통으로 보낸다. 댓글·태그·파일은 그대로 둔다. 상태가 바뀌었으면 true.
 pub async fn trash_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Error> {
-    let n = crate::framework::dialect::query(&format!(
+    let n = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE posts SET deleted_at = {UTC_NOW} WHERE id = ? AND deleted_at IS NULL"
-    ))
+    )))
     .bind(post_id)
     .execute(pool)
     .await?

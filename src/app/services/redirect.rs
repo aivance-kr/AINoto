@@ -217,11 +217,11 @@ pub async fn register_slug_change(pool: &DbPool, old: &str, new: &str) -> Result
         .bind(&to)
         .execute(pool)
         .await?;
-    dialect::query(&dialect::insert_ignore(
+    dialect::query(sqlx::AssertSqlSafe(dialect::insert_ignore(
         "redirects",
         "from_path, to_path, status_code",
         "?, ?, 301",
-    ))
+    )))
     .bind(&from)
     .bind(&to)
     .execute(pool)

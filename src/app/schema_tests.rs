@@ -62,7 +62,7 @@ where
     );
     let schema = format!("{base}_{}", uuid_like());
     let admin = DbPool::connect_with(options.clone()).await.unwrap();
-    crate::framework::dialect::query(&create_db_sql(&schema))
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(create_db_sql(&schema)))
         .execute(&admin)
         .await
         .unwrap();
@@ -75,7 +75,7 @@ where
     let result = tokio::spawn(body(pool.clone())).await;
 
     pool.close().await;
-    crate::framework::dialect::query(&drop_db_sql(&schema))
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(drop_db_sql(&schema)))
         .execute(&admin)
         .await
         .ok();
@@ -168,7 +168,7 @@ async fn models_decode_every_table_and_cascade_works() {
         MIGRATOR.run(&pool).await.unwrap();
         crate::framework::dialect::query("INSERT INTO users (email, password_hash, nickname) VALUES ('a@example.com', 'h', 'nick')")
             .execute(&pool).await.unwrap();
-        crate::framework::dialect::query(&format!("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (1, 'verify', REPEAT('a', 64), {UTC_NOW} + {iv0})", iv0=interval("1", "DAY")))
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (1, 'verify', REPEAT('a', 64), {UTC_NOW} + {iv0})", iv0=interval("1", "DAY"))))
             .execute(&pool).await.unwrap();
         crate::framework::dialect::query("INSERT INTO boards (slug, name) VALUES ('free', '자유')")
             .execute(&pool).await.unwrap();
@@ -208,7 +208,7 @@ async fn models_decode_every_table_and_cascade_works() {
         // 게시글 삭제 → 댓글·post_tags·post_views 캐스케이드, 파일은 남는다
         crate::framework::dialect::query("DELETE FROM posts WHERE id = 1").execute(&pool).await.unwrap();
         for t in ["comments", "post_tags", "post_views"] {
-            let (n,): (i64,) = crate::framework::dialect::query_as(&format!("SELECT COUNT(*) FROM {t}")).fetch_one(&pool).await.unwrap();
+            let (n,): (i64,) = crate::framework::dialect::query_as(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {t}"))).fetch_one(&pool).await.unwrap();
             assert_eq!(n, 0, "{t} 캐스케이드 실패");
         }
         let (n,): (i64,) = crate::framework::dialect::query_as("SELECT COUNT(*) FROM files").fetch_one(&pool).await.unwrap();

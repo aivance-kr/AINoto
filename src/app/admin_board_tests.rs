@@ -37,7 +37,7 @@ fn form<'a>(slug: &'a str, name: &'a str) -> Vec<(&'a str, &'a str)> {
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    crate::framework::dialect::query_scalar(sql)
+    crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(sql))
         .fetch_one(pool)
         .await
         .unwrap()
