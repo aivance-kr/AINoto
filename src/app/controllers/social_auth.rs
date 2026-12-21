@@ -170,6 +170,8 @@ pub async fn callback(ctx: Ctx) -> AppResult {
                 .bind(user_id)
                 .fetch_one(&ctx.db)
                 .await?;
+                // 운영자 2단계 인증 분기(`auth::login`)가 없는 것은 의도다: 운영자 계정은
+                // `resolve_login` 이 `Rejected` 로 거부하므로 여기에 오는 것은 활성 일반 회원뿐이다(spec §5.2)
                 session_auth::store(&ctx.session, Slot::User, user_id, &hash).await?;
                 tracing::info!(provider = p.slug(), "social login succeeded");
                 ctx.redirect(&flow.next)
