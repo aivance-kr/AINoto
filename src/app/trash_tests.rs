@@ -111,7 +111,7 @@ async fn add_file(pool: &DbPool, post: i64, user: i64, kind: &str) -> (i64, std:
 }
 
 async fn count(pool: &DbPool, sql: &str) -> i64 {
-    crate::framework::dialect::query_scalar(sql)
+    crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(sql))
         .fetch_one(pool)
         .await
         .unwrap()
@@ -209,9 +209,9 @@ async fn trashed_notices_do_not_count_toward_limit() {
         for i in 0..5 {
             add_post(&pool, board, author, &format!("공지{i}"), true).await;
         }
-        crate::framework::dialect::query(&format!(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
             "UPDATE posts SET deleted_at = {UTC_NOW} WHERE id = (SELECT MIN(id) FROM (SELECT id FROM posts) AS one)"
-        ))
+        )))
         .execute(&pool)
         .await
         .unwrap();
@@ -318,10 +318,12 @@ async fn trash_list_paginates_and_keeps_type() {
         for i in 0..21 {
             add_comment(&pool, id, author, &format!("버린댓글{i:02}")).await;
         }
-        crate::framework::dialect::query(&format!("UPDATE comments SET deleted_at = {UTC_NOW}"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE comments SET deleted_at = {UTC_NOW}"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
         let mut admin = as_admin(&c).await;
         let first = admin.get("/admin/trash?type=comment").await.body;
         assert!(first.contains("총 21건"));
@@ -343,14 +345,18 @@ async fn only_admin_can_use_trash() {
         let (board, author) = setup(&pool).await;
         let id = add_post(&pool, board, author, "글", false).await;
         let cid = add_comment(&pool, id, author, "댓글").await;
-        crate::framework::dialect::query(&format!("UPDATE posts SET deleted_at = {UTC_NOW}"))
-            .execute(&pool)
-            .await
-            .unwrap();
-        crate::framework::dialect::query(&format!("UPDATE comments SET deleted_at = {UTC_NOW}"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE posts SET deleted_at = {UTC_NOW}"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE comments SET deleted_at = {UTC_NOW}"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
         for mut v in [c.fresh(), as_user(&c, AUTHOR).await] {
             assert_eq!(v.get("/admin/trash").await.location(), Some("/admin/login"));
             for url in [
@@ -385,10 +391,10 @@ async fn purge_removes_only_items_older_than_30_days() {
             ("comments", keep_c, 29),
             ("comments", old_c, 31),
         ] {
-            crate::framework::dialect::query(&format!(
+            crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE {table} SET deleted_at = {UTC_NOW} - {} WHERE id = ?",
                 interval(&days.to_string(), "DAY")
-            ))
+            )))
             .bind(id)
             .execute(&pool)
             .await
@@ -411,10 +417,12 @@ async fn board_delete_is_hard_delete_including_trash() {
         let (board, author) = setup(&pool).await;
         let id = add_post(&pool, board, author, "버린글", false).await;
         add_comment(&pool, id, author, "댓글").await;
-        crate::framework::dialect::query(&format!("UPDATE posts SET deleted_at = {UTC_NOW}"))
-            .execute(&pool)
-            .await
-            .unwrap();
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE posts SET deleted_at = {UTC_NOW}"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
         assert!(board_admin::delete_board(&pool, board).await.unwrap());
         assert_eq!(count(&pool, "SELECT COUNT(*) FROM posts").await, 0);
         assert_eq!(count(&pool, "SELECT COUNT(*) FROM comments").await, 0);

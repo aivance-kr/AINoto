@@ -89,14 +89,15 @@ fn make_post(n: i64) -> (String, String, String) {
 }
 
 async fn board_id(db: &DbPool) -> Result<Option<(i64, Option<String>)>, AppError> {
-    let row: Option<(i64, Option<String>)> = crate::framework::dialect::query_as(&format!(
-        "SELECT id, description FROM boards WHERE {}",
-        crate::framework::dialect::eq_ci("slug")
-    ))
-    .bind(BOARD_SLUG)
-    .fetch_optional(db)
-    .await
-    .map_err(|e| db_err("게시판 조회", e))?;
+    let row: Option<(i64, Option<String>)> =
+        crate::framework::dialect::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT id, description FROM boards WHERE {}",
+            crate::framework::dialect::eq_ci("slug")
+        )))
+        .bind(BOARD_SLUG)
+        .fetch_optional(db)
+        .await
+        .map_err(|e| db_err("게시판 조회", e))?;
     Ok(row)
 }
 

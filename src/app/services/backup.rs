@@ -156,7 +156,10 @@ pub async fn prune(db: &DbPool, keep: usize) -> Result<usize, String> {
         dialect::UTC_NOW,
         dialect::interval("?", "MINUTE")
     );
-    let _ = dialect::query(&stale).bind(STALE_MINUTES).execute(db).await;
+    let _ = dialect::query(sqlx::AssertSqlSafe(stale.as_str()))
+        .bind(STALE_MINUTES)
+        .execute(db)
+        .await;
     let ready = Backup::query()
         .where_eq("status", "ready")
         .order_by("id", "DESC")

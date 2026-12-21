@@ -238,7 +238,7 @@ pub async fn sitemap_posts(pool: &DbPool, limit: i64) -> Result<Vec<SitemapPost>
          WHERE {} ORDER BY p.created_at DESC, p.id DESC LIMIT ?",
         public_post_cond()
     );
-    crate::framework::dialect::query_as::<SitemapPost>(&sql)
+    crate::framework::dialect::query_as::<SitemapPost>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(limit)
         .fetch_all(pool)
         .await
@@ -252,7 +252,7 @@ pub async fn feed_items(pool: &DbPool, limit: i64) -> Result<Vec<FeedItem>, sqlx
          WHERE {} ORDER BY p.created_at DESC, p.id DESC LIMIT ?",
         public_post_cond()
     );
-    crate::framework::dialect::query_as::<FeedItem>(&sql)
+    crate::framework::dialect::query_as::<FeedItem>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(limit)
         .fetch_all(pool)
         .await

@@ -74,7 +74,7 @@ pub async fn list(pool: &DbPool, viewer: Viewer) -> Result<Vec<SeriesItem>, sqlx
          FROM series s LEFT JOIN users u ON u.id = s.user_id ORDER BY s.id DESC",
         visible_cond(viewer)
     );
-    crate::framework::dialect::query_as::<SeriesItem>(&sql)
+    crate::framework::dialect::query_as::<SeriesItem>(sqlx::AssertSqlSafe(sql.as_str()))
         .fetch_all(pool)
         .await
 }
@@ -108,7 +108,7 @@ pub async fn posts(
          WHERE sp.series_id = ?{} ORDER BY sp.position, p.id",
         visible_cond(viewer)
     );
-    let rows = crate::framework::dialect::query_as::<PostRow>(&sql)
+    let rows = crate::framework::dialect::query_as::<PostRow>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(series_id)
         .fetch_all(pool)
         .await?;
@@ -158,10 +158,10 @@ pub async fn update(
     title: &str,
     description: Option<&str>,
 ) -> Result<(), sqlx::Error> {
-    crate::framework::dialect::query(&format!(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE series SET title = ?, description = ?, updated_at = {} WHERE id = ?",
         crate::framework::dialect::UTC_NOW
-    ))
+    )))
     .bind(title)
     .bind(description)
     .bind(id)
@@ -302,24 +302,24 @@ pub async fn nav_for_post(
     };
     let cond = visible_cond(viewer);
     // 같은 position 이면 글 id 로 가른다(목록 정렬 `position, id` 와 같다)
-    let prev = crate::framework::dialect::query_as::<NavLink>(&format!(
+    let prev = crate::framework::dialect::query_as::<NavLink>(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.title, b.slug FROM series_posts sp JOIN posts p ON p.id = sp.post_id \
          JOIN boards b ON b.id = p.board_id WHERE sp.series_id = ? \
          AND (sp.position < ? OR (sp.position = ? AND p.id < ?)){cond} \
          ORDER BY sp.position DESC, p.id DESC LIMIT 1"
-    ))
+    )))
     .bind(series_id)
     .bind(pos)
     .bind(pos)
     .bind(post_id)
     .fetch_optional(pool)
     .await?;
-    let next = crate::framework::dialect::query_as::<NavLink>(&format!(
+    let next = crate::framework::dialect::query_as::<NavLink>(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.title, b.slug FROM series_posts sp JOIN posts p ON p.id = sp.post_id \
          JOIN boards b ON b.id = p.board_id WHERE sp.series_id = ? \
          AND (sp.position > ? OR (sp.position = ? AND p.id > ?)){cond} \
          ORDER BY sp.position, p.id LIMIT 1"
-    ))
+    )))
     .bind(series_id)
     .bind(pos)
     .bind(pos)

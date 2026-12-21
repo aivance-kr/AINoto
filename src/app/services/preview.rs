@@ -28,9 +28,9 @@ pub fn parse_ttl(input: Option<&str>) -> i64 {
 
 /// 글의 유효한 링크 수
 pub async fn active_count(pool: &DbPool, post_id: i64) -> Result<i64, sqlx::Error> {
-    let (n,): (i64,) = crate::framework::dialect::query_as(&format!(
+    let (n,): (i64,) = crate::framework::dialect::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM preview_tokens WHERE post_id = ? AND expires_at > {UTC_NOW}"
-    ))
+    )))
     .bind(post_id)
     .fetch_one(pool)
     .await?;
@@ -47,11 +47,11 @@ pub async fn issue(
         return Ok(None);
     }
     let raw = generate_token();
-    crate::framework::dialect::query(&format!(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO preview_tokens (post_id, token_hash, expires_at) \
          VALUES (?, ?, {UTC_NOW} + {iv})",
         iv = interval("?", "DAY")
-    ))
+    )))
     .bind(post_id)
     .bind(hash_token(&raw))
     .bind(ttl_days)
@@ -62,10 +62,10 @@ pub async fn issue(
 
 /// 글의 유효한 링크 목록(만료 임박 순)
 pub async fn list(pool: &DbPool, post_id: i64) -> Result<Vec<PreviewToken>, sqlx::Error> {
-    crate::framework::dialect::query_as::<PreviewToken>(&format!(
+    crate::framework::dialect::query_as::<PreviewToken>(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM preview_tokens WHERE post_id = ? AND expires_at > {UTC_NOW} \
          ORDER BY expires_at, id"
-    ))
+    )))
     .bind(post_id)
     .fetch_all(pool)
     .await
@@ -87,9 +87,9 @@ pub async fn resolve(pool: &DbPool, raw: &str) -> Result<Option<i64>, sqlx::Erro
     if raw.len() != RAW_LEN {
         return Ok(None);
     }
-    let row: Option<(i64,)> = crate::framework::dialect::query_as(&format!(
+    let row: Option<(i64,)> = crate::framework::dialect::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT post_id FROM preview_tokens WHERE token_hash = ? AND expires_at > {UTC_NOW}"
-    ))
+    )))
     .bind(hash_token(raw))
     .fetch_optional(pool)
     .await?;

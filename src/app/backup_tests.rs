@@ -11,7 +11,7 @@ use std::io::Read;
 use std::path::Path;
 
 async fn count(pool: &DbPool, table: &str) -> i64 {
-    dialect::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+    dialect::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
         .fetch_one(pool)
         .await
         .unwrap()

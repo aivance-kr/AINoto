@@ -76,11 +76,11 @@ pub async fn create(db: &DbPool, email: &str, password: &str) -> Result<bool, Ap
     validate(email, password).map_err(AppError::msg)?;
     let hash = hash_password(password).map_err(AppError::msg)?;
 
-    let result = crate::framework::dialect::query(&insert_ignore(
+    let result = crate::framework::dialect::query(sqlx::AssertSqlSafe(insert_ignore(
         "users",
         "email, password_hash, nickname, role, status, email_verified_at",
         &format!("?, ?, '운영자', 'admin', 'active', {UTC_NOW}"),
-    ))
+    )))
     .bind(email)
     .bind(hash)
     .execute(db)

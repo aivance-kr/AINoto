@@ -354,7 +354,9 @@ pub async fn search(
     );
     let items: Vec<PostItem> = if include_content {
         let lq = bind_args!(
-            crate::framework::dialect::query_as::<RowWithContent>(&sql),
+            crate::framework::dialect::query_as::<RowWithContent>(sqlx::AssertSqlSafe(
+                sql.as_str()
+            )),
             &args
         );
         let rows = lq
@@ -366,7 +368,10 @@ pub async fn search(
             .map(|r| PostItem::new(r.row, Some(r.content), viewer))
             .collect()
     } else {
-        let lq = bind_args!(crate::framework::dialect::query_as::<Row>(&sql), &args);
+        let lq = bind_args!(
+            crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(sql.as_str())),
+            &args
+        );
         let rows = lq
             .bind(i64::from(per_page))
             .bind(offset as i64)
@@ -384,7 +389,7 @@ pub async fn search(
         return Ok((items, (offset + len) as i64));
     }
     let cq = bind_args!(
-        crate::framework::dialect::query_scalar::<i64>(&count_sql),
+        crate::framework::dialect::query_scalar::<i64>(sqlx::AssertSqlSafe(count_sql.as_str())),
         &args
     );
     let total = cq.fetch_one(pool).await?;
@@ -411,7 +416,10 @@ pub async fn notices(
         scheduled_publish::viewer_filter("p", viewer)
     );
     if include_content {
-        let mut q = crate::framework::dialect::query_as::<RowWithContent>(&sql).bind(board_id);
+        let mut q = crate::framework::dialect::query_as::<RowWithContent>(sqlx::AssertSqlSafe(
+            sql.as_str(),
+        ))
+        .bind(board_id);
         if let Some(id) = owner {
             q = q.bind(id);
         }
@@ -424,7 +432,8 @@ pub async fn notices(
             .map(|r| PostItem::new(r.row, Some(r.content), viewer))
             .collect())
     } else {
-        let mut q = crate::framework::dialect::query_as::<Row>(&sql).bind(board_id);
+        let mut q = crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(sql.as_str()))
+            .bind(board_id);
         if let Some(id) = owner {
             q = q.bind(id);
         }
@@ -528,7 +537,7 @@ async fn popular(pool: &DbPool, board_id: i64) -> Result<Vec<PostItem>, sqlx::Er
          ORDER BY (p.view_count + p.like_count * {LIKE_WEIGHT}) DESC, p.id DESC LIMIT ?",
         public_cond()
     );
-    let rows = crate::framework::dialect::query_as::<Row>(&sql)
+    let rows = crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(board_id)
         .bind(POPULAR_LIMIT)
         .fetch_all(pool)
@@ -552,7 +561,7 @@ pub async fn related(
          GROUP BY pt.post_id ORDER BY COUNT(*) DESC, pt.post_id DESC LIMIT ?",
         public_cond()
     );
-    let ids: Vec<i64> = crate::framework::dialect::query_scalar(&sql)
+    let ids: Vec<i64> = crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(board_id)
         .bind(post_id)
         .bind(post_id)
@@ -564,9 +573,9 @@ pub async fn related(
     }
     // ids 는 DB 가 돌려준 정수라 SQL 에 직접 써도 안전하다
     let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-    let rows = crate::framework::dialect::query_as::<Row>(&format!(
+    let rows = crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(format!(
         "{SELECT_ITEM} WHERE p.id IN ({list})"
-    ))
+    )))
     .fetch_all(pool)
     .await?;
     let mut items: Vec<(usize, PostItem)> = rows
@@ -625,18 +634,18 @@ pub async fn archive(
         " AND p.created_at >= ? AND p.created_at < ? AND p.deleted_at IS NULL{}",
         scheduled_publish::viewer_filter("p", viewer)
     );
-    let total: i64 = crate::framework::dialect::query_scalar(&format!(
+    let total: i64 = crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM posts p WHERE p.board_id = ?{cond}"
-    ))
+    )))
     .bind(board_id)
     .bind(from)
     .bind(to)
     .fetch_one(pool)
     .await?;
     let offset = u64::from(page.max(1) - 1) * u64::from(per_page);
-    let rows = crate::framework::dialect::query_as::<Row>(&format!(
+    let rows = crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(format!(
         "{SELECT_ITEM} WHERE p.board_id = ?{cond} ORDER BY p.id DESC LIMIT ? OFFSET ?"
-    ))
+    )))
     .bind(board_id)
     .bind(from)
     .bind(to)
@@ -674,13 +683,14 @@ pub async fn months_cached(
 
 async fn months(pool: &DbPool, board_id: i64) -> Result<Vec<ArchiveMonth>, sqlx::Error> {
     use chrono::Datelike;
-    let oldest: Option<DateTime<Utc>> = crate::framework::dialect::query_scalar(&format!(
-        "SELECT MIN(p.created_at) FROM posts p WHERE p.board_id = ?{}",
-        public_cond()
-    ))
-    .bind(board_id)
-    .fetch_one(pool)
-    .await?;
+    let oldest: Option<DateTime<Utc>> =
+        crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT MIN(p.created_at) FROM posts p WHERE p.board_id = ?{}",
+            public_cond()
+        )))
+        .bind(board_id)
+        .fetch_one(pool)
+        .await?;
     let Some(oldest) = oldest else {
         return Ok(Vec::new());
     };
@@ -693,11 +703,11 @@ async fn months(pool: &DbPool, board_id: i64) -> Result<Vec<ArchiveMonth>, sqlx:
             break;
         }
         if let Some((from, to)) = month_range(y, m) {
-            let count: i64 = crate::framework::dialect::query_scalar(&format!(
+            let count: i64 = crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COUNT(*) FROM posts p WHERE p.board_id = ? \
                  AND p.created_at >= ? AND p.created_at < ?{}",
                 public_cond()
-            ))
+            )))
             .bind(board_id)
             .bind(from)
             .bind(to)
@@ -734,7 +744,7 @@ pub async fn tag_counts(pool: &DbPool, board_id: i64) -> Result<Vec<TagCount>, s
          WHERE p.board_id = ?{} GROUP BY t.id, t.name ORDER BY count DESC, t.name",
         public_cond()
     );
-    crate::framework::dialect::query_as::<TagCount>(&sql)
+    crate::framework::dialect::query_as::<TagCount>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(board_id)
         .fetch_all(pool)
         .await

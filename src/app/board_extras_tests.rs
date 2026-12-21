@@ -48,8 +48,8 @@ async fn post(
 }
 
 async fn tag(pool: &DbPool, pid: i64, name: &str) {
-    let _ = crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
-        "tags", "name", "?",
+    let _ = crate::framework::dialect::query(sqlx::AssertSqlSafe(
+        crate::framework::dialect::insert_ignore("tags", "name", "?"),
     ))
     .bind(name)
     .execute(pool)
@@ -69,11 +69,13 @@ async fn tag(pool: &DbPool, pid: i64, name: &str) {
 }
 
 async fn flag(pool: &DbPool, pid: i64, sql: &str) {
-    crate::framework::dialect::query(&format!("UPDATE posts SET {sql} WHERE id = ?"))
-        .bind(pid)
-        .execute(pool)
-        .await
-        .unwrap();
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE posts SET {sql} WHERE id = ?"
+    )))
+    .bind(pid)
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 fn pos(body: &str, needle: &str) -> usize {

@@ -301,7 +301,7 @@ async fn orphan_purge_removes_only_old_unlinked_files() {
             } else {
                 None
             };
-            let id = crate::framework::dialect::insert_id(&format!("INSERT INTO files (post_id, user_id, kind, original_name, path, size, created_at) VALUES (?, ?, 'image', 'a.png', ?, 1, NOW() - {iv0})", iv0=interval("?", "HOUR")))
+            let id = crate::framework::dialect::insert_id(sqlx::AssertSqlSafe(format!("INSERT INTO files (post_id, user_id, kind, original_name, path, size, created_at) VALUES (?, ?, 'image', 'a.png', ?, 1, NOW() - {iv0})", iv0=interval("?", "HOUR"))))
                 .bind(post_id).bind(uid).bind(&path).bind(if old { 25 } else { 1 })
                 .fetch(&pool).await.unwrap() as i64;
             ids.push((id, path));
@@ -483,10 +483,10 @@ async fn add_unlinked_image(pool: &DbPool, uid: i64, name: &str, hours: i64) -> 
     let path = format!("storage/images/ref-{name}.png");
     std::fs::create_dir_all("storage/images").unwrap();
     std::fs::write(crate::app::services::upload::disk_path(&path).unwrap(), PNG).unwrap();
-    let id = crate::framework::dialect::insert_id(&format!(
+    let id = crate::framework::dialect::insert_id(sqlx::AssertSqlSafe(format!(
         "INSERT INTO files (user_id, kind, original_name, path, size, created_at) VALUES (?, 'image', 'a.png', ?, 8, NOW() - {iv0})",
         iv0 = interval("?", "HOUR")
-    ))
+    )))
     .bind(uid)
     .bind(&path)
     .bind(hours)
@@ -582,10 +582,10 @@ async fn removing_a_page_reference_restarts_the_grace_period() {
         assert!(page::delete(&pool, pb).await.unwrap());
         let purge = crate::app::services::upload::purge_orphan_files;
         assert_eq!(purge(&pool).await.unwrap(), 0, "참조 제거 직후에는 남는다");
-        crate::framework::dialect::query(&format!(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
             "UPDATE files SET created_at = NOW() - {iv0}",
             iv0 = interval("?", "HOUR")
-        ))
+        )))
         .bind(25)
         .execute(&pool)
         .await

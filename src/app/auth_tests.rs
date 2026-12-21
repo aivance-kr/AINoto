@@ -106,10 +106,10 @@ async fn expired_token_is_rejected_and_user_stays_pending() {
         MIGRATOR.run(&pool).await.unwrap();
         let id = new_user(&pool, "a@test.com").await;
         let raw = ev::issue_verify_token(&pool, id).await.unwrap();
-        crate::framework::dialect::query(&format!(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
             "UPDATE email_tokens SET expires_at = {UTC_NOW} - {iv0}",
             iv0 = interval("1", "SECOND")
-        ))
+        )))
         .execute(&pool)
         .await
         .unwrap();
@@ -263,10 +263,10 @@ async fn expired_or_malformed_reset_token_is_rejected() {
         activate(&pool, id).await;
         let before = password_hash_of(&pool, id).await;
         let raw = pr::issue_reset_token(&pool, id).await.unwrap();
-        crate::framework::dialect::query(&format!(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
             "UPDATE email_tokens SET expires_at = {UTC_NOW} - {iv0}",
             iv0 = interval("1", "SECOND")
-        ))
+        )))
         .execute(&pool)
         .await
         .unwrap();
@@ -292,11 +292,11 @@ async fn reset_invalidates_all_reset_tokens_and_ignores_verify_tokens() {
         assert!(!pr::token_usable(&pool, &old).await.unwrap());
         // 동시에 살아 있는 다른 reset 토큰(직접 삽입)도 사용 후 전부 무효
         let extra = ev::generate_token();
-        crate::framework::dialect::query(&format!(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) \
              VALUES (?, 'reset', ?, {UTC_NOW} + {iv0})",
             iv0 = interval("1", "HOUR")
-        ))
+        )))
         .bind(id)
         .bind(ev::hash_token(&extra))
         .execute(&pool)

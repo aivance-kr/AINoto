@@ -79,23 +79,23 @@ pub async fn record(
     if updated > 0 {
         return Ok(false);
     }
-    Ok(
-        crate::framework::dialect::query(&crate::framework::dialect::insert_ignore(
+    Ok(crate::framework::dialect::query(sqlx::AssertSqlSafe(
+        crate::framework::dialect::insert_ignore(
             "page_visits",
             "path, referrer, ip_hash, visit_date, created_at, last_seen_at",
             "?, ?, ?, ?, ?, ?",
-        ))
-        .bind(path)
-        .bind(referrer.map(str::to_string))
-        .bind(hash)
-        .bind(day)
-        .bind(now)
-        .bind(now)
-        .execute(pool)
-        .await?
-        .rows_affected()
-            == 1,
-    )
+        ),
+    ))
+    .bind(path)
+    .bind(referrer.map(str::to_string))
+    .bind(hash)
+    .bind(day)
+    .bind(now)
+    .bind(now)
+    .execute(pool)
+    .await?
+    .rows_affected()
+        == 1)
 }
 
 /// 404 로 끝난 요청의 기록을 지운다(필터는 응답 상태를 모른 채 먼저 기록하므로 404 를 낸 쪽이 되돌린다, 이슈 #244).

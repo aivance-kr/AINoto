@@ -25,11 +25,11 @@ pub async fn issue_reset_token(pool: &DbPool, user_id: i64) -> Result<String, sq
     let raw = generate_token();
     let mut tx = pool.begin().await?;
     invalidate_reset_tokens(&mut tx, user_id).await?;
-    crate::framework::dialect::query(&format!(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) \
          VALUES (?, 'reset', ?, {UTC_NOW} + {iv0})",
         iv0 = interval("?", "HOUR")
-    ))
+    )))
     .bind(user_id)
     .bind(hash_token(&raw))
     .bind(i64::from(RESET_TTL_HOURS))
@@ -43,10 +43,10 @@ async fn invalidate_reset_tokens(
     tx: &mut sqlx::Transaction<'_, Db>,
     user_id: i64,
 ) -> Result<(), sqlx::Error> {
-    crate::framework::dialect::query(&format!(
+    crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE email_tokens SET used_at = {UTC_NOW} \
          WHERE user_id = ? AND kind = 'reset' AND used_at IS NULL"
-    ))
+    )))
     .bind(user_id)
     .execute(&mut **tx)
     .await?;
@@ -56,13 +56,14 @@ async fn invalidate_reset_tokens(
 /// `active` 사용자를 이메일로 찾는다(토큰은 발급하지 않음).
 /// 콜레이션상 같은 주소로 취급되는 변형도 같은 행에 매칭되므로, 제한 키는 이 결과의 `id` 로 잡는다.
 pub async fn find_active(pool: &DbPool, email: &str) -> Result<Option<ResetTarget>, sqlx::Error> {
-    let row: Option<(i64, String, String)> = crate::framework::dialect::query_as(&format!(
-        "SELECT id, nickname, email FROM users WHERE {} AND status = 'active'",
-        crate::framework::dialect::eq_ci("email")
-    ))
-    .bind(email)
-    .fetch_optional(pool)
-    .await?;
+    let row: Option<(i64, String, String)> =
+        crate::framework::dialect::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT id, nickname, email FROM users WHERE {} AND status = 'active'",
+            crate::framework::dialect::eq_ci("email")
+        )))
+        .bind(email)
+        .fetch_optional(pool)
+        .await?;
     Ok(row.map(|(id, nickname, email)| ResetTarget {
         id,
         nickname,
@@ -75,10 +76,10 @@ pub async fn token_usable(pool: &DbPool, raw: &str) -> Result<bool, sqlx::Error>
     if raw.len() != TOKEN_LEN {
         return Ok(false);
     }
-    let n: i64 = crate::framework::dialect::query_scalar(&format!(
+    let n: i64 = crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM email_tokens WHERE token_hash = ? AND kind = 'reset' \
          AND used_at IS NULL AND expires_at > {UTC_NOW}"
-    ))
+    )))
     .bind(hash_token(raw))
     .fetch_one(pool)
     .await?;
@@ -98,10 +99,10 @@ pub async fn reset_password(
     }
     let hash = hash_token(raw);
     let mut tx = pool.begin().await?;
-    let used = crate::framework::dialect::query(&format!(
+    let used = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE email_tokens SET used_at = {UTC_NOW} \
          WHERE token_hash = ? AND kind = 'reset' AND used_at IS NULL AND expires_at > {UTC_NOW}"
-    ))
+    )))
     .bind(&hash)
     .execute(&mut *tx)
     .await?;

@@ -112,7 +112,8 @@ pub async fn list(
     let pattern = format!("%{}%", escape_like(&q.q));
 
     let count_sql = format!("SELECT COUNT(*) FROM plugins{cond}");
-    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql);
+    let mut cq =
+        crate::framework::dialect::query_scalar::<i64>(sqlx::AssertSqlSafe(count_sql.as_str()));
     for _ in 0..n {
         cq = cq.bind(&pattern);
     }
@@ -122,7 +123,7 @@ pub async fn list(
         "SELECT id, slug, name, kind, slot, enabled, version, created_at FROM plugins{cond} \
          ORDER BY id DESC LIMIT ? OFFSET ?"
     );
-    let mut rq = crate::framework::dialect::query_as::<Row>(&sql);
+    let mut rq = crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(sql.as_str()));
     for _ in 0..n {
         rq = rq.bind(&pattern);
     }
@@ -277,7 +278,8 @@ pub async fn latest_posts(
          WHERE p.board_id IN ({marks}) AND p.deleted_at IS NULL{secret}{} ORDER BY p.id DESC LIMIT ?",
         crate::app::services::scheduled_publish::viewer_filter("p", viewer)
     );
-    let mut q = crate::framework::dialect::query_as::<LatestPost>(&sql);
+    let mut q =
+        crate::framework::dialect::query_as::<LatestPost>(sqlx::AssertSqlSafe(sql.as_str()));
     for id in &ids {
         q = q.bind(id);
     }

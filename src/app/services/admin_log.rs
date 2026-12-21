@@ -45,13 +45,15 @@ pub async fn record(
 
 /// 6개월 지난 로그 삭제(멱등). 삭제 건수를 돌려준다.
 pub async fn purge_old(pool: &DbPool) -> Result<u64, sqlx::Error> {
-    Ok(crate::framework::dialect::query(&format!(
-        "DELETE FROM admin_logs WHERE created_at < (NOW() - {iv0})",
-        iv0 = interval("6", "MONTH")
-    ))
-    .execute(pool)
-    .await?
-    .rows_affected())
+    Ok(
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM admin_logs WHERE created_at < (NOW() - {iv0})",
+            iv0 = interval("6", "MONTH")
+        )))
+        .execute(pool)
+        .await?
+        .rows_affected(),
+    )
 }
 
 /// 최신순 목록과 전체 건수.

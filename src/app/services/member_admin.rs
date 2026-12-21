@@ -66,7 +66,8 @@ pub async fn list(
     let pattern = format!("%{}%", escape_like(&q.q));
 
     let count_sql = format!("SELECT COUNT(*) FROM users{cond}");
-    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql);
+    let mut cq =
+        crate::framework::dialect::query_scalar::<i64>(sqlx::AssertSqlSafe(count_sql.as_str()));
     for _ in 0..n {
         cq = cq.bind(&pattern);
     }
@@ -76,7 +77,7 @@ pub async fn list(
         "SELECT id, email, nickname, role, status, created_at FROM users{cond} \
          ORDER BY id DESC LIMIT ? OFFSET ?"
     );
-    let mut rq = crate::framework::dialect::query_as::<Row>(&sql);
+    let mut rq = crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(sql.as_str()));
     for _ in 0..n {
         rq = rq.bind(&pattern);
     }
@@ -163,9 +164,9 @@ pub async fn update(
         return Ok(Outcome::LastAdmin);
     }
     crate::framework::dialect::query(
-        &format!("UPDATE users SET nickname = ?, role = ?, status = ?, \
+        sqlx::AssertSqlSafe(format!("UPDATE users SET nickname = ?, role = ?, status = ?, \
          email_verified_at = CASE WHEN ? = 'active' THEN COALESCE(email_verified_at, {UTC_NOW}) ELSE email_verified_at END \
-         WHERE id = ?"),
+         WHERE id = ?")),
     )
     .bind(nickname)
     .bind(role)

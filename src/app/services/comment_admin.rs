@@ -78,7 +78,9 @@ pub async fn list(
     let pattern = format!("%{}%", escape_like(&q.q));
 
     let count_sql = format!("SELECT COUNT(*) {FROM}{cond}");
-    let mut cq = crate::framework::dialect::query_scalar::<i64>(&count_sql).bind(status);
+    let mut cq =
+        crate::framework::dialect::query_scalar::<i64>(sqlx::AssertSqlSafe(count_sql.as_str()))
+            .bind(status);
     for _ in 0..n {
         cq = cq.bind(&pattern);
     }
@@ -89,7 +91,8 @@ pub async fn list(
          COALESCE(u.nickname, '') AS nickname, c.content, c.created_at \
          {FROM}{cond} ORDER BY c.id DESC LIMIT ? OFFSET ?"
     );
-    let mut rq = crate::framework::dialect::query_as::<Row>(&sql).bind(status);
+    let mut rq =
+        crate::framework::dialect::query_as::<Row>(sqlx::AssertSqlSafe(sql.as_str())).bind(status);
     for _ in 0..n {
         rq = rq.bind(&pattern);
     }
