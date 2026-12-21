@@ -114,8 +114,6 @@ cargo run --no-default-features --features postgres -- migrate
 cargo run --no-default-features --features postgres -- serve
 ```
 
-CI4 호환 API(`/api/v1`)는 MySQL 빌드에서만 제공합니다.
-
 ## 설정
 
 전체 항목과 설명은 [`.env.example`](.env.example) 에 있습니다. 주로 바꾸는 값은 다음과 같습니다.
