@@ -7,9 +7,10 @@ use crate::app::services::chat::Reject;
 use crate::app::services::chat_hub::{ChatHub, Close, Joined, Person, Ticket};
 use crate::app::services::policy::{self, Viewer};
 use crate::app::services::session_auth::{self, Slot};
-use crate::app::services::{chat, i18n, page_visit, site, spam};
+use crate::app::services::{admin_log, chat, i18n, page_visit, site, spam, view_count};
 use crate::framework::core::{AppError, AppResult, AppState, Ctx};
 use crate::framework::db::DbPool;
+use crate::framework::dialect;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use axum::{http::header, http::StatusCode, response::IntoResponse};
 use futures_util::stream::SplitSink;
@@ -149,6 +150,7 @@ pub async fn ticket(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
         stamp,
         room_id: room.id,
         rank: viewer.rank(),
+        ip_hash: view_count::ip_hash(&ctx.ip, &view_count::salt()),
     });
     let body = axum::Json(json!({ "ticket": token }));
     Ok(([(header::CACHE_CONTROL, "no-store")], body).into_response())
@@ -275,6 +277,7 @@ struct Me {
     user_id: i64,
     room_id: i64,
     stamp: String,
+    ip_hash: String,
 }
 
 type Entered = (Joined, mpsc::Receiver<Arc<str>>, Me);
@@ -302,7 +305,7 @@ async fn enter(pool: &DbPool, hub: &Arc<ChatHub>, text: &str) -> Result<Entered,
     };
     // 이어받기를 읽고 방에 들어가는 사이에 메시지가 끼지 않게 순서 잠금을 쥔다
     let order = hub.order(ticket.room_id);
-    let _turn = order.lock().await;
+    let turn = order.lock().await;
     let lang = i18n::lang_of_path(WS_PATH);
     let past = chat::catch_up(pool, ticket.room_id, first_seen_id, last_seen_id, lang)
         .await
@@ -324,14 +327,16 @@ async fn enter(pool: &DbPool, hub: &Arc<ChatHub>, text: &str) -> Result<Entered,
         .to_string()
     };
     let (joined, outbox) = hub.join(ticket.room_id, person, ready).ok_or(Close::FULL)?;
-    // 들어오는 사이에 채팅을 껐다면 전체 종료에서 빠졌을 수 있다
-    if !site::chat_enabled() {
-        return Err(Close::CLOSED);
-    }
+    drop(turn);
+    // 들어오는 사이에 차단·방 비활성·채팅 끄기가 있었다면 그때의 강제 종료에서 빠졌을 수 있다
+    chat::entrant(pool, ticket.user_id, ticket.room_id, &ticket.stamp)
+        .await
+        .map_err(db_failed)??;
     let me = Me {
         user_id: ticket.user_id,
         room_id: ticket.room_id,
         stamp: ticket.stamp,
+        ip_hash: ticket.ip_hash,
     };
     Ok((joined, outbox, me))
 }
@@ -547,7 +552,7 @@ async fn delete(
         return Err(Reject::FORBIDDEN.into());
     }
     let order = hub.order(me.room_id);
-    let _turn = order.lock().await;
+    let turn = order.lock().await;
     if joined.is_closed() {
         return Ok(());
     }
@@ -557,5 +562,25 @@ async fn delete(
     }
     let frame = json!({ "type": "deleted", "message_id": message_id });
     hub.broadcast(me.room_id, frame.to_string());
+    drop(turn); // 기록을 쓰는 동안 방의 다른 메시지를 막지 않는다
+    if author != me.user_id {
+        log_moderation(pool, me, &who.room.slug, message_id).await;
+    }
     Ok(())
+}
+
+/// 운영자가 남의 메시지를 지운 사실을 활동 로그에 남긴다. 본문은 삭제와 함께 비워져 다른 흔적이 없다.
+/// 기록 실패가 삭제를 막지는 않는다(`AdminLogFilter` 와 같다).
+async fn log_moderation(pool: &DbPool, me: &Me, slug: &str, message_id: i64) {
+    let path = format!("/chat/{slug}/messages/{message_id}");
+    let saved = async {
+        let email: String = dialect::query_scalar("SELECT email FROM users WHERE id = ?")
+            .bind(me.user_id)
+            .fetch_one(pool)
+            .await?;
+        admin_log::record(pool, me.user_id, &email, "DELETE", &path, &me.ip_hash).await
+    };
+    if let Err(e) = saved.await {
+        tracing::error!(error = %e, admin_id = me.user_id, "채팅 메시지 삭제 기록 실패");
+    }
 }

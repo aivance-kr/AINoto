@@ -23,7 +23,7 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 const WAIT: Duration = Duration::from_secs(5);
 const WS: &str = "/chat/ws";
 
-struct Sock(WebSocketStream<MaybeTlsStream<TcpStream>>);
+pub(super) struct Sock(WebSocketStream<MaybeTlsStream<TcpStream>>);
 
 impl Sock {
     async fn open(addr: SocketAddr, path: &str) -> Self {
@@ -31,7 +31,7 @@ impl Sock {
         Self(tokio_tungstenite::connect_async(url).await.unwrap().0)
     }
 
-    async fn send(&mut self, frame: Value) {
+    pub(super) async fn send(&mut self, frame: Value) {
         self.0.send(Message::Text(frame.to_string())).await.unwrap();
     }
 
@@ -49,7 +49,7 @@ impl Sock {
     }
 
     /// 접속자 알림은 건너뛰고 `kind` 프레임을 기다린다. 다른 종류가 먼저 오면 실패.
-    async fn expect(&mut self, kind: &str) -> Value {
+    pub(super) async fn expect(&mut self, kind: &str) -> Value {
         loop {
             let v = self.next().await;
             if v["type"] == "presence" && kind != "presence" {
@@ -70,7 +70,7 @@ impl Sock {
         v
     }
 
-    async fn expect_closed(&mut self, error: &str, code: u16) {
+    pub(super) async fn expect_closed(&mut self, error: &str, code: u16) {
         self.expect_error(error).await;
         assert_eq!(self.next().await, j!({"closed": code}));
     }
@@ -83,7 +83,7 @@ impl Sock {
     }
 
     /// 보내고 자기 전파와 ack 를 모두 받는다.
-    async fn say_ok(&mut self, content: &str) -> Value {
+    pub(super) async fn say_ok(&mut self, content: &str) -> Value {
         let id = self.say(content).await;
         let shown = self.expect("message").await;
         let ack = self.expect("ack").await;
@@ -93,7 +93,7 @@ impl Sock {
     }
 }
 
-async fn ticket(c: &mut Client, slug: &str) -> String {
+pub(super) async fn ticket(c: &mut Client, slug: &str) -> String {
     let r = c.post(&format!("/chat/{slug}/ticket"), &[]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     json(&r.body)["ticket"].as_str().unwrap().to_string()
@@ -118,11 +118,11 @@ async fn enter_from(
     (s, ready)
 }
 
-async fn enter(addr: SocketAddr, c: &mut Client, slug: &str) -> Sock {
+pub(super) async fn enter(addr: SocketAddr, c: &mut Client, slug: &str) -> Sock {
     enter_from(addr, c, slug, None, None).await.0
 }
 
-async fn exec(pool: &DbPool, sql: &'static str, id: i64) {
+pub(super) async fn exec(pool: &DbPool, sql: &'static str, id: i64) {
     dialect::query(sql).bind(id).execute(pool).await.unwrap();
 }
 
@@ -235,7 +235,7 @@ async fn bad_first_frames_are_closed_with_4401() {
 }
 
 /// 운영자 등급으로 사이트에 로그인한 사람(관리자 화면 로그인과는 세션 키가 다르다)
-async fn admin_member(c: &Client, pool: &DbPool) -> (Client, i64) {
+pub(super) async fn admin_member(c: &Client, pool: &DbPool) -> (Client, i64) {
     let id = add_user(pool, "chief@test.dev", "active").await;
     exec(pool, "UPDATE users SET role = 'admin' WHERE id = ?", id).await;
     (login(c, "chief@test.dev").await, id)
