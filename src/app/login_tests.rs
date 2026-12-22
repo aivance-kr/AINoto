@@ -335,6 +335,8 @@ where
 {
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.unwrap();
+        // 부팅(main) 때와 같이 뷰 번역 함수를 등록한다
+        crate::app::services::i18n::register();
         let config = AppConfig::get();
         let app = App::with_pool(config, pool.clone()).view_dir("views");
         let guard = AuthFilter::with_db(app.db_handle());

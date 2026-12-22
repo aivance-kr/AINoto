@@ -2,5 +2,21 @@
   "common.home": "Home",
   "common.login": "Log in",
   "common.logout": "Log out",
-  "common.new_window": "new window"
+  "common.new_window": "new window",
+  "chat.title": "Chat",
+  "chat.intro": "Choose a room to enter.",
+  "chat.online": "{count} online",
+  "chat.empty": "There are no open chat rooms.",
+  "chat.create_room": "Create a chat room",
+  "chat.room_empty": "No messages yet.",
+  "chat.log_label": "Messages in {name}",
+  "chat.load_older": "Load earlier messages",
+  "chat.load_failed": "Could not load earlier messages. Please try again.",
+  "chat.deleted_message": "This message was deleted",
+  "chat.withdrawn_member": "Former member",
+  "chat.back_to_list": "Chat rooms",
+  "chat.error_login": "Please sign in.",
+  "chat.error_forbidden": "You do not have access to this room.",
+  "chat.error_not_found": "Chat room not found.",
+  "chat.error_before_id": "The before_id value is invalid."
 }

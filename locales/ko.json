@@ -2,5 +2,21 @@
   "common.home": "홈",
   "common.login": "로그인",
   "common.logout": "로그아웃",
-  "common.new_window": "새 창"
+  "common.new_window": "새 창",
+  "chat.title": "채팅",
+  "chat.intro": "들어갈 방을 고르세요.",
+  "chat.online": "접속 {count}명",
+  "chat.empty": "열린 채팅방이 없습니다.",
+  "chat.create_room": "채팅방 만들기",
+  "chat.room_empty": "아직 메시지가 없습니다.",
+  "chat.log_label": "{name} 메시지",
+  "chat.load_older": "이전 메시지 보기",
+  "chat.load_failed": "이전 메시지를 불러오지 못했습니다. 다시 시도해 주세요.",
+  "chat.deleted_message": "삭제된 메시지입니다",
+  "chat.withdrawn_member": "탈퇴한 회원",
+  "chat.back_to_list": "채팅방 목록",
+  "chat.error_login": "로그인이 필요합니다.",
+  "chat.error_forbidden": "접근 권한이 없습니다.",
+  "chat.error_not_found": "채팅방을 찾을 수 없습니다.",
+  "chat.error_before_id": "before_id 값이 올바르지 않습니다."
 }

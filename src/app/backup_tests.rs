@@ -10,6 +10,9 @@ use crate::framework::dialect;
 use std::io::Read;
 use std::path::Path;
 
+/// 외래 키 때문에 지우는 순서(금지 → 메시지 → 방)로 둔다
+const CHAT_TABLES: [&str; 3] = ["chat_bans", "chat_messages", "chat_rooms"];
+
 async fn count(pool: &DbPool, table: &str) -> i64 {
     dialect::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
         .fetch_one(pool)
@@ -52,6 +55,14 @@ fn backup_roundtrip() {
                 .await
                 .unwrap();
         }
+        // 채팅 테이블(이슈 #39)도 백업·복원 대상이다
+        for sql in [
+            "INSERT INTO chat_rooms (slug, name) VALUES ('lobby', '로비')",
+            "INSERT INTO chat_messages (room_id, user_id, content, client_msg_id) VALUES (1, 1, '남길 말', REPEAT('c', 36))",
+            "INSERT INTO chat_bans (user_id, reason, created_by) VALUES (1, '도배', 1)",
+        ] {
+            dialect::query(sql).execute(&pool).await.unwrap();
+        }
         let users_before = count(&pool, "users").await;
         let titles_before = titles(&pool).await;
 
@@ -66,6 +77,10 @@ fn backup_roundtrip() {
         assert_eq!(m.files, 2);
         assert_eq!(m.migration_version, latest);
         assert!(m.tables.iter().all(|t| !["sessions", "backups", "queue_jobs", "cron_locks"].contains(&t.name.as_str())));
+
+        for t in CHAT_TABLES {
+            assert!(m.tables.iter().any(|x| x.name == t), "{t} 가 백업에 없다");
+        }
 
         // ZIP 내용: 파일은 대상 디렉터리만, .env·backups 는 없다. 비밀값이 평문으로 들어가지 않는다.
         let mut ar = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
@@ -88,6 +103,9 @@ fn backup_roundtrip() {
             .await
             .unwrap();
         add_user(&pool, "later@test.dev", "active").await;
+        for t in CHAT_TABLES {
+            dialect::query(sqlx::AssertSqlSafe(format!("DELETE FROM {t}"))).execute(&pool).await.unwrap();
+        }
         write(&root, "storage/images/a.png", "CHANGED");
         write(&root, "storage/images/extra.png", "EXTRA");
 
@@ -95,6 +113,11 @@ fn backup_roundtrip() {
         assert_eq!(r.files, 2);
         assert_eq!(titles(&pool).await, titles_before);
         assert_eq!(count(&pool, "users").await, users_before);
+        for t in CHAT_TABLES {
+            assert_eq!(count(&pool, t).await, 1, "{t} 복원");
+        }
+        let said: String = dialect::query_scalar("SELECT content FROM chat_messages").fetch_one(&pool).await.unwrap();
+        assert_eq!(said, "남길 말");
         assert_eq!(std::fs::read_to_string(root.join("storage/images/a.png")).unwrap(), "IMG-A");
         assert!(!root.join("storage/images/extra.png").exists());
         // 기존 파일은 지우지 않고 옮겨 둔다. 백업 디렉터리는 건드리지 않는다.

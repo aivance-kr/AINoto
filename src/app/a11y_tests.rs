@@ -4,7 +4,7 @@
 //! 페이지 순회 테스트는 DB 필요: schema_tests.rs 와 같은 환경변수.
 
 use crate::app::login_tests::{add_user, with_app, with_app_exclusive, Client};
-use crate::app::services::{password_reset, theme};
+use crate::app::services::{password_reset, site, theme};
 use crate::framework::db::DbPool;
 use crate::framework::dialect::{insert_id, query};
 use axum::http::StatusCode;
@@ -700,6 +700,11 @@ async fn member_pages_are_accessible() {
 async fn admin_pages_are_accessible() {
     with_app(|mut c, pool| async move {
         let s = seed(&pool).await;
+        exec(
+            &pool,
+            "INSERT INTO chat_rooms (slug, name) VALUES ('lobby', '로비')",
+        )
+        .await;
         let mut report = Report::default();
         report.get(&mut c, "/admin/login", "운영자 로그인").await;
         admin_login(&mut c).await;
@@ -725,6 +730,8 @@ async fn admin_pages_are_accessible() {
             (format!("/admin/media/{}/delete", s.file), "문서.pdf"),
             ("/admin/comments".into(), "댓글 pending"),
             ("/admin/comments?status=approved".into(), "댓글 approved"),
+            ("/admin/chat".into(), "채팅 관리"),
+            ("/admin/chat/1/edit".into(), "채팅방 수정"),
             ("/admin/words".into(), "금칙"),
             ("/admin/blocked-ips".into(), "203.0.113.7"),
             ("/admin/redirects".into(), "/old"),
@@ -744,6 +751,45 @@ async fn admin_pages_are_accessible() {
         ] {
             report.get(&mut c, &path, marker).await;
         }
+        report.finish();
+    })
+    .await;
+}
+
+/// 채팅 화면(이슈 #39). 켜기 설정이 전역 스냅샷이라 단독 실행한다.
+#[tokio::test]
+async fn chat_pages_are_accessible() {
+    with_app_exclusive(|mut c, pool| async move {
+        let _reset = crate::app::site_tests::Reset;
+        let s = seed(&pool).await;
+        site::set_setting(&pool, site::KEY_CHAT_ENABLED, Some("1"))
+            .await
+            .unwrap();
+        site::refresh(&pool).await.unwrap();
+        login(&mut c, "root@test.dev").await;
+        let mut report = Report::default();
+        report.get(&mut c, "/chat", "채팅방 만들기").await;
+        exec(
+            &pool,
+            "INSERT INTO chat_rooms (slug, name, description) VALUES \
+             ('lobby', '로비', '자유 대화'), ('quiet', '조용한 방', NULL)",
+        )
+        .await;
+        for i in 0..60 {
+            crate::framework::dialect::query(
+                "INSERT INTO chat_messages (room_id, user_id, content, client_msg_id) VALUES (1, ?, '안녕하세요', ?)",
+            )
+            .bind(s.member)
+            .bind(format!("{i:036}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        report.get(&mut c, "/chat", "자유 대화").await;
+        report.get(&mut c, "/chat/lobby", "이전 메시지 보기").await;
+        report
+            .get(&mut c, "/chat/quiet", "아직 메시지가 없습니다")
+            .await;
         report.finish();
     })
     .await;
