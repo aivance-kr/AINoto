@@ -12,17 +12,34 @@ use app::filters::{
     ip_block::IpBlockFilter, site_sync::SiteSyncFilter, theme_sync::ThemeSyncFilter,
     visit_stats::VisitStatsFilter,
 };
+use app::services::chat_hub::{ChatHub, Limits as ChatLimits};
 use framework::{
     config::AppConfig,
-    core::{App, Filter},
+    core::{App, Ctx, Filter},
     csrf::CsrfFilter,
     observability,
     rate_limit::RateLimitFilter,
     worker::Scheduler,
 };
+use std::sync::Arc;
+
+/// 핸들러에 채팅 허브를 함께 넘긴다.
+fn with_hub<F, Fut>(
+    hub: &Arc<ChatHub>,
+    handler: F,
+) -> impl Fn(Ctx) -> Fut + Clone + Send + Sync + 'static
+where
+    F: Fn(Ctx, Arc<ChatHub>) -> Fut + Clone + Send + Sync + 'static,
+    Fut: 'static,
+{
+    let hub = Arc::clone(hub);
+    move |ctx| handler(ctx, Arc::clone(&hub))
+}
 
 /// 라우트·전역 필터 등록. 서버와 `cargo spark routes`가 함께 사용하므로 부수효과를 두지 않는다.
 fn routes(app: App, config: &AppConfig) -> App {
+    // 채팅 연결 허브(이슈 #40). 웹소켓·입장권·운영자 화면 핸들러가 같은 허브를 나눠 갖는다
+    let hub = &ChatHub::new(ChatLimits::default());
     let auth = AuthFilter::with_db(app.db_handle());
     let admin = AdminFilter::with_db(app.db_handle());
     let admin_log = AdminLogFilter::with_db(app.db_handle());
@@ -161,11 +178,11 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .post("/blocked-ips", abi::store)
                 .post("/blocked-ips/:id/delete", abi::delete)
                 // 댓글 금칙어 관리 (이슈 #122 후속)
-                .get("/chat", ach::index)
+                .get("/chat", with_hub(hub, ach::index))
                 .post("/chat", ach::store)
-                .post("/chat/toggle", ach::toggle)
+                .post("/chat/toggle", with_hub(hub, ach::toggle))
                 .get("/chat/:id/edit", ach::edit_form)
-                .post("/chat/:id", ach::update)
+                .post("/chat/:id", with_hub(hub, ach::update))
                 .get("/words", aw::index)
                 .post("/words", aw::store)
                 .post("/words/:id/delete", aw::delete)
@@ -240,7 +257,15 @@ fn routes(app: App, config: &AppConfig) -> App {
         .get("/llms.txt", app::controllers::seo::llms)
         .get("/og/:file", app::controllers::seo::og_image)
         // 시리즈(연재) (이슈 #138). 목록·상세는 공개, 생성·수정·삭제 권한은 컨트롤러가 판정한다
-        .get("/chat", app::controllers::chat::index)
+        .get("/chat", with_hub(hub, app::controllers::chat::index))
+        .ws("/chat/ws", {
+            let hub = Arc::clone(hub);
+            move |ws, state| app::controllers::chat::socket(ws, state, Arc::clone(&hub))
+        })
+        .post(
+            "/chat/:slug/ticket",
+            with_hub(hub, app::controllers::chat::ticket),
+        )
         .get("/chat/:slug", app::controllers::chat::show)
         .get("/chat/:slug/messages", app::controllers::chat::history)
         .get("/series", app::controllers::series::index)

@@ -9,13 +9,13 @@
     <form class="inline-form" action="/admin/chat/toggle" method="POST">
         {{ csrf_field() | safe }}
         <input type="hidden" name="enabled" value="{% if enabled %}0{% else %}1{% endif %}">
-        <button type="submit" class="btn{% if enabled %} btn-secondary{% endif %}">{% if enabled %}채팅 끄기{% else %}채팅 켜기{% endif %}</button>
+        <button type="submit" class="btn{% if enabled %} btn-secondary{% endif %}"{% if enabled and online %} data-confirm="접속 중인 {{ online }}명의 연결이 종료됩니다"{% endif %}>{% if enabled %}채팅 끄기{% else %}채팅 켜기{% endif %}</button>
     </form>
 </section>
 <h2>채팅방</h2>
 {% if rooms %}
 <table class="admin-table">
-    <thead><tr><th class="col-num">순서</th><th>슬러그</th><th>이름</th><th>입장 권한</th><th>상태</th><th><span class="sr-only">관리</span></th></tr></thead>
+    <thead><tr><th class="col-num">순서</th><th>슬러그</th><th>이름</th><th>입장 권한</th><th>상태</th><th class="col-num">접속</th><th><span class="sr-only">관리</span></th></tr></thead>
     <tbody>
     {% for r in rooms %}
         <tr>
@@ -24,6 +24,7 @@
             <td>{{ r.name }}</td>
             <td>{% if r.perm == 'admin' %}운영자{% else %}회원{% endif %}</td>
             <td>{% if r.is_active %}사용{% else %}비활성{% endif %}</td>
+            <td class="col-num">{{ online_by_room[r.id]|default(0) }}</td>
             <td class="col-meta"><a href="/admin/chat/{{ r.id }}/edit" aria-label="{{ r.name }} 수정">수정</a></td>
         </tr>
     {% endfor %}
@@ -79,3 +80,4 @@
     {% if is_edit %}<a class="btn btn-secondary" href="/admin/chat">취소</a>{% endif %}
 </form>
 {% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}

@@ -102,6 +102,11 @@ pub fn can_enter_chat(room: &ChatRoom, viewer: Viewer) -> bool {
     room.is_active && is_valid_write_perm(&room.perm) && allowed(viewer, &room.perm)
 }
 
+/// 채팅 메시지 삭제: 운영자 또는 보낸 사람. 방 입장 권한(`can_enter_chat`)을 확인한 뒤에 쓴다.
+pub fn can_delete_chat_message(author_id: i64, viewer: Viewer) -> bool {
+    can_delete_comment(author_id, viewer)
+}
+
 /// `perm_list`/`perm_read` 로 저장 가능한 값(`all|member|admin`).
 #[allow(dead_code)]
 pub fn is_valid_read_perm(perm: &str) -> bool {
