@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body, HttpBody},
     http::{header, HeaderName, HeaderValue, StatusCode},
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use std::{future::Future, pin::Pin};
 
@@ -31,10 +31,13 @@ impl Filter for NoWidgetFilter {
     }
 }
 
-/// 핸들러 하나에서 위젯을 뺀다. 외부 스크립트가 입력 중인 비밀번호나 주소의 토큰을 읽지 못하게 한다.
-pub fn no_widget<F, Fut>(
+type Page = Pin<Box<dyn Future<Output = AppResult> + Send>>;
+
+/// 핸들러 응답(오류 포함)에 `mark` 를 적용한다
+fn marked<F, Fut>(
     handler: F,
-) -> impl Fn(Ctx) -> Pin<Box<dyn Future<Output = AppResult> + Send>> + Clone + Send + Sync + 'static
+    mark: fn(&mut Response),
+) -> impl Fn(Ctx) -> Page + Clone + Send + Sync + 'static
 where
     F: Fn(Ctx) -> Fut + Clone + Send + Sync + 'static,
     Fut: Future<Output = AppResult> + Send + 'static,
@@ -42,11 +45,35 @@ where
     move |ctx| {
         let page = handler(ctx);
         Box::pin(async move {
-            let mut res = page.await?;
-            mark_no_widget(&mut res);
+            let mut res = page.await.unwrap_or_else(IntoResponse::into_response);
+            mark(&mut res);
             Ok(res)
         })
     }
+}
+
+/// 핸들러 하나에서 위젯을 뺀다. 외부 스크립트가 입력 중인 비밀번호나 화면의 토큰을 읽지 못하게 한다.
+pub fn no_widget<F, Fut>(handler: F) -> impl Fn(Ctx) -> Page + Clone + Send + Sync + 'static
+where
+    F: Fn(Ctx) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = AppResult> + Send + 'static,
+{
+    marked(handler, mark_no_widget)
+}
+
+/// 주소에 토큰이 있는 화면. 위젯을 빼고, 다음 화면의 위젯이 `document.referrer` 로 주소를 읽지 못하게 한다.
+pub fn token_page<F, Fut>(handler: F) -> impl Fn(Ctx) -> Page + Clone + Send + Sync + 'static
+where
+    F: Fn(Ctx) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = AppResult> + Send + 'static,
+{
+    marked(handler, |res| {
+        mark_no_widget(res);
+        res.headers_mut().insert(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("strict-origin"),
+        );
+    })
 }
 
 #[derive(Default)]

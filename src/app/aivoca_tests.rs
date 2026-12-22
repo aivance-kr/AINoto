@@ -273,3 +273,89 @@ async fn settings_screen_saves_validates_and_hides_the_secret() {
     })
     .await;
 }
+
+/// 발급 결과 화면에는 새 링크의 토큰이 보인다
+#[tokio::test]
+async fn preview_link_page_has_no_script() {
+    with_app_exclusive(|c, pool| async move {
+        let (_reset, _secret) = (Reset, Secret::set());
+        enable(&pool).await;
+        let (mut m, uid) = member(&c, &pool).await;
+        let bid = dialect::insert_id(
+            "INSERT INTO boards (slug, name, per_page, perm_read, perm_write) \
+             VALUES ('free', '자유', 20, 'member', 'member')",
+        )
+        .fetch(&pool)
+        .await
+        .unwrap() as i64;
+        let id = dialect::insert_id(
+            "INSERT INTO posts (board_id, user_id, title, content, summary, published_at) \
+             VALUES (?, ?, '제목', '<p>본문</p>', '요약', ?)",
+        )
+        .bind(bid)
+        .bind(uid)
+        .bind(chrono::Utc::now())
+        .fetch(&pool)
+        .await
+        .unwrap() as i64;
+        let r = m
+            .post(&format!("/b/free/{id}/preview"), &[("days", "7")])
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        assert!(r.body.contains("/p/"));
+        assert_eq!(scripts(&r.body), 0);
+    })
+    .await;
+}
+
+/// 소셜 로그인 시도 제한에 걸리면 로그인 폼을 다시 보여 준다
+#[tokio::test]
+async fn social_limit_login_form_has_no_script() {
+    with_app_exclusive(|c, pool| async move {
+        let (_reset, _secret) = (Reset, Secret::set());
+        enable(&pool).await;
+        let keys = ["SOCIAL_GOOGLE_CLIENT_ID", "SOCIAL_GOOGLE_CLIENT_SECRET"];
+        let old = keys.map(|k| std::env::var(k).ok());
+        keys.iter().for_each(|k| std::env::set_var(k, "test"));
+        let mut guest = c.fresh();
+        let mut last = guest.get("/auth/google").await;
+        for _ in 0..30 {
+            last = guest.get("/auth/google").await;
+        }
+        for (k, v) in keys.iter().zip(old) {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+        assert_eq!(last.status, StatusCode::OK, "{}", last.body);
+        assert!(last.body.contains(r#"type="password""#), "{}", last.body);
+        assert_eq!(scripts(&last.body), 0);
+    })
+    .await;
+}
+
+/// 다음 화면의 위젯이 `document.referrer` 로 주소의 토큰을 읽지 못하게 한다. 위젯을 꺼도 적용한다.
+#[tokio::test]
+async fn token_urls_are_not_passed_on_as_referrer() {
+    with_app_exclusive(|c, _pool| async move {
+        let mut guest = c.fresh();
+        for path in [
+            "/verify-email?token=x",
+            "/password/reset?token=x",
+            "/newsletter/confirm?token=x",
+            "/newsletter/unsubscribe?token=x",
+            "/p/x",
+        ] {
+            let r = guest.get(path).await;
+            assert_eq!(
+                r.referrer_policy.as_deref(),
+                Some("strict-origin"),
+                "{path}"
+            );
+        }
+        let home = guest.get("/").await;
+        assert_ne!(home.referrer_policy.as_deref(), Some("strict-origin"));
+    })
+    .await;
+}
