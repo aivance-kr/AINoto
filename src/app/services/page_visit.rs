@@ -29,10 +29,10 @@ pub fn is_tracked(path: &str) -> bool {
         && !is_chat_api(path)
 }
 
-/// 채팅 화면이 스스로 부르는 요청(`/chat/ws`, `/chat/<방>/messages`). 방문이 아니다(이슈 #39).
+/// 채팅 화면이 스스로 부르는 요청(`/chat/ws`, `/chat/ws/online`, `/chat/<방>/messages`). 방문이 아니다(이슈 #39).
 fn is_chat_api(path: &str) -> bool {
     path.strip_prefix("/chat/")
-        .is_some_and(|rest| rest == "ws" || rest.ends_with("/messages"))
+        .is_some_and(|rest| rest == "ws" || rest == "ws/online" || rest.ends_with("/messages"))
 }
 
 /// `Referer` 헤더에서 `호스트+경로`만 남긴다(스킴·쿼리·프래그먼트 제거, 255자 제한).
@@ -292,6 +292,7 @@ mod tests {
         assert!(is_tracked("/chat/lobby"));
         assert!(!is_tracked("/chat/lobby/messages"));
         assert!(!is_tracked("/chat/ws"));
+        assert!(!is_tracked("/chat/ws/online"));
         assert!(is_tracked("/b/chat/messages"));
     }
 

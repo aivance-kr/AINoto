@@ -63,6 +63,19 @@ pub async fn index(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
     )
 }
 
+/// `GET /chat/ws/online` — 들어갈 수 있는 방의 접속 인원 JSON. 방에서 나오며 연 목록은 이전 연결이
+/// 닫히기 전에 그려져 나간 사람까지 세므로, 화면이 뜬 뒤 다시 묻는다. `ws` 는 방 슬러그로 쓸 수 없다.
+pub async fn online(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
+    ensure_enabled(&ctx).await?;
+    let viewer = policy::viewer(&ctx).await;
+    if viewer == Viewer::Guest {
+        return json_error(&ctx, StatusCode::UNAUTHORIZED, "chat.error_login");
+    }
+    let rooms = chat::rooms_for(&ctx.db, viewer).await?;
+    let body = axum::Json(json!({ "rooms": hub.online_in(&rooms) }));
+    Ok(([(header::CACHE_CONTROL, "no-store")], body).into_response())
+}
+
 /// `GET /chat/:slug` — 최근 메시지를 서버에서 그린 방 화면
 pub async fn show(ctx: Ctx) -> AppResult {
     ensure_enabled(&ctx).await?;
