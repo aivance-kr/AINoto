@@ -42,7 +42,7 @@
 | #16 | 캐시 추상화 | 캐시 헤더·캐시 적중 | ✅ | sitemap(3600s)·feed(900s) `Cache-Control: public` 확인. 캐시 드라이버 자체는 미검증 |
 | #17 #18 | CLI 스캐폴딩·검증 확장 | `cargo spark routes`, 검증 메시지 | ⏭ | 배포 사이트 검증 대상 아님(로컬 CLI·단위 테스트 범위) |
 | #19 | 문서 사이트 | leno.aivance.kr/docs 접근 | ✅ | `/docs` → `/public/docs/index.html` 200 |
-| #20 | SSE/WebSocket 브로드캐스트 | 실시간 전파 | ⏭ | AINoto 화면에서 사용처 없음 |
+| #20 | SSE/WebSocket 브로드캐스트 | 실시간 전파 | ⏭ | 점검 당시 AINoto 화면에 사용처 없음. 이후 채팅(`/chat`, #40)이 WebSocket 을 쓰며, 운영에서 채팅을 켤 때 확인한다 |
 | #42 | GitHub CD 배포 | dev→main 병합 후 자동 배포 | ✅ | main `f0a8266` 배포 성공(success), dev 와 차이 0 커밋. leno·noto 모두 200 |
 | #61 #62 | ci4-board 읽기 API(`/api/v1/boards`) | `GET /api/v1/boards` 가 `{success,data}` JSON 응답 | ⏭ | 통합 테스트 범위에서 제외(2026-12-16 요청). 참고: 이전 확인에서 `GET /api/v1/boards` 가 500(text/plain) 이었음 |
 | #65 #66 | ainoto 워크스페이스 운영 | noto.aivance.kr 배포 | ✅ | 홈 200, 레이아웃·테마 정상 |

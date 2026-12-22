@@ -89,6 +89,8 @@ pub struct Ticket {
     pub stamp: String,
     pub room_id: i64,
     pub rank: u8,
+    /// 운영자 활동 기록에 남길 접속 주소 해시
+    pub ip_hash: String,
 }
 
 struct StoredTicket {
@@ -550,6 +552,7 @@ mod tests {
             user_id,
             room_id,
             rank: 1,
+            ip_hash: String::new(),
         }
     }
 

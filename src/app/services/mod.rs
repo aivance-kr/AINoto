@@ -11,6 +11,7 @@ pub mod board_admin;
 pub mod board_search;
 pub mod board_url;
 pub mod chat;
+pub mod chat_admin;
 pub mod chat_hub;
 pub mod comment;
 pub mod comment_admin;

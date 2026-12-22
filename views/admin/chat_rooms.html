@@ -12,6 +12,7 @@
         <button type="submit" class="btn{% if enabled %} btn-secondary{% endif %}"{% if enabled and online %} data-confirm="접속 중인 {{ online }}명의 연결이 종료됩니다"{% endif %}>{% if enabled %}채팅 끄기{% else %}채팅 켜기{% endif %}</button>
     </form>
 </section>
+<p><a href="/admin/chat/bans">채팅 차단 관리</a></p>
 <h2>채팅방</h2>
 {% if rooms %}
 <table class="admin-table">
@@ -33,6 +34,16 @@
 {% else %}
 <p>등록된 채팅방이 없습니다.</p>
 {% endif %}
+<h2 id="retention-title">메시지 보존 기간</h2>
+<form class="form" action="/admin/chat/retention" method="POST" aria-labelledby="retention-title">
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="days">보존 일수(0은 무기한)</label>
+        <input id="days" type="number" name="days" min="0" max="{{ max_retention }}" required value="{{ retention }}">
+        <p class="muted">기간이 지난 메시지는 매일 새벽 완전히 지워지며 되돌릴 수 없습니다. 채팅이 꺼져 있어도 지웁니다.</p>
+    </div>
+    <button type="submit" class="btn">저장</button>
+</form>
 <h2>채팅방 만들기</h2>
 {% endif %}
 <form class="form" action="{{ action }}" method="POST" novalidate>

@@ -121,11 +121,12 @@ fn routes(app: App, config: &AppConfig) -> App {
         .group("/admin", &[admin, admin_log], |g| {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_backup as abk, admin_banner as abn,
-                admin_blocked_ip as abi, admin_board as ab, admin_chat as ach, admin_comment as ac,
-                admin_log as al, admin_media as amd, admin_member as am, admin_menu as amn,
-                admin_newsletter as ann, admin_page as apg, admin_plugin as ap, admin_post as apo,
-                admin_redirect as ar, admin_site as asi, admin_stats as ast, admin_theme as at,
-                admin_totp as at2, admin_trash as atr, admin_webhook as awh, admin_word as aw,
+                admin_blocked_ip as abi, admin_board as ab, admin_chat as ach,
+                admin_chat_ban as acb, admin_comment as ac, admin_log as al, admin_media as amd,
+                admin_member as am, admin_menu as amn, admin_newsletter as ann, admin_page as apg,
+                admin_plugin as ap, admin_post as apo, admin_redirect as ar, admin_site as asi,
+                admin_stats as ast, admin_theme as at, admin_totp as at2, admin_trash as atr,
+                admin_webhook as awh, admin_word as aw,
             };
             g.get("/", a::index)
                 // 동적 페이지 (이슈 #153). 정적 경로(/pages/new)가 `:id` 보다 우선한다
@@ -181,6 +182,10 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .get("/chat", with_hub(hub, ach::index))
                 .post("/chat", ach::store)
                 .post("/chat/toggle", with_hub(hub, ach::toggle))
+                .post("/chat/retention", ach::retention)
+                .get("/chat/bans", acb::index)
+                .post("/chat/bans", with_hub(hub, acb::store))
+                .post("/chat/bans/:id/delete", acb::delete)
                 .get("/chat/:id/edit", ach::edit_form)
                 .post("/chat/:id", with_hub(hub, ach::update))
                 .get("/words", aw::index)
@@ -447,6 +452,12 @@ async fn main() {
                 match app::services::admin_log::purge_old(&state.db).await {
                     Ok(n) => tracing::info!(deleted = n, "관리자 활동 로그 정리 완료"),
                     Err(e) => tracing::warn!(error = %e, "관리자 활동 로그 정리 실패"),
+                }
+            })
+            .cron("purge_chat_messages", "0 30 5 * * *", |state| async move {
+                match app::services::chat_admin::purge_old(&state.db).await {
+                    Ok(n) => tracing::info!(deleted = n, "오래된 채팅 메시지 정리 완료"),
+                    Err(e) => tracing::warn!(error = %e, "오래된 채팅 메시지 정리 실패"),
                 }
             });
         routes(app, config)
