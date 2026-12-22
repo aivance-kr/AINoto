@@ -1,0 +1,28 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ room.name }} · {{ t(lang, 'chat.title') }} · {{ app_name }}{% endblock %}
+{% block content %}
+<p><a href="/chat">{{ t(lang, 'chat.back_to_list') }}</a></p>
+<h1>{{ room.name }}</h1>
+{% if room.description %}<p class="muted">{{ room.description }}</p>{% endif %}
+<div class="chat-log" id="chat-log" role="region" tabindex="0" aria-label="{{ t(lang, 'chat.log_label', name=room.name) }}"
+     data-url="/chat/{{ room.slug }}/messages" data-deleted="{{ t(lang, 'chat.deleted_message') }}" data-error="{{ t(lang, 'chat.load_failed') }}">
+    {% if has_more %}
+    <p class="chat-more" id="chat-more" hidden><button type="button" class="btn btn-secondary">{{ t(lang, 'chat.load_older') }}</button></p>
+    <p class="chat-status error" id="chat-status" role="alert"></p>
+    {% endif %}
+    {% if messages %}
+    <ol class="chat-messages" id="chat-messages">
+        {% for m in messages %}
+        <li class="chat-message" data-id="{{ m.id }}">
+            <span class="chat-author">{{ m.nickname }}</span>
+            <time class="chat-time muted">{{ m.created_at }}</time>
+            <p class="chat-text{% if m.deleted %} chat-deleted{% endif %}">{% if m.deleted %}{{ t(lang, 'chat.deleted_message') }}{% else %}{{ m.content }}{% endif %}</p>
+        </li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    <p class="empty">{{ t(lang, 'chat.room_empty') }}</p>
+    {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="/public/js/chat.js" defer></script>{% endblock %}

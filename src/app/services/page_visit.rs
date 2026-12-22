@@ -24,7 +24,15 @@ const SKIP_PATHS: [&str; 3] = ["/admin", "/healthz", "/readyz"];
 
 /// 수집 대상 경로인가.
 pub fn is_tracked(path: &str) -> bool {
-    !SKIP_PATHS.contains(&path) && !SKIP_PREFIXES.iter().any(|p| path.starts_with(p))
+    !SKIP_PATHS.contains(&path)
+        && !SKIP_PREFIXES.iter().any(|p| path.starts_with(p))
+        && !is_chat_api(path)
+}
+
+/// 채팅 화면이 스스로 부르는 요청(`/chat/ws`, `/chat/<방>/messages`). 방문이 아니다(이슈 #39).
+fn is_chat_api(path: &str) -> bool {
+    path.strip_prefix("/chat/")
+        .is_some_and(|rest| rest == "ws" || rest.ends_with("/messages"))
 }
 
 /// `Referer` 헤더에서 `호스트+경로`만 남긴다(스킴·쿼리·프래그먼트 제거, 255자 제한).
@@ -279,6 +287,12 @@ mod tests {
         assert!(is_tracked("/popular"));
         // 접두 일치만 거른다(`/administrator` 같은 공개 경로는 수집)
         assert!(is_tracked("/administrator"));
+        // 채팅 기록 API 와 웹소켓은 화면이 부르는 요청이라 방문이 아니다(이슈 #39)
+        assert!(is_tracked("/chat"));
+        assert!(is_tracked("/chat/lobby"));
+        assert!(!is_tracked("/chat/lobby/messages"));
+        assert!(!is_tracked("/chat/ws"));
+        assert!(is_tracked("/b/chat/messages"));
     }
 
     #[test]

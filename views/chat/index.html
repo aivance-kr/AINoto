@@ -1,0 +1,20 @@
+{% extends "layouts/base.html" %}
+{% block title %}{{ t(lang, 'chat.title') }} · {{ app_name }}{% endblock %}
+{% block content %}
+<h1>{{ t(lang, 'chat.title') }}</h1>
+{% if rooms %}
+<p class="muted">{{ t(lang, 'chat.intro') }}</p>
+<ul class="chat-rooms">
+    {% for r in rooms %}
+    <li class="chat-room">
+        <a class="chat-room-name" href="/chat/{{ r.slug }}">{{ r.name }}</a>
+        <span class="chat-room-online muted">{{ t(lang, 'chat.online', count=0) }}</span>
+        {% if r.description %}<p class="chat-room-desc muted">{{ r.description }}</p>{% endif %}
+    </li>
+    {% endfor %}
+</ul>
+{% else %}
+<p class="empty">{{ t(lang, 'chat.empty') }}</p>
+{% if is_admin %}<p class="chat-create"><a class="btn" href="/admin/chat">{{ t(lang, 'chat.create_room') }}</a></p>{% endif %}
+{% endif %}
+{% endblock %}

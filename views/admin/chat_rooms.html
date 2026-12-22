@@ -1,0 +1,81 @@
+{% extends "layouts/admin.html" %}
+{% block title %}{% if is_edit %}채팅방 수정{% else %}채팅 관리{% endif %}{% endblock %}
+{% block content %}
+<h1>{% if is_edit %}채팅방 수정{% else %}채팅 관리{% endif %}</h1>
+{% if not is_edit %}
+<section class="card chat-switch" aria-labelledby="chat-switch-title">
+    <h2 id="chat-switch-title">채팅 {% if enabled %}켜짐{% else %}꺼짐{% endif %}</h2>
+    <p class="muted">현재 접속 {{ online }}명 · {% if enabled %}회원이 채팅을 쓸 수 있습니다.{% else %}채팅 화면과 채팅 메뉴가 보이지 않습니다. 방은 지금 미리 만들어 둘 수 있습니다.{% endif %}</p>
+    <form class="inline-form" action="/admin/chat/toggle" method="POST">
+        {{ csrf_field() | safe }}
+        <input type="hidden" name="enabled" value="{% if enabled %}0{% else %}1{% endif %}">
+        <button type="submit" class="btn{% if enabled %} btn-secondary{% endif %}">{% if enabled %}채팅 끄기{% else %}채팅 켜기{% endif %}</button>
+    </form>
+</section>
+<h2>채팅방</h2>
+{% if rooms %}
+<table class="admin-table">
+    <thead><tr><th class="col-num">순서</th><th>슬러그</th><th>이름</th><th>입장 권한</th><th>상태</th><th><span class="sr-only">관리</span></th></tr></thead>
+    <tbody>
+    {% for r in rooms %}
+        <tr>
+            <td class="col-num">{{ r.sort_order }}</td>
+            <td>{% if enabled and r.is_active %}<a href="/chat/{{ r.slug }}">{{ r.slug }}</a>{% else %}{{ r.slug }}{% endif %}</td>
+            <td>{{ r.name }}</td>
+            <td>{% if r.perm == 'admin' %}운영자{% else %}회원{% endif %}</td>
+            <td>{% if r.is_active %}사용{% else %}비활성{% endif %}</td>
+            <td class="col-meta"><a href="/admin/chat/{{ r.id }}/edit" aria-label="{{ r.name }} 수정">수정</a></td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>등록된 채팅방이 없습니다.</p>
+{% endif %}
+<h2>채팅방 만들기</h2>
+{% endif %}
+<form class="form" action="{{ action }}" method="POST" novalidate>
+    {{ csrf_field() | safe }}
+    <div class="field">
+        <label for="slug">슬러그 <small>(영소문자·숫자·하이픈 2~40자, 주소 /chat/슬러그)</small></label>
+        <input id="slug" type="text" name="slug" value="{{ old('slug', v.slug) }}" maxlength="40" required>
+        {% if is_edit %}<small>슬러그를 바꾸면 기존 채팅방 주소가 깨집니다.</small>{% endif %}
+        {% if errors.slug %}<small class="error">{{ errors.slug }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="name">이름</label>
+        <input id="name" type="text" name="name" value="{{ old('name', v.name) }}" maxlength="80" required>
+        {% if errors.name %}<small class="error">{{ errors.name }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="description">설명 <small>(선택)</small></label>
+        <input id="description" type="text" name="description" value="{{ old('description', v.description) }}" maxlength="255">
+        {% if errors.description %}<small class="error">{{ errors.description }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="perm">입장 권한</label>
+        {% set perm = old('perm', v.perm) %}
+        <select id="perm" name="perm">
+            <option value="member" {% if perm == 'member' %}selected{% endif %}>회원</option>
+            <option value="admin" {% if perm == 'admin' %}selected{% endif %}>운영자</option>
+        </select>
+        {% if errors.perm %}<small class="error">{{ errors.perm }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="sort_order">정렬 순서 <small>(작은 수가 위)</small></label>
+        <input id="sort_order" type="number" name="sort_order" value="{{ old('sort_order', v.sort_order) }}" required>
+        {% if errors.sort_order %}<small class="error">{{ errors.sort_order }}</small>{% endif %}
+    </div>
+    <div class="field">
+        <label for="is_active">사용 여부</label>
+        {% set active = old('is_active', v.is_active) %}
+        <select id="is_active" name="is_active">
+            <option value="1" {% if active == '1' %}selected{% endif %}>사용</option>
+            <option value="0" {% if active == '0' %}selected{% endif %}>비활성(대화 기록은 남음)</option>
+        </select>
+        {% if errors.is_active %}<small class="error">{{ errors.is_active }}</small>{% endif %}
+    </div>
+    <button type="submit" class="btn">저장</button>
+    {% if is_edit %}<a class="btn btn-secondary" href="/admin/chat">취소</a>{% endif %}
+</form>
+{% endblock %}

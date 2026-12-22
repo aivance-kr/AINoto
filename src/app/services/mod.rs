@@ -10,6 +10,7 @@ pub mod banner;
 pub mod board_admin;
 pub mod board_search;
 pub mod board_url;
+pub mod chat;
 pub mod comment;
 pub mod comment_admin;
 pub mod email_verification;
