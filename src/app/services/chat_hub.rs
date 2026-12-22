@@ -85,6 +85,8 @@ impl Close {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ticket {
     pub user_id: i64,
+    /// 발급 때 세션의 비밀번호 지문
+    pub stamp: String,
     pub room_id: i64,
     pub rank: u8,
 }
@@ -544,6 +546,7 @@ mod tests {
 
     fn ticket(user_id: i64, room_id: i64) -> Ticket {
         Ticket {
+            stamp: String::new(),
             user_id,
             room_id,
             rank: 1,

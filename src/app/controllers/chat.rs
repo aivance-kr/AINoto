@@ -6,6 +6,7 @@ use crate::app::models::chat::ChatRoom;
 use crate::app::services::chat::Reject;
 use crate::app::services::chat_hub::{ChatHub, Close, Joined, Person, Ticket};
 use crate::app::services::policy::{self, Viewer};
+use crate::app::services::session_auth::{self, Slot};
 use crate::app::services::{chat, i18n, page_visit, site, spam};
 use crate::framework::core::{AppError, AppResult, AppState, Ctx};
 use crate::framework::db::DbPool;
@@ -139,8 +140,13 @@ pub async fn ticket(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
     if chat::is_banned(&ctx.db, user_id).await? {
         return ticket_error(&ctx, StatusCode::FORBIDDEN, "banned", "chat.ws.banned");
     }
+    let Some(stamp) = session_auth::saved_stamp(&ctx.session, Slot::User).await else {
+        let status = StatusCode::UNAUTHORIZED;
+        return ticket_error(&ctx, status, "auth_failed", "chat.error_login");
+    };
     let token = hub.issue_ticket(Ticket {
         user_id,
+        stamp,
         room_id: room.id,
         rank: viewer.rank(),
     });
@@ -216,6 +222,10 @@ fn db_failed(e: sqlx::Error) -> Close {
 /// `/chat/ws` 연결 하나를 끝까지 맡는다.
 pub async fn socket(ws: WebSocket, state: AppState, hub: Arc<ChatHub>) {
     let (mut sink, mut stream) = ws.split();
+    // 꺼져 있으면 아무것도 읽지 않고 끊는다
+    if !site::chat_enabled() {
+        return goodbye(&mut sink, Close::CLOSED).await;
+    }
     let first = timeout(hub.limits.auth, async {
         loop {
             match stream.next().await {
@@ -264,6 +274,7 @@ async fn drain(mut stream: impl StreamExt<Item = Result<Message, axum::Error>> +
 struct Me {
     user_id: i64,
     room_id: i64,
+    stamp: String,
 }
 
 type Entered = (Joined, mpsc::Receiver<Arc<str>>, Me);
@@ -279,7 +290,7 @@ async fn enter(pool: &DbPool, hub: &Arc<ChatHub>, text: &str) -> Result<Entered,
         return Err(Close::AUTH);
     };
     let ticket = hub.take_ticket(&ticket).ok_or(Close::AUTH)?;
-    let who = chat::entrant(pool, ticket.user_id, ticket.room_id)
+    let who = chat::entrant(pool, ticket.user_id, ticket.room_id, &ticket.stamp)
         .await
         .map_err(db_failed)??;
     if who.viewer.rank() != ticket.rank {
@@ -320,6 +331,7 @@ async fn enter(pool: &DbPool, hub: &Arc<ChatHub>, text: &str) -> Result<Entered,
     let me = Me {
         user_id: ticket.user_id,
         room_id: ticket.room_id,
+        stamp: ticket.stamp,
     };
     Ok((joined, outbox, me))
 }
@@ -380,7 +392,7 @@ async fn read_loop(
             () = sleep_until(expires) => return joined.close(Close::RECONNECT),
             () = sleep_until(alive_until) => return joined.close(Close::RECONNECT),
             _ = recheck.tick() => {
-                if let Ok(Err(close)) = chat::entrant(pool, me.user_id, me.room_id).await {
+                if let Ok(Err(close)) = chat::entrant(pool, me.user_id, me.room_id, &me.stamp).await {
                     return expel(hub, me, close);
                 }
                 continue;
@@ -477,7 +489,7 @@ async fn send(
 ) -> Result<(), No> {
     let lang = i18n::lang_of_path(WS_PATH);
     let id = chat::parse_client_id(raw_id).ok_or(Close::BAD_FRAME)?;
-    chat::entrant(pool, me.user_id, me.room_id).await??;
+    chat::entrant(pool, me.user_id, me.room_id, &me.stamp).await??;
     let ack = |message| json!({ "type": "ack", "client_msg_id": raw_id, "message": message });
     if let Some((room_id, message)) = chat::find_sent(pool, me.user_id, &id, lang).await? {
         if room_id != me.room_id {
@@ -527,7 +539,7 @@ async fn delete(
     me: &Me,
     message_id: i64,
 ) -> Result<(), No> {
-    let who = chat::entrant(pool, me.user_id, me.room_id).await??;
+    let who = chat::entrant(pool, me.user_id, me.room_id, &me.stamp).await??;
     let author = chat::author_of(pool, me.room_id, message_id)
         .await?
         .ok_or(Reject::FORBIDDEN)?;
@@ -539,7 +551,10 @@ async fn delete(
     if joined.is_closed() {
         return Ok(());
     }
-    chat::delete(pool, message_id).await?;
+    // 이미 지운 메시지면 방에 다시 알리지 않는다(반복 삭제로 방 전체에 프레임을 뿌리지 못하게)
+    if !chat::delete(pool, message_id).await? {
+        return Ok(());
+    }
     let frame = json!({ "type": "deleted", "message_id": message_id });
     hub.broadcast(me.room_id, frame.to_string());
     Ok(())

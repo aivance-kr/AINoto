@@ -5,7 +5,7 @@ use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::chat_hub::Close;
 use crate::app::services::i18n;
 use crate::app::services::policy::{self, Viewer};
-use crate::app::services::{site, spam};
+use crate::app::services::{session_auth, site, spam};
 use crate::framework::db::DbPool;
 use crate::framework::dialect;
 use chrono::{DateTime, Utc};
@@ -223,23 +223,28 @@ pub async fn is_banned(pool: &DbPool, user_id: i64) -> Result<bool, sqlx::Error>
     Ok(count > 0)
 }
 
-/// 켜짐·계정 상태·방 권한·금지를 지금 값으로 다시 본다. 안 되면 연결을 끊을 이유를 준다.
+/// 켜짐·비밀번호 지문·계정 상태·방 권한·금지를 지금 값으로 다시 본다. 안 되면 연결을 끊을 이유를 준다.
 pub async fn entrant(
     pool: &DbPool,
     user_id: i64,
     room_id: i64,
+    stamp: &str,
 ) -> Result<Result<Entrant, Close>, sqlx::Error> {
     if !site::chat_enabled() {
         return Ok(Err(Close::CLOSED));
     }
-    let user: Option<(String, String, String)> =
-        dialect::query_as("SELECT nickname, role, status FROM users WHERE id = ?")
+    let user: Option<(String, String, String, String)> =
+        dialect::query_as("SELECT nickname, role, status, password_hash FROM users WHERE id = ?")
             .bind(user_id)
             .fetch_optional(pool)
             .await?;
-    let Some((nickname, role, status)) = user else {
+    let Some((nickname, role, status, hash)) = user else {
         return Ok(Err(Close::AUTH));
     };
+    // 비밀번호를 바꾸면 화면 세션처럼 열려 있던 연결도 무효다
+    if !session_auth::stamp_matches(&hash, stamp) {
+        return Ok(Err(Close::AUTH));
+    }
     let viewer = policy::viewer_from_row(user_id, &role, &status);
     if viewer == Viewer::Guest {
         return Ok(Err(Close::AUTH));
@@ -375,8 +380,9 @@ pub async fn author_of(
 }
 
 /// 본문을 비우고 삭제 표시한다. 행은 남겨 다시 붙은 화면에 삭제를 알린다.
-pub async fn delete(pool: &DbPool, message_id: i64) -> Result<(), sqlx::Error> {
-    dialect::query(sqlx::AssertSqlSafe(format!(
+/// 이번에 지웠으면 true, 이미 지워져 있었으면 false.
+pub async fn delete(pool: &DbPool, message_id: i64) -> Result<bool, sqlx::Error> {
+    let done = dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE chat_messages SET content = '', deleted_at = {} \
          WHERE id = ? AND deleted_at IS NULL",
         dialect::UTC_NOW
@@ -384,7 +390,7 @@ pub async fn delete(pool: &DbPool, message_id: i64) -> Result<(), sqlx::Error> {
     .bind(message_id)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(done.rows_affected() > 0)
 }
 
 #[cfg(test)]

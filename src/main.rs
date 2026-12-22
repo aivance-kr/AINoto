@@ -81,7 +81,7 @@ fn routes(app: App, config: &AppConfig) -> App {
             "/login/totp",
             app::controllers::admin_totp::user_login_verify,
         )
-        .post("/logout", app::controllers::auth::logout)
+        .post("/logout", with_hub(hub, app::controllers::auth::logout))
         // 소셜 로그인 시작·콜백 (이슈 #145). 미설정·미지원 제공자는 404
         .get("/auth/:provider", app::controllers::social_auth::start)
         .get(

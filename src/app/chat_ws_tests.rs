@@ -521,6 +521,11 @@ async fn author_and_admin_delete_messages() {
         }
         a.send(j!({"type":"delete","message_id":mine2})).await;
         assert_eq!(s.expect("deleted").await["message_id"], mine2);
+        // 이미 지운 메시지를 또 지워도 방에 다시 알리지 않는다(다음에 오는 것은 새 메시지)
+        s.send(j!({"type":"delete","message_id":mine})).await;
+        s.say("다음 글").await;
+        assert_eq!(a.expect("deleted").await["message_id"], mine2);
+        assert_eq!(a.next().await["type"], "message");
         let left: Vec<String> =
             dialect::query_scalar("SELECT content FROM chat_messages WHERE deleted_at IS NOT NULL")
                 .fetch_all(&pool)
@@ -620,6 +625,44 @@ async fn losing_access_stops_sending() {
         s.expect_closed("banned", 4403).await;
         far.expect_closed("banned", 4403).await;
         assert_eq!(count_messages(&pool).await, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn logout_and_password_change_close_open_sockets() {
+    with_app_exclusive(|c, pool| async move {
+        let _reset = Reset;
+        enable(&pool).await;
+        add_room(&pool, "lobby", "member", true).await;
+        let (mut m, id) = member(&c, &pool).await;
+        let addr = c.serve().await;
+        let mut s = enter(addr, &mut m, "lobby").await;
+        exec(
+            &pool,
+            "UPDATE users SET password_hash = 'changed' WHERE id = ?",
+            id,
+        )
+        .await;
+        s.say("안 됩니다").await;
+        s.expect_closed("auth_failed", 4401).await;
+        assert_eq!(count_messages(&pool).await, 0);
+
+        let (mut other, _) = admin_member(&c, &pool).await;
+        let mut s = enter(addr, &mut other, "lobby").await;
+        other.post("/logout", &[]).await;
+        s.expect_closed("auth_failed", 4401).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn sockets_are_refused_before_reading_when_chat_is_off() {
+    with_app_exclusive(|c, _pool| async move {
+        let _reset = Reset;
+        let addr = c.serve().await;
+        let mut s = Sock::open(addr, WS).await;
+        s.expect_closed("room_closed", 4404).await;
     })
     .await;
 }
