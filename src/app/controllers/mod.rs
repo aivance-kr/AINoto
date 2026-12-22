@@ -5,6 +5,7 @@ pub mod admin_banner;
 pub mod admin_blocked_ip;
 pub mod admin_board;
 pub mod admin_chat;
+pub mod admin_chat_ban;
 pub mod admin_comment;
 pub mod admin_log;
 pub mod admin_media;

@@ -10,14 +10,14 @@ use axum::http::StatusCode;
 
 const BASE: &str = "/admin/chat";
 
-async fn enable(pool: &DbPool) {
+pub(super) async fn enable(pool: &DbPool) {
     site::set_setting(pool, "chat_enabled", Some("1"))
         .await
         .unwrap();
     site::refresh(pool).await.unwrap();
 }
 
-async fn add_room(pool: &DbPool, slug: &str, perm: &str, active: bool) -> i64 {
+pub(super) async fn add_room(pool: &DbPool, slug: &str, perm: &str, active: bool) -> i64 {
     dialect::query(
         "INSERT INTO chat_rooms (slug, name, description, perm, is_active) VALUES (?, ?, ?, ?, ?)",
     )
@@ -36,7 +36,13 @@ async fn add_room(pool: &DbPool, slug: &str, perm: &str, active: bool) -> i64 {
         .unwrap()
 }
 
-async fn add_message(pool: &DbPool, room: i64, user: i64, content: &str, deleted: bool) -> i64 {
+pub(super) async fn add_message(
+    pool: &DbPool,
+    room: i64,
+    user: i64,
+    content: &str,
+    deleted: bool,
+) -> i64 {
     let key = uuid::Uuid::new_v4().to_string();
     dialect::query("INSERT INTO chat_messages (room_id, user_id, content, client_msg_id, deleted_at) VALUES (?, ?, ?, ?, ?)")
         .bind(room)
@@ -54,7 +60,7 @@ async fn add_message(pool: &DbPool, room: i64, user: i64, content: &str, deleted
         .unwrap()
 }
 
-async fn login(c: &Client, email: &str) -> Client {
+pub(super) async fn login(c: &Client, email: &str) -> Client {
     let mut m = c.fresh();
     let r = m
         .post("/login", &[("email", email), ("password", "password123")])
@@ -63,7 +69,7 @@ async fn login(c: &Client, email: &str) -> Client {
     m
 }
 
-async fn member(c: &Client, pool: &DbPool) -> (Client, i64) {
+pub(super) async fn member(c: &Client, pool: &DbPool) -> (Client, i64) {
     let id = add_user(pool, "m@test.dev", "active").await;
     (login(c, "m@test.dev").await, id)
 }
@@ -75,7 +81,7 @@ async fn room_count(pool: &DbPool) -> i64 {
         .unwrap()
 }
 
-fn json(body: &str) -> serde_json::Value {
+pub(super) fn json(body: &str) -> serde_json::Value {
     serde_json::from_str(body).unwrap_or_else(|e| panic!("JSON 아님({e}): {body}"))
 }
 
