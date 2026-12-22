@@ -17,6 +17,10 @@ pub const KEY_SNS: &str = "sns";
 pub const KEY_INDEXNOW: &str = "indexnow_key";
 /// 채팅 사용 여부. `1` 이면 켜짐, 행이 없으면 꺼짐(이슈 #39)
 pub const KEY_CHAT_ENABLED: &str = "chat_enabled";
+/// AIVoca 위젯(이슈 #51). 내장 채팅과 따로 켜고 끈다. `1` 이면 켜짐, 행이 없으면 꺼짐
+pub const KEY_AIVOCA_ENABLED: &str = "aivoca_enabled";
+pub const KEY_AIVOCA_SERVER_URL: &str = "aivoca_server_url";
+pub const KEY_AIVOCA_SITE_KEY: &str = "aivoca_site_key";
 /// 채팅 메시지 보존 일수. 없으면 기본값, 0 은 무기한
 pub const KEY_CHAT_RETENTION: &str = "chat_retention_days";
 pub const KEY_UPLOAD_IMAGE_MB: &str = "upload_image_max_mb";
@@ -208,7 +212,13 @@ pub async fn load(pool: &DbPool) -> Result<SiteSnapshot, sqlx::Error> {
     let options = LIMITS
         .iter()
         .map(|l| l.key)
-        .chain([KEY_INDEXNOW, KEY_CHAT_ENABLED])
+        .chain([
+            KEY_INDEXNOW,
+            KEY_CHAT_ENABLED,
+            KEY_AIVOCA_ENABLED,
+            KEY_AIVOCA_SERVER_URL,
+            KEY_AIVOCA_SITE_KEY,
+        ])
         .filter_map(|k| get(k).map(|v| (k.to_string(), v)))
         .collect();
     let chat_on = get(KEY_CHAT_ENABLED).as_deref() == Some("1");

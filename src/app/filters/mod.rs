@@ -1,5 +1,6 @@
 pub mod admin_filter;
 pub mod admin_log;
+pub mod aivoca_widget;
 pub mod auth_filter;
 pub mod ip_block;
 pub mod site_sync;

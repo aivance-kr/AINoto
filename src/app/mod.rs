@@ -15,6 +15,8 @@ mod admin_tests;
 #[cfg(test)]
 mod admin_totp_tests;
 #[cfg(test)]
+mod aivoca_tests;
+#[cfg(test)]
 mod auth_tests;
 #[cfg(test)]
 mod backup_tests;
