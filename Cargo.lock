@@ -79,8 +79,8 @@ dependencies = [
 
 [[package]]
 name = "aileno"
-version = "0.2.0"
-source = "git+https://github.com/aivance-kr/AILeno?tag=v0.2.0#682c1e68d0389ea97da822ac4aba1e72300985c6"
+version = "0.3.0"
+source = "git+https://github.com/aivance-kr/AILeno?tag=v0.3.0#cd4a988ea87b335533f9f7f14b2f76c9ce46a44f"
 dependencies = [
  "argon2",
  "async-trait",
@@ -90,6 +90,7 @@ dependencies = [
  "cron",
  "dotenvy",
  "futures-util",
+ "infer",
  "jsonwebtoken",
  "mime_guess",
  "minijinja",
@@ -111,8 +112,8 @@ dependencies = [
 
 [[package]]
 name = "aileno-wasm"
-version = "0.2.0"
-source = "git+https://github.com/aivance-kr/AILeno?tag=v0.2.0#682c1e68d0389ea97da822ac4aba1e72300985c6"
+version = "0.3.0"
+source = "git+https://github.com/aivance-kr/AILeno?tag=v0.3.0#cd4a988ea87b335533f9f7f14b2f76c9ce46a44f"
 dependencies = [
  "aileno",
  "ainex-core",
@@ -124,8 +125,8 @@ dependencies = [
 
 [[package]]
 name = "ainex-core"
-version = "0.2.0"
-source = "git+https://github.com/aivance-kr/AILeno?tag=v0.2.0#682c1e68d0389ea97da822ac4aba1e72300985c6"
+version = "0.3.0"
+source = "git+https://github.com/aivance-kr/AILeno?tag=v0.3.0#cd4a988ea87b335533f9f7f14b2f76c9ce46a44f"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -509,6 +510,17 @@ checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
 dependencies = [
  "find-msvc-tools",
  "shlex",
+]
+
+[[package]]
+name = "cfb"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a347dcabdae9c31b0825fd6a8bed285ec9c2acb89c47827126d52fa4f59cece3"
+dependencies = [
+ "fnv",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -1925,6 +1937,15 @@ dependencies = [
  "hashbrown 0.17.2",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "infer"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4200d433cbd5178df7797c9c2e75b348b728e39631cf14520d1e2fc424201f4"
+dependencies = [
+ "cfb",
 ]
 
 [[package]]
@@ -4095,12 +4116,14 @@ checksum = "1e9cd434a998747dd2c4276bc96ee2e0c7a2eadf3cae88e52be55a05fa9053f5"
 dependencies = [
  "bitflags",
  "bytes",
+ "futures-util",
  "http",
  "http-body",
  "http-body-util",
  "pin-project-lite",
  "tower-layer",
  "tower-service",
+ "tracing",
 ]
 
 [[package]]

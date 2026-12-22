@@ -104,11 +104,11 @@ fn routes(app: App, config: &AppConfig) -> App {
         .group("/admin", &[admin, admin_log], |g| {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_backup as abk, admin_banner as abn,
-                admin_blocked_ip as abi, admin_board as ab, admin_comment as ac, admin_log as al,
-                admin_media as amd, admin_member as am, admin_menu as amn, admin_newsletter as ann,
-                admin_page as apg, admin_plugin as ap, admin_post as apo, admin_redirect as ar,
-                admin_site as asi, admin_stats as ast, admin_theme as at, admin_totp as at2,
-                admin_trash as atr, admin_webhook as awh, admin_word as aw,
+                admin_blocked_ip as abi, admin_board as ab, admin_chat as ach, admin_comment as ac,
+                admin_log as al, admin_media as amd, admin_member as am, admin_menu as amn,
+                admin_newsletter as ann, admin_page as apg, admin_plugin as ap, admin_post as apo,
+                admin_redirect as ar, admin_site as asi, admin_stats as ast, admin_theme as at,
+                admin_totp as at2, admin_trash as atr, admin_webhook as awh, admin_word as aw,
             };
             g.get("/", a::index)
                 // 동적 페이지 (이슈 #153). 정적 경로(/pages/new)가 `:id` 보다 우선한다
@@ -161,6 +161,11 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .post("/blocked-ips", abi::store)
                 .post("/blocked-ips/:id/delete", abi::delete)
                 // 댓글 금칙어 관리 (이슈 #122 후속)
+                .get("/chat", ach::index)
+                .post("/chat", ach::store)
+                .post("/chat/toggle", ach::toggle)
+                .get("/chat/:id/edit", ach::edit_form)
+                .post("/chat/:id", ach::update)
                 .get("/words", aw::index)
                 .post("/words", aw::store)
                 .post("/words/:id/delete", aw::delete)
@@ -235,6 +240,9 @@ fn routes(app: App, config: &AppConfig) -> App {
         .get("/llms.txt", app::controllers::seo::llms)
         .get("/og/:file", app::controllers::seo::og_image)
         // 시리즈(연재) (이슈 #138). 목록·상세는 공개, 생성·수정·삭제 권한은 컨트롤러가 판정한다
+        .get("/chat", app::controllers::chat::index)
+        .get("/chat/:slug", app::controllers::chat::show)
+        .get("/chat/:slug/messages", app::controllers::chat::history)
         .get("/series", app::controllers::series::index)
         .post("/series", app::controllers::series::store)
         .get("/series/:id", app::controllers::series::show)

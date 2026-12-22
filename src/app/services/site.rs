@@ -15,6 +15,8 @@ pub const KEY_LOGO: &str = "logo";
 pub const KEY_FOOTER: &str = "footer_text";
 pub const KEY_SNS: &str = "sns";
 pub const KEY_INDEXNOW: &str = "indexnow_key";
+/// 채팅 사용 여부. `1` 이면 켜짐, 행이 없으면 꺼짐(이슈 #39)
+pub const KEY_CHAT_ENABLED: &str = "chat_enabled";
 pub const KEY_UPLOAD_IMAGE_MB: &str = "upload_image_max_mb";
 pub const KEY_UPLOAD_FILE_MB: &str = "upload_file_max_mb";
 pub const KEY_UPLOAD_ORPHAN: &str = "upload_orphan_max";
@@ -117,6 +119,16 @@ pub fn option(key: &str) -> Option<String> {
         .and_then(|s| s.options.get(key).cloned())
 }
 
+/// 채팅을 켰는가(이슈 #39). 설정이 없으면 꺼짐이다.
+pub fn chat_enabled() -> bool {
+    option(KEY_CHAT_ENABLED).as_deref() == Some("1")
+}
+
+/// 채팅 화면으로 가는 메뉴 주소인가
+fn is_chat_url(url: &str) -> bool {
+    url == "/chat" || url.starts_with("/chat/")
+}
+
 /// 한도 입력값: 빈 값은 "설정 없음", 그 외에는 1~`max` 정수
 pub fn validate_limit(raw: &str, max: u64) -> Result<Option<String>, ()> {
     let v = raw.trim();
@@ -194,9 +206,10 @@ pub async fn load(pool: &DbPool) -> Result<SiteSnapshot, sqlx::Error> {
     let options = LIMITS
         .iter()
         .map(|l| l.key)
-        .chain([KEY_INDEXNOW])
+        .chain([KEY_INDEXNOW, KEY_CHAT_ENABLED])
         .filter_map(|k| get(k).map(|v| (k.to_string(), v)))
         .collect();
+    let chat_on = get(KEY_CHAT_ENABLED).as_deref() == Some("1");
     Ok(SiteSnapshot {
         options,
         site_name: get(KEY_SITE_NAME),
@@ -205,6 +218,8 @@ pub async fn load(pool: &DbPool) -> Result<SiteSnapshot, sqlx::Error> {
         sns,
         menus: menus
             .into_iter()
+            // 채팅이 꺼져 있으면 404 로 가는 링크를 보이지 않는다(메뉴 설정은 그대로 둔다)
+            .filter(|m| chat_on || !is_chat_url(&m.url))
             .map(|m| MenuLink {
                 external: is_external(&m.url),
                 label: m.label,
