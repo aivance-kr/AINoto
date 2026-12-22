@@ -4,7 +4,7 @@
 use crate::app::controllers::board::valid_slug;
 use crate::app::models::chat::ChatRoom;
 use crate::app::services::chat_hub::{ChatHub, Close};
-use crate::app::services::{chat, policy, site};
+use crate::app::services::{chat, chat_admin, policy, site};
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
 use crate::framework::db_value::DbValue;
@@ -64,6 +64,7 @@ async fn load(ctx: &Ctx) -> Result<ChatRoom, AppError> {
 
 pub async fn index(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
     let rooms = chat::all_rooms(&ctx.db).await?;
+    let retention = chat_admin::retention_days(&ctx.db).await?;
     ctx.view(
         VIEW,
         minijinja::context! {
@@ -71,6 +72,9 @@ pub async fn index(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
             enabled => site::chat_enabled(),
             online => hub.online_total(),
             online_by_room => hub.online_by_room(),
+            // 잘못 저장된 값이면 비워 보여 다시 정하게 한다
+            retention => retention.map_or_else(String::new, |d| d.to_string()),
+            max_retention => chat_admin::MAX_RETENTION_DAYS,
             v => FormVals::default(),
             action => BASE,
             is_edit => false,
@@ -208,5 +212,19 @@ pub async fn toggle(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
         hub.kick_all(Close::CLOSED);
     }
     ctx.session.set_flashdata("success", msg).await?;
+    ctx.redirect(BASE)
+}
+
+/// `POST /admin/chat/retention` — 메시지 보존 일수(0 은 무기한). 새벽 정리 작업이 이 값을 쓴다.
+pub async fn retention(ctx: Ctx) -> AppResult {
+    let raw = ctx.post("days").map_or("", |s| s.as_str());
+    let Some(days) = chat_admin::parse_retention(raw) else {
+        return reject(&ctx, "보존 기간은 0~3650일이어야 합니다.").await;
+    };
+    let value = days.to_string();
+    site::set_setting(&ctx.db, site::KEY_CHAT_RETENTION, Some(&value)).await?;
+    ctx.session
+        .set_flashdata("success", "메시지 보존 기간을 저장했습니다.")
+        .await?;
     ctx.redirect(BASE)
 }

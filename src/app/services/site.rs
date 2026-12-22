@@ -17,6 +17,8 @@ pub const KEY_SNS: &str = "sns";
 pub const KEY_INDEXNOW: &str = "indexnow_key";
 /// 채팅 사용 여부. `1` 이면 켜짐, 행이 없으면 꺼짐(이슈 #39)
 pub const KEY_CHAT_ENABLED: &str = "chat_enabled";
+/// 채팅 메시지 보존 일수. 없으면 기본값, 0 은 무기한
+pub const KEY_CHAT_RETENTION: &str = "chat_retention_days";
 pub const KEY_UPLOAD_IMAGE_MB: &str = "upload_image_max_mb";
 pub const KEY_UPLOAD_FILE_MB: &str = "upload_file_max_mb";
 pub const KEY_UPLOAD_ORPHAN: &str = "upload_orphan_max";

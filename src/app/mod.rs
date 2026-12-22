@@ -27,6 +27,8 @@ mod board_extras_tests;
 #[cfg(test)]
 mod board_tests;
 #[cfg(test)]
+mod chat_ops_tests;
+#[cfg(test)]
 mod chat_tests;
 #[cfg(test)]
 mod chat_ws_tests;
