@@ -263,7 +263,7 @@ fn routes(app: App, config: &AppConfig) -> App {
         .get("/og/:file", app::controllers::seo::og_image)
         // 시리즈(연재) (이슈 #138). 목록·상세는 공개, 생성·수정·삭제 권한은 컨트롤러가 판정한다
         .get("/chat", with_hub(hub, app::controllers::chat::index))
-        .ws("/chat/ws", {
+        .ws_with_limits("/chat/ws", app::controllers::chat::WS_LIMITS, {
             let hub = Arc::clone(hub);
             move |ws, state| app::controllers::chat::socket(ws, state, Arc::clone(&hub))
         })

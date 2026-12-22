@@ -22,8 +22,8 @@ publish = false
 default-run = "ainoto"
 
 [dependencies]
-aileno = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.3.0", default-features = false }
-aileno-wasm = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.3.0", optional = true }
+aileno = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.3.1", default-features = false }
+aileno-wasm = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.3.1", optional = true }
 axum = { version = "0.7", features = ["ws"] }
 # WebSocket 송수신 분리 (이슈 #40). axum 이 이미 쓰는 크레이트다
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
