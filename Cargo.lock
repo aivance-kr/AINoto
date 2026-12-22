@@ -79,8 +79,8 @@ dependencies = [
 
 [[package]]
 name = "aileno"
-version = "0.3.0"
-source = "git+https://github.com/aivance-kr/AILeno?tag=v0.3.0#cd4a988ea87b335533f9f7f14b2f76c9ce46a44f"
+version = "0.3.1"
+source = "git+https://github.com/aivance-kr/AILeno?tag=v0.3.1#f334a1a7bc63b54941447fad712193afe45a0913"
 dependencies = [
  "argon2",
  "async-trait",
@@ -112,8 +112,8 @@ dependencies = [
 
 [[package]]
 name = "aileno-wasm"
-version = "0.3.0"
-source = "git+https://github.com/aivance-kr/AILeno?tag=v0.3.0#cd4a988ea87b335533f9f7f14b2f76c9ce46a44f"
+version = "0.3.1"
+source = "git+https://github.com/aivance-kr/AILeno?tag=v0.3.1#f334a1a7bc63b54941447fad712193afe45a0913"
 dependencies = [
  "aileno",
  "ainex-core",
@@ -125,8 +125,8 @@ dependencies = [
 
 [[package]]
 name = "ainex-core"
-version = "0.3.0"
-source = "git+https://github.com/aivance-kr/AILeno?tag=v0.3.0#cd4a988ea87b335533f9f7f14b2f76c9ce46a44f"
+version = "0.3.1"
+source = "git+https://github.com/aivance-kr/AILeno?tag=v0.3.1#f334a1a7bc63b54941447fad712193afe45a0913"
 dependencies = [
  "anyhow",
  "arc-swap",

@@ -16,6 +16,7 @@ use serde_json::{json as j, Value};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -663,6 +664,71 @@ async fn sockets_are_refused_before_reading_when_chat_is_off() {
         let addr = c.serve().await;
         let mut s = Sock::open(addr, WS).await;
         s.expect_closed("room_closed", 4404).await;
+    })
+    .await;
+}
+
+// ---- 프로토콜 크기 한도 ----
+
+/// `/chat/ws` 의 프로토콜 한도(64KB)
+const PROTOCOL_LIMIT: usize = 64 * 1024;
+
+/// 본문이 `len` 바이트라고 알리는 텍스트 프레임의 머리만 보낸다 (마스크 키 0, 본문은 보내지 않음).
+async fn announce(s: &mut Sock, len: usize) {
+    let mut head = vec![0x81, 0xFF];
+    head.extend((len as u64).to_be_bytes());
+    head.extend([0; 4]);
+    s.0.get_mut().write_all(&head).await.unwrap();
+}
+
+#[tokio::test]
+async fn oversized_frame_is_cut_before_its_body_is_read() {
+    with_app_exclusive(|c, pool| async move {
+        let _reset = Reset;
+        enable(&pool).await;
+        let addr = c.serve().await;
+        let mut s = Sock::open(addr, WS).await;
+        announce(&mut s, PROTOCOL_LIMIT + 1).await;
+        // 본문을 기다린다면 인증 제한 시간(5초)이 지나야 끊긴다
+        let cut = tokio::time::timeout(Duration::from_secs(2), s.next()).await;
+        let cut = cut.expect("본문을 기다리느라 끊지 않는다");
+        assert!(
+            cut["type"] == "error" || cut.get("closed").is_some(),
+            "{cut}"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn frames_up_to_the_protocol_limit_still_get_the_too_long_notice() {
+    with_app_exclusive(|c, pool| async move {
+        let _reset = Reset;
+        enable(&pool).await;
+        add_room(&pool, "lobby", "member", true).await;
+        let (mut m, _) = member(&c, &pool).await;
+        let addr = c.serve().await;
+
+        let mut s = enter(addr, &mut m, "lobby").await;
+        let text = "a".repeat(PROTOCOL_LIMIT);
+        s.0.send(Message::Text(text)).await.unwrap();
+        s.expect_closed("too_long", 1009).await;
+
+        // 한도를 넘으면 안내 없이 끊긴다. 서버가 먼저 끊으면 전송이 실패할 수 있다
+        let mut s = enter(addr, &mut m, "lobby").await;
+        let text = "a".repeat(PROTOCOL_LIMIT + 1);
+        let _ = s.0.send(Message::Text(text)).await;
+        let end = loop {
+            let v = s.next().await;
+            if v["type"] != "presence" {
+                break v;
+            }
+        };
+        assert!(
+            end.get("closed").is_some() && end["closed"] != 1009,
+            "{end}"
+        );
+        assert_eq!(count_messages(&pool).await, 0);
     })
     .await;
 }

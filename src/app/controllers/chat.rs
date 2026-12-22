@@ -8,7 +8,7 @@ use crate::app::services::chat_hub::{ChatHub, Close, Joined, Person, Ticket};
 use crate::app::services::policy::{self, Viewer};
 use crate::app::services::session_auth::{self, Slot};
 use crate::app::services::{admin_log, chat, i18n, page_visit, site, spam, view_count};
-use crate::framework::core::{AppError, AppResult, AppState, Ctx};
+use crate::framework::core::{AppError, AppResult, AppState, Ctx, WsLimits};
 use crate::framework::db::DbPool;
 use crate::framework::dialect;
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
@@ -160,6 +160,9 @@ pub async fn ticket(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
 
 /// 받는 텍스트 프레임 최대 바이트
 const MAX_FRAME: usize = 8 * 1024;
+/// 프로토콜 수신 한도. 넘으면 본문을 읽지 않고 안내 없이 끊는다.
+/// `MAX_FRAME` 초과 안내(`too_long`)가 계속 나가도록 그보다 크게 잡는다.
+pub const WS_LIMITS: WsLimits = WsLimits::new(64 * 1024);
 /// 끊기 전 안내를 보내는 데 쓰는 최대 시간
 const GOODBYE: Duration = Duration::from_secs(2);
 /// 웹소켓 경로에는 언어 접두사가 없어 기본 언어로 안내한다
