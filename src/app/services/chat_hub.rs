@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tokio::sync::{mpsc, watch};
 
+use crate::app::models::chat::ChatRoom;
 use crate::app::services::email_verification::{generate_token, hash_token};
 
 /// 한 사람이 동시에 들고 있을 수 있는 입장권 수. 넘으면 오래된 것부터 버린다.
@@ -413,6 +414,13 @@ impl ChatHub {
             users.len()
         };
         inner.rooms.iter().map(|(id, r)| (*id, count(r))).collect()
+    }
+
+    /// 주어진 방들의 접속 회원 수. 아무도 없는 방도 0 으로 담는다.
+    pub fn online_in(&self, rooms: &[ChatRoom]) -> HashMap<i64, usize> {
+        let online = self.online_by_room();
+        let count = |r: &ChatRoom| (r.id, online.get(&r.id).copied().unwrap_or(0));
+        rooms.iter().map(count).collect()
     }
 
     /// 전체 접속 회원 수(여러 방에 있어도 한 명)

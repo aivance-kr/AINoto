@@ -8,8 +8,10 @@ use crate::app::services::{chat, chat_admin, policy, site};
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
 use crate::framework::db_value::DbValue;
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
+use axum::response::IntoResponse;
 use serde::Serialize;
+use serde_json::json;
 use std::sync::Arc;
 
 const BASE: &str = "/admin/chat";
@@ -80,6 +82,13 @@ pub async fn index(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
             is_edit => false,
         },
     )
+}
+
+/// `GET /admin/chat/online` — 접속 인원 JSON. 화면이 뜬 뒤 숫자를 다시 맞춘다.
+pub async fn online(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
+    let rooms = chat::all_rooms(&ctx.db).await?;
+    let body = json!({ "total": hub.online_total(), "rooms": hub.online_in(&rooms) });
+    Ok(([(header::CACHE_CONTROL, "no-store")], axum::Json(body)).into_response())
 }
 
 pub async fn edit_form(ctx: Ctx) -> AppResult {

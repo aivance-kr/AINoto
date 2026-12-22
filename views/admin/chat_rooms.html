@@ -3,13 +3,13 @@
 {% block content %}
 <h1>{% if is_edit %}채팅방 수정{% else %}채팅 관리{% endif %}</h1>
 {% if not is_edit %}
-<section class="card chat-switch" aria-labelledby="chat-switch-title">
+<section class="card chat-switch" aria-labelledby="chat-switch-title" data-online-url="/admin/chat/online">
     <h2 id="chat-switch-title">채팅 {% if enabled %}켜짐{% else %}꺼짐{% endif %}</h2>
-    <p class="muted">현재 접속 {{ online }}명 · {% if enabled %}회원이 채팅을 쓸 수 있습니다.{% else %}채팅 화면과 채팅 메뉴가 보이지 않습니다. 방은 지금 미리 만들어 둘 수 있습니다.{% endif %}</p>
+    <p class="muted"><span data-online-total="현재 접속 {count}명">현재 접속 {{ online }}명</span> · {% if enabled %}회원이 채팅을 쓸 수 있습니다.{% else %}채팅 화면과 채팅 메뉴가 보이지 않습니다. 방은 지금 미리 만들어 둘 수 있습니다.{% endif %}</p>
     <form class="inline-form" action="/admin/chat/toggle" method="POST">
         {{ csrf_field() | safe }}
         <input type="hidden" name="enabled" value="{% if enabled %}0{% else %}1{% endif %}">
-        <button type="submit" class="btn{% if enabled %} btn-secondary{% endif %}"{% if enabled and online %} data-confirm="접속 중인 {{ online }}명의 연결이 종료됩니다"{% endif %}>{% if enabled %}채팅 끄기{% else %}채팅 켜기{% endif %}</button>
+        <button type="submit" class="btn{% if enabled %} btn-secondary{% endif %}"{% if enabled %} data-online-confirm="접속 중인 {count}명의 연결이 종료됩니다"{% endif %}{% if enabled and online %} data-confirm="접속 중인 {{ online }}명의 연결이 종료됩니다"{% endif %}>{% if enabled %}채팅 끄기{% else %}채팅 켜기{% endif %}</button>
     </form>
 </section>
 <p><a href="/admin/chat/bans">채팅 차단 관리</a></p>
@@ -25,7 +25,7 @@
             <td>{{ r.name }}</td>
             <td>{% if r.perm == 'admin' %}운영자{% else %}회원{% endif %}</td>
             <td>{% if r.is_active %}사용{% else %}비활성{% endif %}</td>
-            <td class="col-num">{{ online_by_room[r.id]|default(0) }}</td>
+            <td class="col-num" data-online-room="{{ r.id }}">{{ online_by_room[r.id]|default(0) }}</td>
             <td class="col-meta"><a href="/admin/chat/{{ r.id }}/edit" aria-label="{{ r.name }} 수정">수정</a></td>
         </tr>
     {% endfor %}
@@ -91,4 +91,4 @@
     {% if is_edit %}<a class="btn btn-secondary" href="/admin/chat">취소</a>{% endif %}
 </form>
 {% endblock %}
-{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% if not is_edit %}<script src="/public/js/chat-online.js" defer></script>{% endif %}{% endblock %}

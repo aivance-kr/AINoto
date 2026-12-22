@@ -569,6 +569,11 @@ async fn turning_off_closes_everyone_and_counts_are_live() {
         let mut waiting = Sock::open(addr, WS).await;
         let list = m.get("/chat").await;
         assert_eq!(list.body.matches("접속 1명").count(), 2, "{}", list.body);
+        // 목록을 그린 뒤 바뀐 인원은 화면이 따로 물어본다
+        assert!(list.body.contains(r#"data-online-url="/chat/ws/online""#));
+        assert!(page
+            .body
+            .contains(r#"data-online-url="/admin/chat/online""#));
 
         // 비활성으로 바꾼 방만 끊긴다
         let path = format!("/admin/chat/{quiet}");
@@ -601,6 +606,53 @@ async fn turning_off_closes_everyone_and_counts_are_live() {
         s.expect_closed("server_error", 4408).await;
         let r = m.post("/chat/lobby/ticket", &[]).await;
         assert_eq!(r.status, StatusCode::FORBIDDEN);
+    })
+    .await;
+}
+
+/// 방을 나가며 연 화면은 이전 연결이 닫히기 전에 그려진다. 그 뒤에 다시 물으면 줄어 있어야 한다.
+#[tokio::test]
+async fn online_counts_drop_after_leaving_the_room() {
+    with_app_exclusive(|c, pool| async move {
+        let _reset = Reset;
+        enable(&pool).await;
+        let lobby = add_room(&pool, "lobby", "member", true).await;
+        let staff = add_room(&pool, "staff", "admin", true).await;
+        let (mut m, _) = member(&c, &pool).await;
+        let mut root = admin(&c, &pool).await;
+        let (mut chief, _) = admin_member(&c, &pool).await;
+        let addr = c.serve().await;
+        let sock = enter(addr, &mut m, "lobby").await;
+        let _boss = enter(addr, &mut chief, "staff").await;
+
+        let (l, s) = (lobby.to_string(), staff.to_string());
+        let seen = json(&m.get("/chat/ws/online").await.body);
+        // 들어갈 수 없는 방은 있는지도 알리지 않는다
+        assert_eq!(seen, j!({ "rooms": { l.clone(): 1 } }));
+        let all = json(&root.get("/admin/chat/online").await.body);
+        assert_eq!(all["total"], 2);
+        assert_eq!(all["rooms"], j!({ l.clone(): 1, s.clone(): 1 }));
+
+        drop(sock);
+        let mut left = Value::Null;
+        for _ in 0..50 {
+            left = json(&m.get("/chat/ws/online").await.body);
+            if left["rooms"][&l] == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(left, j!({ "rooms": { l.clone(): 0 } }));
+        let all = json(&root.get("/admin/chat/online").await.body);
+        assert_eq!(all["total"], 1);
+        assert_eq!(all["rooms"], j!({ l: 0, s: 1 }));
+
+        let mut guest = c.fresh();
+        let r = guest.get("/chat/ws/online").await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+        root.post("/admin/chat/toggle", &[("enabled", "0")]).await;
+        let r = m.get("/chat/ws/online").await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
     })
     .await;
 }
