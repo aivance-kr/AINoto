@@ -128,6 +128,7 @@ cargo run --no-default-features --features postgres -- serve
 | `BREVO_API_KEY` 또는 `SMTP_HOST` | 메일 발송. 운영에서는 둘 중 하나와 발신 주소가 필수 |
 | `SOCIAL_*` | 소셜 로그인. ID·시크릿을 모두 채운 제공자만 노출 |
 | `GROQ_API_KEY` | 글쓰기 AI 보조. 비우면 기능을 숨김 |
+| `AIVOCA_SITE_SECRET` | AIVoca 채팅 위젯 비밀키. 비우면 위젯을 켤 수 없음 |
 
 ### 빌드 feature
 

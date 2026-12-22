@@ -35,6 +35,16 @@
     </fieldset>
     <p><label for="indexnow_key">IndexNow 키 (8~128자 영문·숫자·-, 비우면 제출하지 않음)</label>
     <input id="indexnow_key" type="text" name="indexnow_key" maxlength="128" value="{{ indexnow_key or '' }}"></p>
+    <fieldset>
+        <legend>AIVoca 채팅 위젯</legend>
+        <p><label><input type="checkbox" name="aivoca_enabled" value="1"{% if aivoca.enabled %} checked{% endif %}> 위젯 켜기</label></p>
+        <p><label for="aivoca_server_url">채팅 서버 주소 (경로 없이 https://호스트)</label>
+        <input id="aivoca_server_url" type="text" name="aivoca_server_url" maxlength="300" value="{{ aivoca.server_url or '' }}"></p>
+        <p><label for="aivoca_site_key">사이트 키 (영문·숫자 40자 이하)</label>
+        <input id="aivoca_site_key" type="text" name="aivoca_site_key" maxlength="40" value="{{ aivoca.site_key or '' }}"></p>
+        <p>비밀키: <strong>{{ "설정됨" if aivoca.has_secret else "설정 안 됨" }}</strong> (서버 <code>.env</code> 의 <code>AIVOCA_SITE_SECRET</code>, 바꾸면 재시작)</p>
+        <p>내장 채팅과 따로 켜고 끕니다. 화면에 반영되기까지 최대 5초 걸릴 수 있습니다.</p>
+    </fieldset>
     <button type="submit" class="btn">저장</button>
 </form>
 {% endblock %}

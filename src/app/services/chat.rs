@@ -14,7 +14,7 @@ use serde::Serialize;
 /// 한 번에 보여 주는 메시지 수(첫 화면·이전 기록 공통)
 pub const PAGE_SIZE: usize = 50;
 /// 방 주소로 쓸 수 없는 슬러그. `/chat/ws` 는 웹소켓 경로로 쓴다(이슈 #40)
-const RESERVED_SLUGS: [&str; 1] = ["ws"];
+const RESERVED_SLUGS: [&str; 2] = ["ws", "token"];
 
 pub fn is_reserved_slug(slug: &str) -> bool {
     RESERVED_SLUGS.iter().any(|r| slug.eq_ignore_ascii_case(r))

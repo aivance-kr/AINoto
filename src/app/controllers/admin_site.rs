@@ -1,7 +1,7 @@
 //! 운영자 사이트 설정 (이슈 #153): 사이트명·로고·푸터·SNS·업로드 한도·IndexNow 키. 인증은 `/admin` 그룹의 AdminFilter 가 맡는다.
 
 use crate::app::jobs::index_now;
-use crate::app::services::{seo, site, upload};
+use crate::app::services::{aivoca, seo, site, upload};
 use crate::framework::core::{AppResult, Ctx};
 use serde::Serialize;
 
@@ -66,6 +66,12 @@ pub async fn index(ctx: Ctx) -> AppResult {
             sns_rows,
             limit_rows,
             indexnow_key => s.options.get(site::KEY_INDEXNOW),
+            aivoca => minijinja::context! {
+                enabled => s.options.get(site::KEY_AIVOCA_ENABLED).is_some_and(|v| v == "1"),
+                server_url => s.options.get(site::KEY_AIVOCA_SERVER_URL),
+                site_key => s.options.get(site::KEY_AIVOCA_SITE_KEY),
+                has_secret => aivoca::secret().is_some(),
+            },
             default_name => crate::framework::config::AppConfig::get().app_name.clone(),
         },
     )
@@ -115,6 +121,28 @@ pub async fn update(ctx: Ctx) -> AppResult {
         .await;
     }
     options.push((site::KEY_INDEXNOW, Some(indexnow)));
+    let server_url = match aivoca::validate_server_url(&get(site::KEY_AIVOCA_SERVER_URL)) {
+        Ok(v) => v,
+        Err(m) => return back(&ctx, "error", m).await,
+    };
+    let site_key = match aivoca::validate_site_key(&get(site::KEY_AIVOCA_SITE_KEY)) {
+        Ok(v) => v,
+        Err(m) => return back(&ctx, "error", m).await,
+    };
+    let aivoca_on = get(site::KEY_AIVOCA_ENABLED) == "1";
+    if aivoca_on {
+        let missing = aivoca::missing(server_url.as_deref(), site_key.as_deref());
+        if !missing.is_empty() {
+            let msg = format!(
+                "AIVoca 채팅 위젯을 켜려면 다음 설정이 필요합니다: {}",
+                missing.join(", ")
+            );
+            return back(&ctx, "error", &msg).await;
+        }
+    }
+    options.push((site::KEY_AIVOCA_ENABLED, aivoca_on.then(|| "1".to_string())));
+    options.push((site::KEY_AIVOCA_SERVER_URL, server_url));
+    options.push((site::KEY_AIVOCA_SITE_KEY, site_key));
     let new_logo = ctx.file("logo").filter(|f| !f.filename.is_empty());
     if let Some(f) = new_logo {
         if let Err(m) = site::validate_logo(f) {

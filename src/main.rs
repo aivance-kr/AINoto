@@ -8,9 +8,9 @@ mod resources;
 pub use aileno as framework;
 
 use app::filters::{
-    admin_filter::AdminFilter, admin_log::AdminLogFilter, auth_filter::AuthFilter,
-    ip_block::IpBlockFilter, site_sync::SiteSyncFilter, theme_sync::ThemeSyncFilter,
-    visit_stats::VisitStatsFilter,
+    admin_filter::AdminFilter, admin_log::AdminLogFilter, aivoca_widget::AivocaWidgetFilter,
+    auth_filter::AuthFilter, ip_block::IpBlockFilter, site_sync::SiteSyncFilter,
+    theme_sync::ThemeSyncFilter, visit_stats::VisitStatsFilter,
 };
 use app::services::chat_hub::{ChatHub, Limits as ChatLimits};
 use framework::{
@@ -64,6 +64,8 @@ fn routes(app: App, config: &AppConfig) -> App {
         .global_filter(theme_sync)
         // 사이트 설정·메뉴도 다른 인스턴스의 변경을 최대 5초 안에 따라간다(이슈 #153)
         .global_filter(site_sync)
+        // 채팅 위젯 스크립트 삽입(이슈 #51). 설정을 맞춘 뒤, 그룹 필터가 끝난 응답에 넣는다
+        .global_filter(AivocaWidgetFilter::boxed())
         // 홈
         .get("/", app::controllers::home::index)
         // 회원가입 + 이메일 인증 (이슈 #70)
@@ -264,6 +266,8 @@ fn routes(app: App, config: &AppConfig) -> App {
         .get("/og/:file", app::controllers::seo::og_image)
         // 시리즈(연재) (이슈 #138). 목록·상세는 공개, 생성·수정·삭제 권한은 컨트롤러가 판정한다
         .get("/chat", with_hub(hub, app::controllers::chat::index))
+        // AIVoca 위젯용 회원 토큰(이슈 #51)
+        .post("/chat/token", app::controllers::aivoca::token)
         .get(
             "/chat/ws/online",
             with_hub(hub, app::controllers::chat::online),
