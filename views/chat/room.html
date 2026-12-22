@@ -4,25 +4,40 @@
 <p><a href="/chat">{{ t(lang, 'chat.back_to_list') }}</a></p>
 <h1>{{ room.name }}</h1>
 {% if room.description %}<p class="muted">{{ room.description }}</p>{% endif %}
-<div class="chat-log" id="chat-log" role="region" tabindex="0" aria-label="{{ t(lang, 'chat.log_label', name=room.name) }}"
-     data-url="/chat/{{ room.slug }}/messages" data-deleted="{{ t(lang, 'chat.deleted_message') }}" data-error="{{ t(lang, 'chat.load_failed') }}">
-    {% if has_more %}
-    <p class="chat-more" id="chat-more" hidden><button type="button" class="btn btn-secondary">{{ t(lang, 'chat.load_older') }}</button></p>
-    <p class="chat-status error" id="chat-status" role="alert"></p>
-    {% endif %}
-    {% if messages %}
-    <ol class="chat-messages" id="chat-messages">
-        {% for m in messages %}
-        <li class="chat-message" data-id="{{ m.id }}">
-            <span class="chat-author">{{ m.nickname }}</span>
-            <time class="chat-time muted">{{ m.created_at }}</time>
-            <p class="chat-text{% if m.deleted %} chat-deleted{% endif %}">{% if m.deleted %}{{ t(lang, 'chat.deleted_message') }}{% else %}{{ m.content }}{% endif %}</p>
-        </li>
-        {% endfor %}
-    </ol>
-    {% else %}
-    <p class="empty">{{ t(lang, 'chat.room_empty') }}</p>
-    {% endif %}
+<noscript><p class="alert alert-error">{{ t(lang, 'chat.noscript') }}</p></noscript>
+<div class="chat" id="chat" data-url="/chat/{{ room.slug }}" data-ws="/chat/ws" data-max="{{ max_chars }}"
+     {%- for k in ['deleted_message', 'load_failed', 'status_connecting', 'status_online', 'status_retry', 'status_stopped', 'online', 'sending', 'not_sent', 'retry', 'discard', 'delete', 'delete_confirm', 'new_count', 'joined', 'left', 'reset_notice', 'ws.empty', 'ws.too_long'] %} data-{{ k|replace('ws.', '') }}="{{ t(lang, 'chat.' ~ k) }}"{% endfor %}>
+    <div class="chat-bar" id="chat-bar" hidden>
+        <p class="chat-state" id="chat-state" role="status"></p>
+        <details class="chat-people">
+            <summary id="chat-online">{{ t(lang, 'chat.presence_label') }}</summary>
+            <ul id="chat-people" aria-label="{{ t(lang, 'chat.presence_label') }}"></ul>
+        </details>
+    </div>
+    {# 새 메시지 낭독은 #chat-announce 가 모아서 한다. 목록이 직접 읽으면 버튼·시각까지 모두 읽는다 #}
+    <div class="chat-log" id="chat-log" role="log" aria-live="off" tabindex="0" aria-label="{{ t(lang, 'chat.log_label', name=room.name) }}">
+        <p class="chat-more" id="chat-more" data-more="{% if has_more %}1{% endif %}" hidden><button type="button" class="btn btn-secondary">{{ t(lang, 'chat.load_older') }}</button></p>
+        <p class="chat-status error" id="chat-status" role="alert"></p>
+        <ol class="chat-messages" id="chat-messages">
+            {% for m in messages %}
+            <li class="chat-message" data-id="{{ m.id }}" data-user="{{ m.user_id }}" data-at="{{ m.created_at }}">
+                <span class="chat-author">{{ m.nickname }}</span>
+                <time class="chat-time muted">{{ m.created_at }}</time>
+                <p class="chat-text{% if m.deleted %} chat-deleted{% endif %}">{% if m.deleted %}{{ t(lang, 'chat.deleted_message') }}{% else %}{{ m.content }}{% endif %}</p>
+            </li>
+            {% endfor %}
+        </ol>
+        <p class="empty" id="chat-empty"{% if messages %} hidden{% endif %}>{{ t(lang, 'chat.room_empty') }}</p>
+    </div>
+    <p class="sr-only" id="chat-announce" aria-live="polite"></p>
+    <form class="chat-form" id="chat-form" hidden>
+        <button type="button" class="btn btn-sm chat-jump" id="chat-jump" hidden>{{ t(lang, 'chat.new_messages') }}</button>
+        <p class="error" id="chat-error" role="alert"></p>
+        <label class="sr-only" for="chat-input">{{ t(lang, 'chat.input_label') }}</label>
+        <textarea id="chat-input" rows="1" autocomplete="off" enterkeyhint="send" aria-describedby="chat-hint"></textarea>
+        <button type="submit" class="btn">{{ t(lang, 'chat.send') }}</button>
+        <small class="chat-hint muted" id="chat-hint">{{ t(lang, 'chat.input_hint') }}</small>
+    </form>
 </div>
 {% endblock %}
 {% block scripts %}<script src="/public/js/chat.js" defer></script>{% endblock %}

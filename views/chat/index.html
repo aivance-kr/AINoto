@@ -8,7 +8,7 @@
     {% for r in rooms %}
     <li class="chat-room">
         <a class="chat-room-name" href="/chat/{{ r.slug }}">{{ r.name }}</a>
-        <span class="chat-room-online muted">{{ t(lang, 'chat.online', count=0) }}</span>
+        <span class="chat-room-online muted">{{ t(lang, 'chat.online', count=online[r.id]|default(0)) }}</span>
         {% if r.description %}<p class="chat-room-desc muted">{{ r.description }}</p>{% endif %}
     </li>
     {% endfor %}

@@ -3,12 +3,14 @@
 
 use crate::app::controllers::board::valid_slug;
 use crate::app::models::chat::ChatRoom;
+use crate::app::services::chat_hub::{ChatHub, Close};
 use crate::app::services::{chat, policy, site};
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
 use crate::framework::db_value::DbValue;
 use axum::http::StatusCode;
 use serde::Serialize;
+use std::sync::Arc;
 
 const BASE: &str = "/admin/chat";
 const VIEW: &str = "admin/chat_rooms.html";
@@ -60,15 +62,15 @@ async fn load(ctx: &Ctx) -> Result<ChatRoom, AppError> {
     Ok(ChatRoom::find(&ctx.db, id).await?.ok_or(NOT_FOUND)?)
 }
 
-pub async fn index(ctx: Ctx) -> AppResult {
+pub async fn index(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
     let rooms = chat::all_rooms(&ctx.db).await?;
     ctx.view(
         VIEW,
         minijinja::context! {
             rooms => rooms,
             enabled => site::chat_enabled(),
-            // 접속 집계는 실시간 연결(이슈 #40)에서 붙는다
-            online => 0,
+            online => hub.online_total(),
+            online_by_room => hub.online_by_room(),
             v => FormVals::default(),
             action => BASE,
             is_edit => false,
@@ -167,7 +169,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
     ctx.redirect(BASE)
 }
 
-pub async fn update(ctx: Ctx) -> AppResult {
+pub async fn update(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
     let room = load(&ctx).await?;
     let rule = format!("required|unique[chat_rooms.slug,{}]", room.id);
     let (slug, vals) = match validate(&ctx, &rule).await? {
@@ -180,6 +182,12 @@ pub async fn update(ctx: Ctx) -> AppResult {
         }
         return Err(e);
     }
+    if ctx.post("is_active").map(|s| s.as_str()) != Some("1") {
+        hub.kick_room(room.id, Close::CLOSED);
+    } else if ctx.post("perm").map(|s| s.trim()) != Some(room.perm.as_str()) {
+        // 다시 붙을 때 새 권한으로 판정받는다
+        hub.kick_room(room.id, Close::RECONNECT);
+    }
     ctx.session
         .set_flashdata("success", "채팅방을 저장했습니다.")
         .await?;
@@ -187,7 +195,7 @@ pub async fn update(ctx: Ctx) -> AppResult {
 }
 
 /// `POST /admin/chat/toggle` — `enabled=1|0`. 뒤집기가 아니라 원하는 상태를 받아 두 번 눌러도 결과가 같다.
-pub async fn toggle(ctx: Ctx) -> AppResult {
+pub async fn toggle(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
     let (value, msg) = match ctx.post("enabled").map(|s| s.as_str()) {
         Some("1") => (Some("1"), "채팅을 켰습니다."),
         Some("0") => (None, "채팅을 껐습니다. 방과 대화 기록은 그대로 남습니다."),
@@ -195,6 +203,10 @@ pub async fn toggle(ctx: Ctx) -> AppResult {
     };
     site::set_setting(&ctx.db, site::KEY_CHAT_ENABLED, value).await?;
     site::refresh(&ctx.db).await?;
+    if value.is_none() {
+        // 설정을 먼저 끈 뒤 끊어야 그 사이 새로 들어오는 연결이 남지 않는다
+        hub.kick_all(Close::CLOSED);
+    }
     ctx.session.set_flashdata("success", msg).await?;
     ctx.redirect(BASE)
 }

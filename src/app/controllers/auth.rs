@@ -3,6 +3,7 @@
 use crate::app::jobs::send_mail::SendMailJob;
 use crate::app::services::admin_totp as totp;
 use crate::app::services::auth::{percent_encode, referer_path, safe_next, verify_password};
+use crate::app::services::chat_hub::{ChatHub, Close};
 use crate::app::services::email_verification as ev;
 use crate::app::services::policy::{viewer, Viewer};
 use crate::app::services::social_config::enabled_providers;
@@ -14,6 +15,7 @@ use crate::framework::{
     core::{AppError, AppResult, Ctx},
     rate_limit::LoginThrottle,
 };
+use std::sync::Arc;
 
 /// 2단계 인증을 마친 뒤 이동할 경로
 pub(super) const PENDING_NEXT_KEY: &str = "totp_pending_next";
@@ -364,7 +366,8 @@ pub async fn login(ctx: Ctx) -> AppResult {
 }
 
 /// POST /logout (CSRF 는 전역 필터가 검사)
-pub async fn logout(ctx: Ctx) -> AppResult {
+pub async fn logout(ctx: Ctx, hub: Arc<ChatHub>) -> AppResult {
+    let user_id = ctx.session.get::<i64>("user_id").await;
     // 운영자 세션(`admin_id`)이 함께 있으면 사용자 로그인(`user_id`)만 지운다
     if ctx.session.get::<i64>("admin_id").await.is_some() {
         session_auth::clear(&ctx.session, Slot::User).await?;
@@ -372,6 +375,10 @@ pub async fn logout(ctx: Ctx) -> AppResult {
         ctx.session.regenerate().await?;
     } else {
         ctx.session.destroy().await;
+    }
+    // 세션을 지운 뒤에 채팅 연결을 끊는다. 다른 기기는 살아 있는 세션으로 곧바로 다시 붙는다
+    if let Some(user_id) = user_id {
+        hub.kick_user(user_id, None, Close::AUTH);
     }
     ctx.redirect("/")
 }
