@@ -16,6 +16,7 @@ use serde_json::{json as j, Value};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -568,6 +569,11 @@ async fn turning_off_closes_everyone_and_counts_are_live() {
         let mut waiting = Sock::open(addr, WS).await;
         let list = m.get("/chat").await;
         assert_eq!(list.body.matches("접속 1명").count(), 2, "{}", list.body);
+        // 목록을 그린 뒤 바뀐 인원은 화면이 따로 물어본다
+        assert!(list.body.contains(r#"data-online-url="/chat/ws/online""#));
+        assert!(page
+            .body
+            .contains(r#"data-online-url="/admin/chat/online""#));
 
         // 비활성으로 바꾼 방만 끊긴다
         let path = format!("/admin/chat/{quiet}");
@@ -600,6 +606,53 @@ async fn turning_off_closes_everyone_and_counts_are_live() {
         s.expect_closed("server_error", 4408).await;
         let r = m.post("/chat/lobby/ticket", &[]).await;
         assert_eq!(r.status, StatusCode::FORBIDDEN);
+    })
+    .await;
+}
+
+/// 방을 나가며 연 화면은 이전 연결이 닫히기 전에 그려진다. 그 뒤에 다시 물으면 줄어 있어야 한다.
+#[tokio::test]
+async fn online_counts_drop_after_leaving_the_room() {
+    with_app_exclusive(|c, pool| async move {
+        let _reset = Reset;
+        enable(&pool).await;
+        let lobby = add_room(&pool, "lobby", "member", true).await;
+        let staff = add_room(&pool, "staff", "admin", true).await;
+        let (mut m, _) = member(&c, &pool).await;
+        let mut root = admin(&c, &pool).await;
+        let (mut chief, _) = admin_member(&c, &pool).await;
+        let addr = c.serve().await;
+        let sock = enter(addr, &mut m, "lobby").await;
+        let _boss = enter(addr, &mut chief, "staff").await;
+
+        let (l, s) = (lobby.to_string(), staff.to_string());
+        let seen = json(&m.get("/chat/ws/online").await.body);
+        // 들어갈 수 없는 방은 있는지도 알리지 않는다
+        assert_eq!(seen, j!({ "rooms": { l.clone(): 1 } }));
+        let all = json(&root.get("/admin/chat/online").await.body);
+        assert_eq!(all["total"], 2);
+        assert_eq!(all["rooms"], j!({ l.clone(): 1, s.clone(): 1 }));
+
+        drop(sock);
+        let mut left = Value::Null;
+        for _ in 0..50 {
+            left = json(&m.get("/chat/ws/online").await.body);
+            if left["rooms"][&l] == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(left, j!({ "rooms": { l.clone(): 0 } }));
+        let all = json(&root.get("/admin/chat/online").await.body);
+        assert_eq!(all["total"], 1);
+        assert_eq!(all["rooms"], j!({ l: 0, s: 1 }));
+
+        let mut guest = c.fresh();
+        let r = guest.get("/chat/ws/online").await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+        root.post("/admin/chat/toggle", &[("enabled", "0")]).await;
+        let r = m.get("/chat/ws/online").await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
     })
     .await;
 }
@@ -663,6 +716,71 @@ async fn sockets_are_refused_before_reading_when_chat_is_off() {
         let addr = c.serve().await;
         let mut s = Sock::open(addr, WS).await;
         s.expect_closed("room_closed", 4404).await;
+    })
+    .await;
+}
+
+// ---- 프로토콜 크기 한도 ----
+
+/// `/chat/ws` 의 프로토콜 한도(64KB)
+const PROTOCOL_LIMIT: usize = 64 * 1024;
+
+/// 본문이 `len` 바이트라고 알리는 텍스트 프레임의 머리만 보낸다 (마스크 키 0, 본문은 보내지 않음).
+async fn announce(s: &mut Sock, len: usize) {
+    let mut head = vec![0x81, 0xFF];
+    head.extend((len as u64).to_be_bytes());
+    head.extend([0; 4]);
+    s.0.get_mut().write_all(&head).await.unwrap();
+}
+
+#[tokio::test]
+async fn oversized_frame_is_cut_before_its_body_is_read() {
+    with_app_exclusive(|c, pool| async move {
+        let _reset = Reset;
+        enable(&pool).await;
+        let addr = c.serve().await;
+        let mut s = Sock::open(addr, WS).await;
+        announce(&mut s, PROTOCOL_LIMIT + 1).await;
+        // 본문을 기다린다면 인증 제한 시간(5초)이 지나야 끊긴다
+        let cut = tokio::time::timeout(Duration::from_secs(2), s.next()).await;
+        let cut = cut.expect("본문을 기다리느라 끊지 않는다");
+        assert!(
+            cut["type"] == "error" || cut.get("closed").is_some(),
+            "{cut}"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn frames_up_to_the_protocol_limit_still_get_the_too_long_notice() {
+    with_app_exclusive(|c, pool| async move {
+        let _reset = Reset;
+        enable(&pool).await;
+        add_room(&pool, "lobby", "member", true).await;
+        let (mut m, _) = member(&c, &pool).await;
+        let addr = c.serve().await;
+
+        let mut s = enter(addr, &mut m, "lobby").await;
+        let text = "a".repeat(PROTOCOL_LIMIT);
+        s.0.send(Message::Text(text)).await.unwrap();
+        s.expect_closed("too_long", 1009).await;
+
+        // 한도를 넘으면 안내 없이 끊긴다. 서버가 먼저 끊으면 전송이 실패할 수 있다
+        let mut s = enter(addr, &mut m, "lobby").await;
+        let text = "a".repeat(PROTOCOL_LIMIT + 1);
+        let _ = s.0.send(Message::Text(text)).await;
+        let end = loop {
+            let v = s.next().await;
+            if v["type"] != "presence" {
+                break v;
+            }
+        };
+        assert!(
+            end.get("closed").is_some() && end["closed"] != 1009,
+            "{end}"
+        );
+        assert_eq!(count_messages(&pool).await, 0);
     })
     .await;
 }

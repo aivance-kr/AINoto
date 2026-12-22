@@ -183,6 +183,7 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .post("/chat", ach::store)
                 .post("/chat/toggle", with_hub(hub, ach::toggle))
                 .post("/chat/retention", ach::retention)
+                .get("/chat/online", with_hub(hub, ach::online))
                 .get("/chat/bans", acb::index)
                 .post("/chat/bans", with_hub(hub, acb::store))
                 .post("/chat/bans/:id/delete", acb::delete)
@@ -263,7 +264,11 @@ fn routes(app: App, config: &AppConfig) -> App {
         .get("/og/:file", app::controllers::seo::og_image)
         // 시리즈(연재) (이슈 #138). 목록·상세는 공개, 생성·수정·삭제 권한은 컨트롤러가 판정한다
         .get("/chat", with_hub(hub, app::controllers::chat::index))
-        .ws("/chat/ws", {
+        .get(
+            "/chat/ws/online",
+            with_hub(hub, app::controllers::chat::online),
+        )
+        .ws_with_limits("/chat/ws", app::controllers::chat::WS_LIMITS, {
             let hub = Arc::clone(hub);
             move |ws, state| app::controllers::chat::socket(ws, state, Arc::clone(&hub))
         })
