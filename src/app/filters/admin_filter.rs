@@ -1,4 +1,4 @@
-use crate::app::filters::aivoca_widget::ADMIN_MARK;
+use crate::app::filters::aivoca_widget::mark_no_widget;
 use crate::app::services::policy::Viewer;
 use crate::app::services::session_auth::{self, Slot};
 use crate::framework::core::{AppSession, BoxedFilter, Filter};
@@ -76,8 +76,7 @@ impl Filter for AdminFilter {
 
     async fn after(&self, res: &mut Response) {
         // 채팅 위젯을 넣지 않게 표시한다. 전역 AivocaWidgetFilter 가 확인하고 뗀다(이슈 #51)
-        res.headers_mut()
-            .insert(ADMIN_MARK, HeaderValue::from_static("1"));
+        mark_no_widget(res);
         res.headers_mut()
             .insert("x-robots-tag", HeaderValue::from_static(NOINDEX));
     }

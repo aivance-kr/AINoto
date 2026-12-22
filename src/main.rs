@@ -8,9 +8,14 @@ mod resources;
 pub use aileno as framework;
 
 use app::filters::{
-    admin_filter::AdminFilter, admin_log::AdminLogFilter, aivoca_widget::AivocaWidgetFilter,
-    auth_filter::AuthFilter, ip_block::IpBlockFilter, site_sync::SiteSyncFilter,
-    theme_sync::ThemeSyncFilter, visit_stats::VisitStatsFilter,
+    admin_filter::AdminFilter,
+    admin_log::AdminLogFilter,
+    aivoca_widget::{no_widget, AivocaWidgetFilter, NoWidgetFilter},
+    auth_filter::AuthFilter,
+    ip_block::IpBlockFilter,
+    site_sync::SiteSyncFilter,
+    theme_sync::ThemeSyncFilter,
+    visit_stats::VisitStatsFilter,
 };
 use app::services::chat_hub::{ChatHub, Limits as ChatLimits};
 use framework::{
@@ -68,20 +73,36 @@ fn routes(app: App, config: &AppConfig) -> App {
         .global_filter(AivocaWidgetFilter::boxed())
         // 홈
         .get("/", app::controllers::home::index)
+        // `no_widget`: 비밀번호·토큰을 다루는 화면에는 채팅 위젯을 넣지 않는다(이슈 #51)
         // 회원가입 + 이메일 인증 (이슈 #70)
-        .get("/register", app::controllers::auth::register_form)
-        .post("/register", app::controllers::auth::register)
-        .get("/verify-email", app::controllers::auth::verify_email)
-        .get("/verify-email/resend", app::controllers::auth::resend_form)
-        .post("/verify-email/resend", app::controllers::auth::resend)
+        .get(
+            "/register",
+            no_widget(app::controllers::auth::register_form),
+        )
+        .post("/register", no_widget(app::controllers::auth::register))
+        .get(
+            "/verify-email",
+            no_widget(app::controllers::auth::verify_email),
+        )
+        .get(
+            "/verify-email/resend",
+            no_widget(app::controllers::auth::resend_form),
+        )
+        .post(
+            "/verify-email/resend",
+            no_widget(app::controllers::auth::resend),
+        )
         // 로그인/로그아웃 (이슈 #71)
-        .get("/login", app::controllers::auth::login_form)
-        .post("/login", app::controllers::auth::login)
+        .get("/login", no_widget(app::controllers::auth::login_form))
+        .post("/login", no_widget(app::controllers::auth::login))
         // 2단계 인증이 켜진 운영자가 사용자 로그인으로 들어올 때의 두 번째 단계
-        .get("/login/totp", app::controllers::admin_totp::user_login_form)
+        .get(
+            "/login/totp",
+            no_widget(app::controllers::admin_totp::user_login_form),
+        )
         .post(
             "/login/totp",
-            app::controllers::admin_totp::user_login_verify,
+            no_widget(app::controllers::admin_totp::user_login_verify),
         )
         .post("/logout", with_hub(hub, app::controllers::auth::logout))
         // 소셜 로그인 시작·콜백 (이슈 #145). 미설정·미지원 제공자는 404
@@ -96,18 +117,30 @@ fn routes(app: App, config: &AppConfig) -> App {
             "/newsletter/subscribe",
             app::controllers::newsletter::subscribe,
         )
-        .get("/newsletter/confirm", app::controllers::newsletter::confirm)
+        .get(
+            "/newsletter/confirm",
+            no_widget(app::controllers::newsletter::confirm),
+        )
         .get(
             "/newsletter/unsubscribe",
-            app::controllers::newsletter::unsubscribe,
+            no_widget(app::controllers::newsletter::unsubscribe),
         )
         // 비밀번호 찾기 · 재설정 (이슈 #72)
-        .get("/password/forgot", app::controllers::auth::forgot_form)
-        .post("/password/forgot", app::controllers::auth::forgot)
-        .get("/password/reset", app::controllers::auth::reset_form)
-        .post("/password/reset", app::controllers::auth::reset)
+        .get(
+            "/password/forgot",
+            no_widget(app::controllers::auth::forgot_form),
+        )
+        .post(
+            "/password/forgot",
+            no_widget(app::controllers::auth::forgot),
+        )
+        .get(
+            "/password/reset",
+            no_widget(app::controllers::auth::reset_form),
+        )
+        .post("/password/reset", no_widget(app::controllers::auth::reset))
         // 회원정보 수정 · 탈퇴 (이슈 #73)
-        .group("/me", &[auth], |g| {
+        .group("/me", &[auth, NoWidgetFilter::boxed()], |g| {
             use app::controllers::me as m;
             g.get("/", m::index)
                 .post("/nickname", m::update_nickname)
@@ -313,7 +346,7 @@ fn routes(app: App, config: &AppConfig) -> App {
         // 동적 페이지 (이슈 #153). 공개(활성)만
         .get("/page/:slug", app::controllers::page::show)
         // 미리보기 공유 링크 (이슈 #135). 발급·폐기는 작성자·운영자만, `/p/:token` 은 토큰이 곧 권한이다
-        .get("/p/:token", app::controllers::preview::show)
+        .get("/p/:token", no_widget(app::controllers::preview::show))
         .post("/b/:slug/:id/preview", app::controllers::preview::issue)
         .post(
             "/b/:slug/:id/preview/:tid/revoke",

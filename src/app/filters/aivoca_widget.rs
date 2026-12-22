@@ -2,16 +2,52 @@
 //! 템플릿이 아니라 완성된 HTML 응답에 넣는다. 전역 필터 중 마지막에 건다.
 
 use crate::app::services::aivoca;
-use crate::framework::core::Filter;
+use crate::framework::core::{AppResult, Ctx, Filter};
 use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body, HttpBody},
     http::{header, HeaderName, HeaderValue, StatusCode},
     response::Response,
 };
+use std::{future::Future, pin::Pin};
 
-/// `after` 는 요청 경로를 모른다. AdminFilter 가 운영자 응답에 붙이고 이 필터가 떼는 내부 표시.
-pub const ADMIN_MARK: HeaderName = HeaderName::from_static("x-ainoto-admin-page");
+/// `after` 는 요청 경로를 모른다. 위젯을 넣지 않을 응답에 붙이고 이 필터가 떼는 내부 표시.
+/// 운영자 화면은 AdminFilter, 비밀번호·토큰을 다루는 화면은 아래 두 가지가 붙인다.
+const NO_WIDGET: HeaderName = HeaderName::from_static("x-ainoto-no-widget");
+
+pub fn mark_no_widget(res: &mut Response) {
+    res.headers_mut()
+        .insert(NO_WIDGET, HeaderValue::from_static("1"));
+}
+
+/// 그룹 전체에서 위젯을 뺀다
+#[derive(Default)]
+pub struct NoWidgetFilter;
+
+#[async_trait]
+impl Filter for NoWidgetFilter {
+    async fn after(&self, res: &mut Response) {
+        mark_no_widget(res);
+    }
+}
+
+/// 핸들러 하나에서 위젯을 뺀다. 외부 스크립트가 입력 중인 비밀번호나 주소의 토큰을 읽지 못하게 한다.
+pub fn no_widget<F, Fut>(
+    handler: F,
+) -> impl Fn(Ctx) -> Pin<Box<dyn Future<Output = AppResult> + Send>> + Clone + Send + Sync + 'static
+where
+    F: Fn(Ctx) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = AppResult> + Send + 'static,
+{
+    move |ctx| {
+        let page = handler(ctx);
+        Box::pin(async move {
+            let mut res = page.await?;
+            mark_no_widget(&mut res);
+            Ok(res)
+        })
+    }
+}
 
 #[derive(Default)]
 pub struct AivocaWidgetFilter;
@@ -30,8 +66,8 @@ fn is_plain_html(res: &Response) -> bool {
 #[async_trait]
 impl Filter for AivocaWidgetFilter {
     async fn after(&self, res: &mut Response) {
-        let admin = res.headers_mut().remove(ADMIN_MARK).is_some();
-        if admin || !is_plain_html(res) {
+        let excluded = res.headers_mut().remove(NO_WIDGET).is_some();
+        if excluded || !is_plain_html(res) {
             return;
         }
         let Some(cfg) = aivoca::config() else {

@@ -134,7 +134,7 @@ async fn script_is_inserted_into_public_pages_only() {
         assert_eq!(scripts(&guest.get("/").await.body), 0, "꺼짐");
         enable(&pool).await;
 
-        for path in ["/", "/login"] {
+        for path in ["/", "/newsletter"] {
             let r = guest.get(path).await;
             assert_eq!(r.status, StatusCode::OK);
             assert_eq!(scripts(&r.body), 1, "{path}");
@@ -164,6 +164,25 @@ async fn script_is_inserted_into_public_pages_only() {
             assert_eq!(scripts(&r.body), 0, "{path}");
         }
         assert_eq!(scripts(&guest.get("/admin/login").await.body), 0);
+        // 비밀번호·토큰을 다루는 화면에도 넣지 않는다
+        for path in [
+            "/login",
+            "/register",
+            "/verify-email/resend",
+            "/password/forgot",
+        ] {
+            let r = guest.get(path).await;
+            assert_eq!((r.status, scripts(&r.body)), (StatusCode::OK, 0), "{path}");
+        }
+        let (mut m, _) = member(&c, &pool).await;
+        for (path, want) in [("/", 1), ("/me", 0), ("/me/withdraw", 0)] {
+            let r = m.get(path).await;
+            assert_eq!(
+                (r.status, scripts(&r.body)),
+                (StatusCode::OK, want),
+                "{path}"
+            );
+        }
     })
     .await;
 }
