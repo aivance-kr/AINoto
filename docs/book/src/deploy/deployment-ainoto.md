@@ -12,7 +12,9 @@ AINoto 저장소(`aivance-kr/AINoto`)가 직접 운영 서버의 `~/AINoto` 로 
 | `.env` | `~/AILeno/.env` | `~/AINoto/.env` |
 | 배포 스크립트 | `deploy/deploy.sh` | `deploy/deploy-ainoto.sh` |
 
-필요한 설정: secrets `DEPLOY_HOST`/`DEPLOY_USER`/`DEPLOY_SSH_KEY`/`DEPLOY_PORT`/`DEPLOY_PATH`(서버 체크아웃 경로), 변수 `AINOTO_DB`(선택), environment `production`.
+필요한 설정: secrets `DEPLOY_USER`/`DEPLOY_SSH_KEY`/`DEPLOY_PATH`(서버 체크아웃 경로)/`TS_OAUTH_CLIENT_ID`/`TS_AUDIENCE`/`SSH_TAILNET_HOST`(서버의 Tailscale IP)/`SSH_HOST_FINGERPRINT`(서버 SSH 호스트 키의 ECDSA 지문), 변수 `AINOTO_DB`(선택), environment `production`(배포 브랜치를 `main` 으로 제한).
+
+러너는 GitHub 호스팅(`ubuntu-latest`)이고 배포 때만 Tailscale 로 사설망에 임시로 붙습니다. Tailscale 자격 증명은 `aivance-kr` 저장소들이 하나를 함께 씁니다(Subject `repo:aivance-kr@308968254/*:environment:production`, scope `auth_keys`, 태그 `tag:aicopia-deploy`). 뒤의 네 secret 중 하나라도 없으면 배포는 빌드 전에 실패합니다.
 
 > ⚠️ **마이그레이션 포함 배포**: 앱이 기동할 때 `AUTO_MIGRATE=true` 면 마이그레이션이 적용됩니다. 기존 마이그레이션 파일 내용을 바꾸면 `_sqlx_migrations` 체크섬이 달라져 기동에 실패하므로 절대 수정하지 말고 새 파일만 추가하세요. 저장소 이전 전후로 파일 내용은 바이트 단위로 같아야 합니다.
 
