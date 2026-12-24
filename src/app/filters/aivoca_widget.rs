@@ -1,6 +1,7 @@
 //! AIVoca 위젯 스크립트 삽입 필터 (이슈 #51). 업로드 테마가 `layouts/base.html` 을 통째로 바꾸므로
 //! 템플릿이 아니라 완성된 HTML 응답에 넣는다. 전역 필터 중 마지막에 건다.
 
+use crate::app::filters::csp::WidgetOrigin;
 use crate::app::services::aivoca;
 use crate::framework::core::{AppResult, Ctx, Filter};
 use async_trait::async_trait;
@@ -120,5 +121,6 @@ impl Filter for AivocaWidgetFilter {
         res.headers_mut()
             .insert(header::CONTENT_LENGTH, HeaderValue::from(html.len()));
         *res.body_mut() = Body::from(html);
+        res.extensions_mut().insert(WidgetOrigin(cfg.server_url));
     }
 }

@@ -12,6 +12,7 @@ use app::filters::{
     admin_log::AdminLogFilter,
     aivoca_widget::{no_widget, token_page, AivocaWidgetFilter, NoWidgetFilter},
     auth_filter::AuthFilter,
+    csp::CspFilter,
     ip_block::IpBlockFilter,
     site_sync::SiteSyncFilter,
     theme_sync::ThemeSyncFilter,
@@ -52,6 +53,8 @@ fn routes(app: App, config: &AppConfig) -> App {
         .global_filter(theme_sync)
         // 사이트 설정·메뉴도 다른 인스턴스의 변경을 최대 5초 안에 따라간다(이슈 #153)
         .global_filter(site_sync)
+        // 위젯 필터보다 바깥에서, 실제로 넣은 위젯 주소까지 반영해 CSP 를 붙인다
+        .global_filter(CspFilter::boxed())
         // 채팅 위젯 스크립트 삽입(이슈 #51). 설정을 맞춘 뒤, 그룹 필터가 끝난 응답에 넣는다
         .global_filter(AivocaWidgetFilter::boxed())
         // 홈
@@ -270,6 +273,10 @@ fn routes(app: App, config: &AppConfig) -> App {
         // 검색엔진·구독용 (이슈 #130). 공개 글만 낸다
         .get("/sitemap.xml", app::controllers::seo::sitemap)
         .get("/robots.txt", app::controllers::seo::robots)
+        .get(
+            "/.well-known/security.txt",
+            app::controllers::seo::security_txt,
+        )
         .get("/feed", app::controllers::seo::feed)
         .get("/llms.txt", app::controllers::seo::llms)
         .get("/og/:file", app::controllers::seo::og_image)

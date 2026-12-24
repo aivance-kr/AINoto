@@ -77,14 +77,19 @@ async fn scanner_path_blocks_ip_for_all_paths() {
         {
             let ip = format!("203.0.113.{}", 100 + i);
             let mut v = c.fresh().with_ip(&ip);
-            assert_eq!(v.get(path).await.status, StatusCode::FORBIDDEN, "{path}");
+            let r = v.get(path).await;
+            assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}");
+            assert_eq!(r.retry_after.as_deref(), Some("86400"));
             assert_eq!(
                 row(&pool, &ip).await,
                 Some(("scanner".into(), true)),
                 "{path}"
             );
             // 이후에는 정상 경로도 막힌다
-            assert_eq!(v.get("/").await.status, StatusCode::FORBIDDEN);
+            let again = v.get("/").await;
+            assert_eq!(again.status, StatusCode::FORBIDDEN);
+            let left: i64 = again.retry_after.unwrap().parse().unwrap();
+            assert!((86_000..=86_400).contains(&left), "{left}");
             assert_eq!(v.get("/b/free").await.status, StatusCode::FORBIDDEN);
         }
         // 다른 IP 는 영향 없다

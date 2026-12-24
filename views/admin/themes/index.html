@@ -21,9 +21,9 @@
                 </form>
                 {% endif %}
                 {% if not t.builtin and not t.active %}
-                <form action="/admin/themes/{{ t.id }}/delete" method="POST" onsubmit="return confirm('이 테마를 삭제할까요?');">
+                <form action="/admin/themes/{{ t.id }}/delete" method="POST">
                     {{ csrf_field() | safe }}
-                    <button type="submit" class="btn btn-secondary">삭제</button>
+                    <button type="submit" class="btn btn-secondary" data-confirm="이 테마를 삭제할까요?">삭제</button>
                 </form>
                 {% endif %}
             </td>
@@ -32,3 +32,4 @@
     </tbody>
 </table>
 {% endblock %}
+{% block scripts %}<script src="/public/js/confirm.js"></script>{% endblock %}
