@@ -9,6 +9,11 @@ use serde::Serialize;
 use sha2::Sha256;
 
 pub const ENV_SECRET: &str = "AIVOCA_SITE_SECRET";
+/// 버전을 고정한 위젯 주소와 그 내용의 SHA-384. 채팅 서버가 이 버전의 내용을 바꾸지 않는다.
+/// 새 버전으로 올릴 때는 AIVoca `docs/integration.md` 의 표를 보고 두 값을 함께 바꾼다.
+pub const WIDGET_PATH: &str = "/widget/1.0.0.js";
+pub const WIDGET_INTEGRITY: &str =
+    "sha384-La9zFDN75XfAga9WQBrGz9nCqRlgxoaIG7Ia2SFHUWyhHHbahxhPr/8wjmY422rf";
 pub const MAX_SITE_KEY: usize = 40;
 /// 토큰 수명(초). 채팅 서버는 6분보다 먼 만료를 거부한다.
 pub const TOKEN_TTL_SECS: i64 = 300;
@@ -152,7 +157,7 @@ pub fn inject(html: &str, cfg: &Config) -> Option<String> {
         )
     });
     let tag = format!(
-        r#"<script src="{}/widget.js" async data-site-key="{}" data-login-url="/login"{member}></script>"#,
+        r#"<script src="{}{WIDGET_PATH}" integrity="{WIDGET_INTEGRITY}" crossorigin="anonymous" async data-site-key="{}" data-login-url="/login"{member}></script>"#,
         escape(&cfg.server_url),
         escape(&cfg.site_key),
     );
@@ -238,7 +243,7 @@ mod tests {
     fn inject_uses_only_the_last_body_end() {
         let html = "<title></body></title><body>글</BODY></html>";
         let out = inject(html, &cfg()).unwrap();
-        assert_eq!(out.matches("widget.js").count(), 1);
+        assert_eq!(out.matches(WIDGET_PATH).count(), 1);
         assert!(
             out.starts_with("<title></body></title><body>글<script "),
             "{out}"
