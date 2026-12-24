@@ -1,7 +1,6 @@
 //! AIVoca 위젯 연동 테스트 (이슈 #51). DB 필요: login_tests.rs 와 같은 환경.
 //! 설정이 전역 스냅샷이라 단독 실행한다.
 
-use crate::app::chat_tests::{json, login, member};
 use crate::app::login_tests::{add_user, with_app_exclusive, Client};
 use crate::app::services::{aivoca, site};
 use crate::app::site_tests::{admin, Reset};
@@ -12,6 +11,24 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 
 const SECRET: &str = "test-widget-secret-value";
+
+async fn login(c: &Client, email: &str) -> Client {
+    let mut m = c.fresh();
+    let r = m
+        .post("/login", &[("email", email), ("password", "password123")])
+        .await;
+    assert!(r.status.is_redirection(), "{}", r.body);
+    m
+}
+
+async fn member(c: &Client, pool: &DbPool) -> (Client, i64) {
+    let id = add_user(pool, "m@test.dev", "active").await;
+    (login(c, "m@test.dev").await, id)
+}
+
+fn json(body: &str) -> serde_json::Value {
+    serde_json::from_str(body).unwrap_or_else(|e| panic!("JSON 아님({e}): {body}"))
+}
 const TOKEN: &str = "/chat/token";
 const SERVER: &str = "http://localhost:13042";
 
@@ -131,14 +148,27 @@ async fn script_is_inserted_into_public_pages_only() {
         let (_reset, _secret) = (Reset, Secret::set());
         let mut a: Client = admin(&c, &pool).await;
         let mut guest = c.fresh();
-        assert_eq!(scripts(&guest.get("/").await.body), 0, "꺼짐");
+        let off = guest.get("/").await;
+        assert_eq!(scripts(&off.body), 0, "꺼짐");
+        let csp = off.csp.unwrap();
+        assert!(csp.contains("script-src 'self';"), "{csp}");
+        assert!(csp.contains("frame-src 'none'"), "{csp}");
         enable(&pool).await;
 
         for path in ["/", "/newsletter"] {
             let r = guest.get(path).await;
             assert_eq!(r.status, StatusCode::OK);
             assert_eq!(scripts(&r.body), 1, "{path}");
+            let csp = r.csp.unwrap();
+            assert!(
+                csp.contains(&format!("script-src 'self' {SERVER}/widget.js;")),
+                "{csp}"
+            );
+            assert!(csp.contains(&format!("frame-src {SERVER};")), "{csp}");
         }
+        // 위젯이 없는 화면은 외부 스크립트를 허용하지 않는다
+        let login_csp = guest.get("/login").await.csp.unwrap();
+        assert!(login_csp.contains("script-src 'self';"), "{login_csp}");
         let body = guest.get("/").await.body;
         let tag = body
             .lines()
@@ -251,7 +281,6 @@ async fn settings_screen_saves_validates_and_hides_the_secret() {
             Some("https://chat.test")
         );
         assert!(aivoca::config().is_some());
-        assert!(!site::chat_enabled(), "내장 채팅 토글과 따로 움직인다");
         let page = a.get("/admin/settings").await.body;
         assert!(!page.contains("설정 안 됨") && page.contains("설정됨"));
         assert!(!page.contains(SECRET));
@@ -356,6 +385,43 @@ async fn token_urls_are_not_passed_on_as_referrer() {
         }
         let home = guest.get("/").await;
         assert_ne!(home.referrer_policy.as_deref(), Some("strict-origin"));
+    })
+    .await;
+}
+
+/// 없앤 내장 채팅: 화면·운영자 메뉴가 없고, 메뉴 설정에 남은 `/chat` 링크도 보이지 않는다.
+#[tokio::test]
+async fn built_in_chat_is_gone() {
+    with_app_exclusive(|c, pool| async move {
+        let _reset = Reset;
+        for (label, url) in [
+            ("옛채팅", "/chat"),
+            ("옛로비", "/chat/lobby"),
+            ("소개", "/about"),
+        ] {
+            dialect::query("INSERT INTO menus (label, url, enabled) VALUES (?, ?, ?)")
+                .bind(label)
+                .bind(url)
+                .bind(true)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        // 예전에 켜 둔 설정이 DB 에 남아 있어도 같다
+        site::set_setting(&pool, "chat_enabled", Some("1"))
+            .await
+            .unwrap();
+        site::refresh(&pool).await.unwrap();
+
+        let mut a = admin(&c, &pool).await;
+        for path in ["/chat", "/chat/lobby", "/admin/chat", "/admin/chat/bans"] {
+            assert_eq!(a.get(path).await.status, StatusCode::NOT_FOUND, "{path}");
+        }
+        let page = a.get("/admin/settings").await.body;
+        assert!(page.contains("/admin/comments") && !page.contains("/admin/chat"));
+        let home = c.fresh().get("/").await.body;
+        assert!(home.contains("소개"));
+        assert!(!home.contains("옛채팅") && !home.contains("옛로비"));
     })
     .await;
 }

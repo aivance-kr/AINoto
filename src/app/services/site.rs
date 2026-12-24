@@ -15,14 +15,10 @@ pub const KEY_LOGO: &str = "logo";
 pub const KEY_FOOTER: &str = "footer_text";
 pub const KEY_SNS: &str = "sns";
 pub const KEY_INDEXNOW: &str = "indexnow_key";
-/// 채팅 사용 여부. `1` 이면 켜짐, 행이 없으면 꺼짐(이슈 #39)
-pub const KEY_CHAT_ENABLED: &str = "chat_enabled";
-/// AIVoca 위젯(이슈 #51). 내장 채팅과 따로 켜고 끈다. `1` 이면 켜짐, 행이 없으면 꺼짐
+/// AIVoca 위젯(이슈 #51). `1` 이면 켜짐, 행이 없으면 꺼짐
 pub const KEY_AIVOCA_ENABLED: &str = "aivoca_enabled";
 pub const KEY_AIVOCA_SERVER_URL: &str = "aivoca_server_url";
 pub const KEY_AIVOCA_SITE_KEY: &str = "aivoca_site_key";
-/// 채팅 메시지 보존 일수. 없으면 기본값, 0 은 무기한
-pub const KEY_CHAT_RETENTION: &str = "chat_retention_days";
 pub const KEY_UPLOAD_IMAGE_MB: &str = "upload_image_max_mb";
 pub const KEY_UPLOAD_FILE_MB: &str = "upload_file_max_mb";
 pub const KEY_UPLOAD_ORPHAN: &str = "upload_orphan_max";
@@ -125,12 +121,7 @@ pub fn option(key: &str) -> Option<String> {
         .and_then(|s| s.options.get(key).cloned())
 }
 
-/// 채팅을 켰는가(이슈 #39). 설정이 없으면 꺼짐이다.
-pub fn chat_enabled() -> bool {
-    option(KEY_CHAT_ENABLED).as_deref() == Some("1")
-}
-
-/// 채팅 화면으로 가는 메뉴 주소인가
+/// 없앤 내장 채팅으로 가는 메뉴 주소인가
 fn is_chat_url(url: &str) -> bool {
     url == "/chat" || url.starts_with("/chat/")
 }
@@ -214,14 +205,12 @@ pub async fn load(pool: &DbPool) -> Result<SiteSnapshot, sqlx::Error> {
         .map(|l| l.key)
         .chain([
             KEY_INDEXNOW,
-            KEY_CHAT_ENABLED,
             KEY_AIVOCA_ENABLED,
             KEY_AIVOCA_SERVER_URL,
             KEY_AIVOCA_SITE_KEY,
         ])
         .filter_map(|k| get(k).map(|v| (k.to_string(), v)))
         .collect();
-    let chat_on = get(KEY_CHAT_ENABLED).as_deref() == Some("1");
     Ok(SiteSnapshot {
         options,
         site_name: get(KEY_SITE_NAME),
@@ -230,8 +219,8 @@ pub async fn load(pool: &DbPool) -> Result<SiteSnapshot, sqlx::Error> {
         sns,
         menus: menus
             .into_iter()
-            // 채팅이 꺼져 있으면 404 로 가는 링크를 보이지 않는다(메뉴 설정은 그대로 둔다)
-            .filter(|m| chat_on || !is_chat_url(&m.url))
+            // 내장 채팅은 없앴다. 메뉴 설정에 남은 주소는 404 로 가므로 보이지 않는다
+            .filter(|m| !is_chat_url(&m.url))
             .map(|m| MenuLink {
                 external: is_external(&m.url),
                 label: m.label,

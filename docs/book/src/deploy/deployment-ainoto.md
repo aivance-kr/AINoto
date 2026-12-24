@@ -93,6 +93,26 @@ diff /etc/apache2/sites-available/noto.aivance.kr.conf ~/AINoto/deploy/ainoto.ap
 
 내용이 맞으면 위의 `sudo install` → `sudo a2ensite … configtest … reload` 두 명령을 다시 실행합니다. `configtest` 가 실패하면 reload 는 실행되지 않고 기존 설정으로 계속 동작합니다.
 
+### Apache 버전 숨기기
+
+`Server: Apache/2.4.58 (Ubuntu)` 대신 `Server: Apache` 만 보냅니다. `ServerTokens` 는 vhost 안에 쓸 수 없는 서버 전역 설정이라 따로 넣으며, 같은 서버의 다른 사이트에도 적용됩니다. Ubuntu 기본 `security.conf` 보다 나중에 읽히도록 이름이 `zz-` 로 시작합니다.
+
+```bash
+sudo install -m 644 -o root -g root ~/AINoto/deploy/zz-hide-version.conf /etc/apache2/conf-available/zz-hide-version.conf
+```
+
+```bash
+sudo a2enconf zz-hide-version && sudo apache2ctl configtest && sudo systemctl reload apache2
+```
+
+```bash
+curl -sI https://noto.aivance.kr/ | grep -i '^server:'
+```
+
+### 취약점 신고 창구(security.txt)
+
+`.env` 의 `SECURITY_CONTACT` 에 이메일이나 `https://` 주소를 넣고 서비스를 재시작하면 `/.well-known/security.txt` 가 열립니다. 비어 있으면 404 이며 다른 기능에는 영향이 없습니다. 이 값은 누구나 볼 수 있습니다.
+
 ### 기존 서버의 심볼릭 링크를 복사본으로 교체
 
 이전 버전 스크립트로 설치한 서버는 vhost 가 링크일 수 있습니다. 출력이 `l` 로 시작하면 링크입니다.
@@ -106,35 +126,6 @@ ls -l /etc/apache2/sites-available/noto.aivance.kr.conf
 ```bash
 stat -c '%F %U:%G %a' /etc/apache2/sites-available/noto.aivance.kr.conf
 ```
-
-## 실시간 채팅 운영
-
-채팅은 기본으로 꺼져 있습니다. `/admin/chat` 에서 켜고 끄며, 방 관리·회원 차단·메시지 보존 기간도 같은 화면에서 다룹니다. 차단은 채팅이 꺼져 있어도 할 수 있습니다.
-
-- **서버는 한 대만 띄웁니다.** 접속자 목록·입장권·메시지 전달을 프로세스 메모리에서 처리합니다. 두 대 이상 띄우면 서로 다른 서버에 붙은 회원끼리 메시지가 보이지 않고, 입장권을 받은 서버와 접속한 서버가 다르면 입장에 실패합니다.
-- **메시지 보존 기간**은 기본 90일입니다(0은 무기한). 매일 05:30 에 지난 메시지를 완전히 지웁니다. 채팅이 꺼져 있어도 지우고, 여러 번 실행해도 결과가 같습니다.
-- **운영자가 다른 회원의 메시지를 지우면** `/admin` 활동 로그에 `DELETE /chat/<방>/messages/<번호>` 로 남습니다. 본문은 남지 않습니다.
-
-### Apache 대기 시간
-
-서버가 30초마다 ping 을 보내 조용한 방의 연결도 계속 살아 있습니다. Apache 2.4.67 을 거쳐 아무 메시지 없이 10분 30초 동안 재 보니 `ProxyTimeout` 이 없을 때, 40초일 때, 20초일 때 모두 끊긴 연결이 없었습니다. 즉 `ProxyTimeout` 은 이미 열린 웹소켓을 끊지 않았습니다.
-
-운영 서버는 Apache 2.4.58 이라 같은 결과인지 확인한 것은 아닙니다. `Timeout`(운영 300초)이나 `ProxyTimeout` 을 줄일 일이 있으면 ping 간격보다 넉넉한 60초 이상으로 둡니다.
-
-### 배포 뒤 재접속과 속도 제한
-
-서버를 다시 시작하면 접속하던 화면이 스스로 다시 붙습니다. 재접속 한 번에 요청 2개(입장권, 웹소켓)를 쓰고, 속도 제한 기본값은 IP 당 60초에 120개입니다. 같은 IP(회사·학교 공유기)에서 대략 60명 넘게 쓰면 일부는 제한에 걸려 늦게 붙습니다.
-
-| 같은 IP 인원 | 제한에 걸린 사람 | 절반이 붙기까지 | 모두 붙기까지 |
-|---:|---:|---:|---:|
-| 50 | 0 | 8초 | 10초 |
-| 100 | 59 | 71초 | 90초 |
-| 200 | 141 | 74초 | 207초 |
-| 200 (`RATE_LIMIT_MAX=800`) | 0 | 4초 | 5초 |
-
-이런 이용이 예상되면 `.env` 의 `RATE_LIMIT_MAX` 를 `같은 IP 인원 × 4` 이상으로 올리고 재시작합니다(예: 200명이면 `RATE_LIMIT_MAX=800`). 모든 경로에 적용되는 값이라 필요한 만큼만 올립니다.
-
-부하는 `scripts/chat-load.mjs` 로 잽니다. 준비와 사용법은 파일 첫머리에 있습니다.
 
 ## 대용량 성능 측정 (더미 글 5만 건)
 

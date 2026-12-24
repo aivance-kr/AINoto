@@ -203,23 +203,6 @@ async fn models_decode_every_table_and_cascade_works() {
             crate::framework::dialect::query_as("SELECT * FROM post_views").fetch_all(&pool).await.unwrap();
         assert_eq!(views.len(), 1);
 
-        // 채팅(이슈 #39): 기본값, 중복 방지 키, 방 삭제 시 메시지 캐스케이드
-        crate::framework::dialect::query("INSERT INTO chat_rooms (slug, name) VALUES ('lobby', '로비')").execute(&pool).await.unwrap();
-        let add_chat = "INSERT INTO chat_messages (room_id, user_id, content, client_msg_id) VALUES (1, 1, '안녕', REPEAT('c', 36))";
-        crate::framework::dialect::query(add_chat).execute(&pool).await.unwrap();
-        assert!(crate::framework::dialect::query(add_chat).execute(&pool).await.is_err(), "(user_id, client_msg_id) 유니크");
-        crate::framework::dialect::query("INSERT INTO chat_bans (user_id, created_by) VALUES (1, 1)").execute(&pool).await.unwrap();
-        let room = chat::ChatRoom::find(&pool, 1).await.unwrap().expect("room");
-        assert_eq!((room.perm.as_str(), room.sort_order, room.is_active), ("member", 0, true));
-        let msg = chat::ChatMessage::find(&pool, 1).await.unwrap().expect("message");
-        assert_eq!((msg.content.as_str(), msg.client_msg_id.len(), msg.deleted_at), ("안녕", 36, None));
-        let ban = chat::ChatBan::find(&pool, 1).await.unwrap().expect("ban");
-        assert!(ban.reason.is_empty() && ban.expires_at.is_none());
-        assert!(crate::framework::dialect::query("INSERT INTO chat_rooms (slug, name) VALUES ('LOBBY', 'x')").execute(&pool).await.is_err(), "슬러그는 대소문자 무시 유니크");
-        crate::framework::dialect::query("DELETE FROM chat_rooms WHERE id = 1").execute(&pool).await.unwrap();
-        let (n,): (i64,) = crate::framework::dialect::query_as("SELECT COUNT(*) FROM chat_messages").fetch_one(&pool).await.unwrap();
-        assert_eq!(n, 0, "chat_messages 캐스케이드 실패");
-
         // 이메일 유니크
         let dup = crate::framework::dialect::query("INSERT INTO users (email, password_hash, nickname) VALUES ('a@example.com', 'h', 'x')")
             .execute(&pool).await;

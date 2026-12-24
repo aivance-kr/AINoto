@@ -87,25 +87,58 @@ pub fn normalize_ip(ip: &str) -> String {
     }
 }
 
+type BlockedRow = (String, Option<chrono::DateTime<chrono::Utc>>);
+type Entry = (String, Option<i64>);
+
+/// 차단 중인 IP 의 상태
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Block {
+    /// 풀릴 때까지 남은 초. 무기한이면 `None`.
+    pub retry_after: Option<i64>,
+}
+
+/// 같은 IP 가 여러 표기로 있으면 가장 늦게 풀리는 것을 따른다(무기한이 최우선).
+fn find_block(list: &[Entry], ip: &str, now: i64) -> Option<Block> {
+    let mut hits = list
+        .iter()
+        .filter(|(i, until)| i == ip && until.is_none_or(|t| t > now))
+        .map(|(_, until)| *until)
+        .peekable();
+    hits.peek()?;
+    let latest = hits.try_fold(0, |acc: i64, until| until.map(|t| acc.max(t)));
+    Some(Block {
+        retry_after: latest.map(|t| t - now),
+    })
+}
+
 /// 지금 유효한 차단 IP 전체(정규화된 표기). DB 에 `::ffff:` 형태 행이 남아 있어도 같은 IP 로 본다.
-async fn active_ips(pool: &DbPool) -> Result<Vec<String>, sqlx::Error> {
-    let rows = query_scalar::<String>(sqlx::AssertSqlSafe(format!(
-        "SELECT ip FROM blocked_ips WHERE blocked_until IS NULL OR blocked_until > {UTC_NOW}"
+/// 두 번째 값은 만료 시각(유닉스 초), 무기한이면 `None`.
+async fn active_ips(pool: &DbPool) -> Result<Vec<Entry>, sqlx::Error> {
+    let rows = query_as::<BlockedRow>(sqlx::AssertSqlSafe(format!(
+        "SELECT ip, blocked_until FROM blocked_ips WHERE blocked_until IS NULL OR blocked_until > {UTC_NOW}"
     )))
     .fetch_all(pool)
     .await?;
-    Ok(rows.iter().map(|i| normalize_ip(i)).collect())
+    Ok(rows
+        .iter()
+        .map(|(ip, until)| (normalize_ip(ip), until.map(|t| t.timestamp())))
+        .collect())
 }
 
-/// 캐시 우선으로 차단 여부를 본다. 캐시 오류·미스면 DB 를 읽고, DB 오류는 호출자에게 돌려준다.
-pub async fn is_blocked(cache: &Cache, pool: &DbPool, ip: &str) -> Result<bool, sqlx::Error> {
+/// 캐시 우선으로 차단 여부를 본다. 차단 중이 아니면 `None`. 캐시 오류·미스면 DB 를 읽고, DB 오류는 호출자에게 돌려준다.
+pub async fn find_active(
+    cache: &Cache,
+    pool: &DbPool,
+    ip: &str,
+) -> Result<Option<Block>, sqlx::Error> {
     let ip = normalize_ip(ip);
     let ip = ip.as_str();
-    if let Ok(Some(list)) = cache.get::<Vec<String>>(CACHE_KEY).await {
-        return Ok(list.iter().any(|i| i == ip));
+    let now = chrono::Utc::now().timestamp();
+    if let Ok(Some(list)) = cache.get::<Vec<Entry>>(CACHE_KEY).await {
+        return Ok(find_block(&list, ip, now));
     }
     let list = active_ips(pool).await?;
-    let hit = list.iter().any(|i| i == ip);
+    let hit = find_block(&list, ip, now);
     if let Err(e) = cache.set(CACHE_KEY, &list, CACHE_TTL_SECS).await {
         tracing::warn!(error = %e, "차단 IP 목록 캐시 저장 실패");
     }
@@ -214,9 +247,9 @@ pub async fn record_not_found(cache: &Cache, pool: &DbPool, ip: &str, path: &str
     // 증가 한 번이 실패해 임계값을 건너뛰어도 다음 새 경로에서 차단되도록 `>=` 로 비교한다.
     if n >= NOT_FOUND_LIMIT {
         // 이미 차단 중이면 다시 호출해 만료 시각을 연장하지 않는다.
-        match is_blocked(cache, pool, &ip).await {
-            Ok(true) => return,
-            Ok(false) => {}
+        match find_active(cache, pool, &ip).await {
+            Ok(Some(_)) => return,
+            Ok(None) => {}
             Err(e) => tracing::error!(error = %e, "차단 여부 조회 실패"),
         }
         if let Err(e) = block_ip(
@@ -294,6 +327,23 @@ pub async fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 차단_남은_시간을_계산한다() {
+        let e = |ip: &str, t| (ip.to_string(), t);
+        let list = [
+            e("a", Some(150)),
+            e("a", Some(130)),
+            e("b", None),
+            e("b", Some(150)),
+            e("c", Some(100)),
+        ];
+        let left = |ip| find_block(&list, ip, 100).map(|b| b.retry_after);
+        assert_eq!(left("a"), Some(Some(50)));
+        assert_eq!(left("b"), Some(None), "무기한 우선");
+        assert_eq!(left("c"), None, "만료");
+        assert_eq!(left("d"), None);
+    }
 
     #[test]
     fn ipv4_mapped_는_ipv4_로_정규화한다() {

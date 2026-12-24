@@ -33,6 +33,8 @@ pub(super) struct Res {
     pub(super) content_type: Option<String>,
     pub(super) cache_control: Option<String>,
     pub(super) referrer_policy: Option<String>,
+    pub(super) csp: Option<String>,
+    pub(super) retry_after: Option<String>,
 }
 
 impl Res {
@@ -56,18 +58,6 @@ impl Client {
             cookies: BTreeMap::new(),
             peer: self.peer,
         }
-    }
-
-    /// 앱을 임시 포트에서 실제 TCP 로 띄운다(웹소켓 테스트용).
-    pub(super) async fn serve(&self) -> SocketAddr {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let app = self
-            .router
-            .clone()
-            .into_make_service_with_connect_info::<SocketAddr>();
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        addr
     }
 
     /// 이후 요청의 클라이언트 IP 를 바꾼다(IP 차단 테스트용).
@@ -172,6 +162,16 @@ impl Client {
             referrer_policy: parts
                 .headers
                 .get(header::REFERRER_POLICY)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from),
+            csp: parts
+                .headers
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from),
+            retry_after: parts
+                .headers
+                .get(header::RETRY_AFTER)
                 .and_then(|v| v.to_str().ok())
                 .map(String::from),
             // minijinja 는 `/` 를 `&#x2f;` 로 이스케이프한다(브라우저는 원래 값으로 해석). 단언을 쉽게 하려고 되돌린다

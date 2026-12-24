@@ -295,12 +295,38 @@ pub fn build_sitemap(
     x
 }
 
-/// `robots.txt` 본문
+/// `robots.txt` 본문. 운영자 경로는 적지 않는다: 공개 파일이라 위치만 알려 주게 되고,
+/// 색인은 AdminFilter 의 `X-Robots-Tag: noindex` 가 막는다.
 pub fn build_robots(base: &str) -> String {
     format!(
-        "User-agent: *\nAllow: /\nDisallow: /admin/\nDisallow: /login\nDisallow: /me/\n\
-         Disallow: /upload/\n\nSitemap: {base}/sitemap.xml\n"
+        "User-agent: *\nAllow: /\nDisallow: /login\nDisallow: /me/\n\n\
+         Sitemap: {base}/sitemap.xml\n"
     )
+}
+
+/// `security.txt` 본문. 연락처는 `mailto:`·`https://` URI 이고 `@` 만 있으면 이메일로 본다.
+/// 비었거나 형식이 틀리면 `None`. 만료일은 요청 시점부터 180일 뒤라 따로 갱신하지 않는다.
+pub fn build_security_txt(
+    contact: &str,
+    base: &str,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<String> {
+    let c = contact.trim();
+    if c.is_empty() || c.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        return None;
+    }
+    let uri = if c.starts_with("mailto:") || c.starts_with("https://") {
+        c.to_string()
+    } else if c.contains('@') && !c.contains(':') {
+        format!("mailto:{c}")
+    } else {
+        return None;
+    };
+    let expires = (now + chrono::Duration::days(180)).format("%Y-%m-%dT%H:%M:%SZ");
+    Some(format!(
+        "Contact: {uri}\nExpires: {expires}\nPreferred-Languages: ko, en\n\
+         Canonical: {base}/.well-known/security.txt\n"
+    ))
 }
 
 /// RSS 2.0 본문
@@ -505,6 +531,19 @@ mod tests {
     }
 
     #[test]
+    fn security_txt_needs_a_valid_contact() {
+        let now = chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let build = |c| build_security_txt(c, "https://x.dev", now);
+        let t = build(" sec@x.dev ").unwrap();
+        assert!(t.starts_with("Contact: mailto:sec@x.dev\nExpires: 2027-07-14T"));
+        assert!(t.contains("Canonical: https://x.dev/.well-known/security.txt\n"));
+        assert!(build("https://x.dev/report").is_some());
+        for bad in ["", "  ", "http://x.dev", "a@b.c\nX: y", "javascript:x@y"] {
+            assert!(build(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
     fn sitemap_robots_feed_shapes() {
         let t = Utc::now();
         let sm = build_sitemap(
@@ -528,7 +567,11 @@ mod tests {
         assert!(sm.contains("<loc>http://x.dev/b/news/5</loc>"));
         assert!(sm.contains("<priority>0.8</priority>") && sm.contains("<priority>0.6</priority>"));
         let r = build_robots("http://x.dev");
-        assert!(r.contains("Disallow: /admin/") && r.contains("Sitemap: http://x.dev/sitemap.xml"));
+        assert!(
+            !r.contains("/admin")
+                && !r.contains("/upload")
+                && r.contains("Sitemap: http://x.dev/sitemap.xml")
+        );
         let f = build_feed(
             "http://x.dev",
             "A&B",

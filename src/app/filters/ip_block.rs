@@ -6,7 +6,7 @@ use crate::framework::rate_limit::client_ip;
 use async_trait::async_trait;
 use axum::{
     extract::{OriginalUri, Request},
-    http::StatusCode,
+    http::{header, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
 use std::sync::Arc;
@@ -36,8 +36,14 @@ impl IpBlockFilter {
     }
 }
 
-fn denied() -> Response {
-    (StatusCode::FORBIDDEN, "접근이 차단된 IP입니다.").into_response()
+/// 기한이 있는 차단이면 언제 풀리는지 `Retry-After`(초)로 알린다.
+fn denied(retry_after: Option<i64>) -> Response {
+    let mut res = (StatusCode::FORBIDDEN, "접근이 차단된 IP입니다.").into_response();
+    if let Some(secs) = retry_after {
+        res.headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from(secs));
+    }
+    res
 }
 
 #[async_trait]
@@ -54,9 +60,9 @@ impl Filter for IpBlockFilter {
         }
         let ip = client_ip(req.headers(), req.extensions(), self.trust_proxy);
 
-        match ip_block::is_blocked(&self.cache, &self.db, &ip).await {
-            Ok(true) => return Err(denied()),
-            Ok(false) => {}
+        match ip_block::find_active(&self.cache, &self.db, &ip).await {
+            Ok(Some(b)) => return Err(denied(b.retry_after)),
+            Ok(None) => {}
             Err(e) => tracing::error!(error = %e, "차단 IP 조회 실패 → 통과"),
         }
 
@@ -74,7 +80,7 @@ impl Filter for IpBlockFilter {
             {
                 tracing::error!(error = %e, "스캐너 자동 차단 실패");
             }
-            return Err(denied());
+            return Err(denied(Some(ip_block::AUTO_BLOCK_HOURS * 3600)));
         }
         Ok(())
     }
