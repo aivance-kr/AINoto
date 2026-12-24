@@ -62,6 +62,23 @@ async fn member_account_cannot_login_at_admin() {
     .await;
 }
 
+/// 비로그인 때 받은 리다이렉트가 브라우저에 저장되면 로그인 후 회원 메뉴가 대시보드로 간다
+#[tokio::test]
+async fn login_redirect_is_not_cached_and_member_list_opens_after_login() {
+    with_app(|mut c, pool| async move {
+        let r = c.get("/admin/members").await;
+        assert_eq!(r.location(), Some("/admin/login"));
+        assert_eq!(r.cache_control.as_deref(), Some("no-store"));
+
+        add_admin(&pool, "a@test.dev", "active").await;
+        admin_login(&mut c, "a@test.dev").await;
+        let r = c.get("/admin/members").await;
+        assert!(r.location().is_none());
+        assert!(r.body.contains("회원 관리"));
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn non_active_admin_cannot_login() {
     with_app(|mut c, pool| async move {

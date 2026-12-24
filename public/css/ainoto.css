@@ -61,20 +61,30 @@ table { width: 100%; border-collapse: collapse; background: var(--surface); }
 th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; }
 
 /* 운영자 레이아웃 (#252) — .admin-shell 안에서만 적용, 공개 사이트 영향 없음 */
-.admin-shell { display: block; --side: #1b1f27; --side-line: #2a303b; --side-text: #aeb5c2; --side-hover: #262c37;
+.admin-shell { --side: #1b1f27; --side-line: #2a303b; --side-text: #aeb5c2; --side-hover: #262c37;
   --radius: 10px; --shadow: 0 1px 2px rgba(20, 24, 34, .06), 0 1px 3px rgba(20, 24, 34, .04); }
-.admin-side { background: var(--side); color: #fff; padding: 14px 16px; }
-.admin-side .brand { color: #fff; display: block; padding: 4px 0 10px; letter-spacing: -.01em; }
-.admin-side nav { display: flex; flex-wrap: wrap; gap: 2px 4px; }
-.admin-side a { color: var(--side-text); text-decoration: none; display: inline-block; padding: 6px 10px; border-radius: 6px;
-  font-size: .92rem; transition: background-color .15s, color .15s; }
-.admin-side a:hover { color: #fff; background: var(--side-hover); }
-.admin-side a[aria-current=page] { color: #fff; background: var(--accent); font-weight: 600; }
-.admin-side a:focus-visible, .admin-side .btn-link:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+/* 상단 가로 메뉴: 좁은 화면은 브랜드·도구 / 메뉴 두 줄, 960px 부터 한 줄. 그룹은 details 라 JS 없이도 열린다 */
+.admin-top { position: sticky; top: 0; z-index: 50; background: var(--side); color: #fff; }
+.admin-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; max-width: 1200px; margin: 0 auto; padding: 8px 16px; }
+.admin-top .brand { color: #fff; letter-spacing: -.01em; margin-right: auto; }
+.admin-nav { position: relative; order: 3; flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 2px; }
+.admin-tools { display: flex; align-items: center; gap: 2px; }
+.admin-nav a, .admin-tools a, .admin-group summary { color: var(--side-text); text-decoration: none; display: block; padding: 6px 10px;
+  border-radius: 6px; font-size: .92rem; white-space: nowrap; transition: background-color .15s, color .15s; }
+.admin-group summary { cursor: pointer; list-style: none; }
+.admin-group summary::-webkit-details-marker { display: none; }
+.admin-group summary::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 7px; vertical-align: 3px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.admin-nav a:hover, .admin-tools a:hover, .admin-group summary:hover, .admin-group[open] summary { color: #fff; background: var(--side-hover); }
+.admin-nav a[aria-current=page], .admin-group.is-current summary { color: #fff; background: var(--accent); font-weight: 600; }
+.admin-top :is(a, summary, .btn-link):focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.admin-panel { position: absolute; left: 0; right: 0; top: calc(100% + 6px); display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 8px;
+  background: var(--side); border: 1px solid var(--side-line); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(20, 24, 34, .28); }
+.admin-panel a { padding: 8px 12px; }
 .admin-main { padding: 20px 16px 48px; min-width: 0; }
 .admin-main h1 { font-size: 1.5rem; letter-spacing: -.02em; margin: 0 0 20px; line-height: 1.3; }
 .admin-main h2 { font-size: 1.15rem; margin: 28px 0 12px; }
-.admin-logout { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--side-line); }
+.admin-logout { margin: 0; }
 .btn-link { background: none; border: 0; padding: 6px 10px; color: var(--side-text); cursor: pointer; font: inherit; font-size: .92rem; border-radius: 6px; }
 .btn-link:hover { color: #fff; background: var(--side-hover); }
 .admin-solo .admin-main { max-width: 420px; margin: 0 auto; width: 100%; }
@@ -117,18 +127,23 @@ form:has(> .field) > :is(.btn, button) + :is(.btn, button) { margin-left: 8px; }
 .admin-main input[type=number], .admin-main input[type=url], .admin-main textarea, .admin-main select { border-radius: 8px; }
 
 @media (min-width: 768px) {
-  .admin-shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
-  .admin-side { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 20px 14px; }
-  .admin-side nav { display: block; }
-  .admin-side a { display: block; padding: 8px 12px; margin-bottom: 1px; }
-  .admin-main { padding: 32px 40px 64px; max-width: 1200px; }
-  .admin-solo { display: block; }
+  .admin-bar { padding: 8px 40px; }
+  .admin-group { position: relative; }
+  .admin-panel { right: auto; min-width: 168px; grid-template-columns: 1fr; }
+  .admin-main { padding: 32px 40px 64px; max-width: 1200px; margin: 0 auto; }
+}
+@media (min-width: 960px) {
+  .admin-top .brand { margin-right: 0; }
+  .admin-nav { order: 0; flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .admin-side a, .admin-card { transition: none; }
+  .admin-top :is(a, summary), .admin-card { transition: none; }
   .admin-card:hover { transform: none; }
 }
 @media (max-width: 480px) {
+  .admin-nav { gap: 0; }
+  .admin-nav > a, .admin-group summary { padding: 8px 5px; font-size: .9rem; }
+  .admin-group summary::after { margin-left: 5px; }
   .site-nav { margin-left: 0; width: 100%; }
   th, td { padding: 8px 6px; }
   table { font-size: .92rem; }

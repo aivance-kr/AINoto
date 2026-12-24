@@ -4,6 +4,7 @@ pub mod aivoca_widget;
 pub mod auth_filter;
 pub mod csp;
 pub mod ip_block;
+pub mod redirect_cache;
 pub mod site_sync;
 pub mod theme_sync;
 pub mod visit_stats;
