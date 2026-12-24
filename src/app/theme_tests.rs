@@ -317,6 +317,11 @@ async fn admin_pages_ignore_theme_overlay() {
         let admin = c.get("/admin").await;
         assert_eq!(admin.status, 200, "{}", admin.body);
         assert!(!admin.body.contains(MARKER));
+        // 관리자 레이아웃은 공개 레이아웃을 상속하지 않으므로 파비콘 링크를 따로 확인한다
+        assert!(admin.body.contains(r#"href="/public/favicon.svg""#));
+        assert!(admin.body.contains(r#"href="/public/favicon.ico""#));
+        assert_eq!(c.get("/public/favicon.svg").await.status, 200);
+        assert_eq!(c.get("/public/favicon.ico").await.status, 200);
         let list = c.get("/admin/themes").await;
         assert_eq!(list.status, 200);
         assert!(!list.body.contains(MARKER));
