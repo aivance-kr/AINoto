@@ -64,7 +64,7 @@ fn claims(body: &str) -> serde_json::Value {
 }
 
 fn scripts(body: &str) -> usize {
-    body.matches("/widget.js").count()
+    body.matches(aivoca::WIDGET_PATH).count()
 }
 
 #[tokio::test]
@@ -161,7 +161,7 @@ async fn script_is_inserted_into_public_pages_only() {
             assert_eq!(scripts(&r.body), 1, "{path}");
             let csp = r.csp.unwrap();
             assert!(
-                csp.contains(&format!("script-src 'self' {SERVER}/widget.js;")),
+                csp.contains(&format!("script-src 'self' {SERVER}/widget/1.0.0.js;")),
                 "{csp}"
             );
             assert!(csp.contains(&format!("frame-src {SERVER};")), "{csp}");
@@ -172,11 +172,17 @@ async fn script_is_inserted_into_public_pages_only() {
         let body = guest.get("/").await.body;
         let tag = body
             .lines()
-            .find(|l| l.contains("/widget.js"))
+            .find(|l| l.contains(aivoca::WIDGET_PATH))
             .unwrap()
             .to_string();
         assert!(
-            tag.contains(&format!(r#"src="{SERVER}/widget.js""#)),
+            tag.contains(&format!(r#"src="{SERVER}/widget/1.0.0.js""#)),
+            "{tag}"
+        );
+        assert!(
+            tag.contains(
+                r#"integrity="sha384-La9zFDN75XfAga9WQBrGz9nCqRlgxoaIG7Ia2SFHUWyhHHbahxhPr/8wjmY422rf" crossorigin="anonymous""#
+            ),
             "{tag}"
         );
         assert!(tag.contains(r#"data-site-key="sitekey1""#), "{tag}");
