@@ -12,40 +12,69 @@
     <a class="skip-link" href="#main-content">본문 바로가기</a>
     <div class="admin-shell {% block shell_class %}{% endblock %}">
         {% block side %}
-        <aside class="admin-side">
-            <a class="brand" href="/admin">{{ app_name }} 운영</a>
-            <nav aria-label="운영 메뉴">
-                {% block nav %}
-                <a href="/admin">대시보드</a>
-                <a href="/admin/settings">사이트 설정</a>
-                <a href="/admin/menus">메뉴</a>
-                <a href="/admin/pages">페이지</a>
-                <a href="/admin/banners">배너·팝업</a>
-                <a href="/admin/newsletter">뉴스레터</a>
-                <a href="/admin/boards">게시판</a>
-                <a href="/admin/members">회원</a>
-                <a href="/admin/posts">게시물</a>
-                <a href="/admin/media">미디어</a>
-                <a href="/admin/comments">댓글</a>
-                <a href="/admin/words">금칙어</a>
-                <a href="/admin/blocked-ips">IP 차단</a>
-                <a href="/admin/redirects">리다이렉트</a>
-                <a href="/admin/webhooks">웹훅</a>
-                <a href="/admin/plugins">플러그인</a>
-                <a href="/admin/themes">테마</a>
-                <a href="/admin/backups">백업</a>
-                <a href="/admin/trash">휴지통</a>
-                <a href="/admin/stats">방문 통계</a>
-                <a href="/admin/logs">활동 로그</a>
-                <a href="/admin/totp/setup">2단계 인증</a>
-                {% endblock %}
-                <a href="/">사이트로 이동</a>
-            </nav>
-            <form class="admin-logout" action="/admin/logout" method="POST">
-                {{ csrf_field() | safe }}
-                <button type="submit" class="btn-link">로그아웃</button>
-            </form>
-        </aside>
+        <header class="admin-top">
+            <div class="admin-bar">
+                <a class="brand" href="/admin">{{ app_name }} 운영</a>
+                <nav class="admin-nav" aria-label="운영 메뉴">
+                    {% block nav %}
+                    <a href="/admin">대시보드</a>
+                    <details class="admin-group" name="admin-nav">
+                        <summary>콘텐츠</summary>
+                        <div class="admin-panel">
+                            <a href="/admin/boards">게시판</a>
+                            <a href="/admin/posts">게시물</a>
+                            <a href="/admin/comments">댓글</a>
+                            <a href="/admin/pages">페이지</a>
+                            <a href="/admin/media">미디어</a>
+                            <a href="/admin/trash">휴지통</a>
+                        </div>
+                    </details>
+                    <details class="admin-group" name="admin-nav">
+                        <summary>회원</summary>
+                        <div class="admin-panel">
+                            <a href="/admin/members">회원</a>
+                            <a href="/admin/newsletter">뉴스레터</a>
+                        </div>
+                    </details>
+                    <details class="admin-group" name="admin-nav">
+                        <summary>사이트</summary>
+                        <div class="admin-panel">
+                            <a href="/admin/settings">사이트 설정</a>
+                            <a href="/admin/menus">메뉴</a>
+                            <a href="/admin/banners">배너·팝업</a>
+                            <a href="/admin/themes">테마</a>
+                            <a href="/admin/plugins">플러그인</a>
+                            <a href="/admin/redirects">리다이렉트</a>
+                        </div>
+                    </details>
+                    <details class="admin-group" name="admin-nav">
+                        <summary>보안</summary>
+                        <div class="admin-panel">
+                            <a href="/admin/words">금칙어</a>
+                            <a href="/admin/blocked-ips">IP 차단</a>
+                            <a href="/admin/totp/setup">2단계 인증</a>
+                            <a href="/admin/logs">활동 로그</a>
+                        </div>
+                    </details>
+                    <details class="admin-group" name="admin-nav">
+                        <summary>시스템</summary>
+                        <div class="admin-panel">
+                            <a href="/admin/stats">방문 통계</a>
+                            <a href="/admin/webhooks">웹훅</a>
+                            <a href="/admin/backups">백업</a>
+                        </div>
+                    </details>
+                    {% endblock %}
+                </nav>
+                <div class="admin-tools">
+                    <a href="/">사이트로 이동</a>
+                    <form class="admin-logout" action="/admin/logout" method="POST">
+                        {{ csrf_field() | safe }}
+                        <button type="submit" class="btn-link">로그아웃</button>
+                    </form>
+                </div>
+            </div>
+        </header>
         {% endblock %}
         <main class="admin-main" id="main-content" tabindex="-1">
             {% if flash.success %}<div class="alert alert-success" role="status">{{ flash.success }}</div>{% endif %}
