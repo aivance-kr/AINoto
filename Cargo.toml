@@ -43,7 +43,7 @@ async-trait = "0.1"
 sha2 = "0.10"
 hmac = "0.12"
 base64 = "0.22"
-ammonia = "4.2.6"
+ammonia = "4.2.7"
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 totp-lite = "2"
