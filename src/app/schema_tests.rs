@@ -291,6 +291,9 @@ fn layouts_render_with_child_blocks() {
     );
     let admin = env.get_template("a.html").unwrap().render(&ctx).unwrap();
     assert!(admin.contains("운영본문") && admin.contains("noindex"));
+    // 운영 메뉴는 상단 바에 그룹 5개로 묶인다
+    assert!(admin.contains(r#"<header class="admin-top">"#));
+    assert_eq!(admin.matches(r#"<details class="admin-group""#).count(), 5);
 }
 
 #[tokio::test]
