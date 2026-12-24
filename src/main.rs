@@ -14,6 +14,7 @@ use app::filters::{
     auth_filter::AuthFilter,
     csp::CspFilter,
     ip_block::IpBlockFilter,
+    redirect_cache::RedirectCacheFilter,
     site_sync::SiteSyncFilter,
     theme_sync::ThemeSyncFilter,
     visit_stats::VisitStatsFilter,
@@ -43,6 +44,8 @@ fn routes(app: App, config: &AppConfig) -> App {
         .register_job::<app::jobs::newsletter::NewsletterPostJob>()
         .register_job::<app::jobs::webhook::WebhookJob>()
         .register_job::<app::jobs::backup::BackupCreateJob>()
+        // 로그인 유도 등 임시 리다이렉트의 브라우저 캐시를 막는다. 모든 필터의 응답을 보도록 맨 앞에 둔다
+        .global_filter(RedirectCacheFilter::boxed())
         // 차단 IP·스캐너 경로는 속도 제한보다 먼저 막는다(이슈 #125)
         .global_filter(ip_block)
         .global_filter(rate_limit)
