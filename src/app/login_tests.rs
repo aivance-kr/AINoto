@@ -33,6 +33,8 @@ pub(super) struct Res {
     pub(super) content_type: Option<String>,
     pub(super) cache_control: Option<String>,
     pub(super) referrer_policy: Option<String>,
+    pub(super) csp: Option<String>,
+    pub(super) retry_after: Option<String>,
 }
 
 impl Res {
@@ -160,6 +162,16 @@ impl Client {
             referrer_policy: parts
                 .headers
                 .get(header::REFERRER_POLICY)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from),
+            csp: parts
+                .headers
+                .get(header::CONTENT_SECURITY_POLICY)
+                .and_then(|v| v.to_str().ok())
+                .map(String::from),
+            retry_after: parts
+                .headers
+                .get(header::RETRY_AFTER)
                 .and_then(|v| v.to_str().ok())
                 .map(String::from),
             // minijinja 는 `/` 를 `&#x2f;` 로 이스케이프한다(브라우저는 원래 값으로 해석). 단언을 쉽게 하려고 되돌린다

@@ -148,14 +148,27 @@ async fn script_is_inserted_into_public_pages_only() {
         let (_reset, _secret) = (Reset, Secret::set());
         let mut a: Client = admin(&c, &pool).await;
         let mut guest = c.fresh();
-        assert_eq!(scripts(&guest.get("/").await.body), 0, "꺼짐");
+        let off = guest.get("/").await;
+        assert_eq!(scripts(&off.body), 0, "꺼짐");
+        let csp = off.csp.unwrap();
+        assert!(csp.contains("script-src 'self';"), "{csp}");
+        assert!(csp.contains("frame-src 'none'"), "{csp}");
         enable(&pool).await;
 
         for path in ["/", "/newsletter"] {
             let r = guest.get(path).await;
             assert_eq!(r.status, StatusCode::OK);
             assert_eq!(scripts(&r.body), 1, "{path}");
+            let csp = r.csp.unwrap();
+            assert!(
+                csp.contains(&format!("script-src 'self' {SERVER}/widget.js;")),
+                "{csp}"
+            );
+            assert!(csp.contains(&format!("frame-src {SERVER};")), "{csp}");
         }
+        // 위젯이 없는 화면은 외부 스크립트를 허용하지 않는다
+        let login_csp = guest.get("/login").await.csp.unwrap();
+        assert!(login_csp.contains("script-src 'self';"), "{login_csp}");
         let body = guest.get("/").await.body;
         let tag = body
             .lines()

@@ -93,6 +93,26 @@ diff /etc/apache2/sites-available/noto.aivance.kr.conf ~/AINoto/deploy/ainoto.ap
 
 내용이 맞으면 위의 `sudo install` → `sudo a2ensite … configtest … reload` 두 명령을 다시 실행합니다. `configtest` 가 실패하면 reload 는 실행되지 않고 기존 설정으로 계속 동작합니다.
 
+### Apache 버전 숨기기
+
+`Server: Apache/2.4.58 (Ubuntu)` 대신 `Server: Apache` 만 보냅니다. `ServerTokens` 는 vhost 안에 쓸 수 없는 서버 전역 설정이라 따로 넣으며, 같은 서버의 다른 사이트에도 적용됩니다. Ubuntu 기본 `security.conf` 보다 나중에 읽히도록 이름이 `zz-` 로 시작합니다.
+
+```bash
+sudo install -m 644 -o root -g root ~/AINoto/deploy/zz-hide-version.conf /etc/apache2/conf-available/zz-hide-version.conf
+```
+
+```bash
+sudo a2enconf zz-hide-version && sudo apache2ctl configtest && sudo systemctl reload apache2
+```
+
+```bash
+curl -sI https://noto.aivance.kr/ | grep -i '^server:'
+```
+
+### 취약점 신고 창구(security.txt)
+
+`.env` 의 `SECURITY_CONTACT` 에 이메일이나 `https://` 주소를 넣고 서비스를 재시작하면 `/.well-known/security.txt` 가 열립니다. 비어 있으면 404 이며 다른 기능에는 영향이 없습니다. 이 값은 누구나 볼 수 있습니다.
+
 ### 기존 서버의 심볼릭 링크를 복사본으로 교체
 
 이전 버전 스크립트로 설치한 서버는 vhost 가 링크일 수 있습니다. 출력이 `l` 로 시작하면 링크입니다.

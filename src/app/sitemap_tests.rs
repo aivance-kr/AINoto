@@ -85,7 +85,8 @@ async fn only_public_posts_appear_in_sitemap_and_feed() {
         }
 
         let robots = c.get("/robots.txt").await;
-        assert!(robots.body.contains("Disallow: /admin/"));
+        assert!(robots.body.contains("Disallow: /me/"));
+        assert!(!robots.body.contains("/admin"));
         assert!(robots
             .body
             .contains("Sitemap: http://127.0.0.1:3000/sitemap.xml"));

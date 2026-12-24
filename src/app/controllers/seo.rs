@@ -52,6 +52,20 @@ pub async fn robots(_ctx: Ctx) -> AppResult {
     ))
 }
 
+/// `GET /.well-known/security.txt` — 취약점 신고 창구(RFC 9116). `SECURITY_CONTACT` 가 없으면 404.
+pub async fn security_txt(_ctx: Ctx) -> AppResult {
+    let contact = std::env::var("SECURITY_CONTACT").unwrap_or_default();
+    let body = seo::build_security_txt(&contact, &seo::site_base_url(), chrono::Utc::now())
+        .ok_or_else(|| {
+            AppError::Status(StatusCode::NOT_FOUND, "페이지를 찾을 수 없습니다.".into())
+        })?;
+    Ok(respond(
+        "text/plain; charset=utf-8",
+        "public, max-age=3600",
+        body,
+    ))
+}
+
 /// `GET /{IndexNow 키}.txt` — 소유 확인용 키 파일. 경로가 현재 키와 같을 때만 응답한다.
 pub fn indexnow_key_file(path: &str) -> Option<axum::response::Response> {
     let key = crate::app::jobs::index_now::key()?;
