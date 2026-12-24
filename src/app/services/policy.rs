@@ -1,6 +1,6 @@
 //! 열람자(Viewer) 판정 (TRD §4). 세션의 `user_id` 로 DB 를 조회해 결정한다.
 
-use crate::app::models::{board::Board, chat::ChatRoom, post::Post};
+use crate::app::models::{board::Board, post::Post};
 use crate::app::services::auth::{login_url, safe_next};
 use crate::app::services::session_auth::{self, Slot};
 use crate::framework::core::{AppError, Ctx};
@@ -94,17 +94,6 @@ pub fn can_delete_comment(comment_user_id: i64, viewer: Viewer) -> bool {
         Viewer::Admin(_) => true,
         Viewer::Member(id) => comment_user_id == id,
     }
-}
-
-/// 채팅방 입장(읽기·쓰기 공통). 활성 방이고 등급이 맞아야 한다.
-/// 방 권한은 `member`|`admin` 뿐이라 비회원은 들어갈 수 없다(`all` 등 다른 값은 모두에게 닫는다).
-pub fn can_enter_chat(room: &ChatRoom, viewer: Viewer) -> bool {
-    room.is_active && is_valid_write_perm(&room.perm) && allowed(viewer, &room.perm)
-}
-
-/// 채팅 메시지 삭제: 운영자 또는 보낸 사람. 방 입장 권한(`can_enter_chat`)을 확인한 뒤에 쓴다.
-pub fn can_delete_chat_message(author_id: i64, viewer: Viewer) -> bool {
-    can_delete_comment(author_id, viewer)
 }
 
 /// `perm_list`/`perm_read` 로 저장 가능한 값(`all|member|admin`).
@@ -202,41 +191,6 @@ mod tests {
     }
 
     const VIEWERS: [Viewer; 3] = [Viewer::Guest, Viewer::Member(1), Viewer::Admin(9)];
-
-    /// 채팅방 권한 × 활성 여부 × 열람자. 비회원은 어떤 값이어도 못 들어간다(이슈 #39).
-    #[test]
-    fn chat_room_permission_table() {
-        let now = chrono::Utc::now();
-        let table = [
-            ("member", true, [false, true, true]),
-            ("admin", true, [false, false, true]),
-            ("member", false, [false, false, false]),
-            ("admin", false, [false, false, false]),
-            // 저장할 수 없는 값이 들어 있으면 누구에게도 열지 않는다
-            ("all", true, [false, false, false]),
-            ("owner", true, [false, false, false]),
-        ];
-        for (perm, is_active, want) in table {
-            let room = ChatRoom {
-                id: 1,
-                slug: "lobby".into(),
-                name: "로비".into(),
-                description: None,
-                perm: perm.into(),
-                sort_order: 0,
-                is_active,
-                created_at: now,
-                updated_at: now,
-            };
-            for (viewer, ok) in VIEWERS.into_iter().zip(want) {
-                assert_eq!(
-                    can_enter_chat(&room, viewer),
-                    ok,
-                    "{perm} active={is_active} {viewer:?}"
-                );
-            }
-        }
-    }
 
     /// 게시판 권한(all/member/admin) × 열람자(비회원/회원/운영자) 조합 표
     #[test]

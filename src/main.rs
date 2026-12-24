@@ -17,34 +17,17 @@ use app::filters::{
     theme_sync::ThemeSyncFilter,
     visit_stats::VisitStatsFilter,
 };
-use app::services::chat_hub::{ChatHub, Limits as ChatLimits};
 use framework::{
     config::AppConfig,
-    core::{App, Ctx, Filter},
+    core::{App, Filter},
     csrf::CsrfFilter,
     observability,
     rate_limit::RateLimitFilter,
     worker::Scheduler,
 };
-use std::sync::Arc;
-
-/// 핸들러에 채팅 허브를 함께 넘긴다.
-fn with_hub<F, Fut>(
-    hub: &Arc<ChatHub>,
-    handler: F,
-) -> impl Fn(Ctx) -> Fut + Clone + Send + Sync + 'static
-where
-    F: Fn(Ctx, Arc<ChatHub>) -> Fut + Clone + Send + Sync + 'static,
-    Fut: 'static,
-{
-    let hub = Arc::clone(hub);
-    move |ctx| handler(ctx, Arc::clone(&hub))
-}
 
 /// 라우트·전역 필터 등록. 서버와 `cargo spark routes`가 함께 사용하므로 부수효과를 두지 않는다.
 fn routes(app: App, config: &AppConfig) -> App {
-    // 채팅 연결 허브(이슈 #40). 웹소켓·입장권·운영자 화면 핸들러가 같은 허브를 나눠 갖는다
-    let hub = &ChatHub::new(ChatLimits::default());
     let auth = AuthFilter::with_db(app.db_handle());
     let admin = AdminFilter::with_db(app.db_handle());
     let admin_log = AdminLogFilter::with_db(app.db_handle());
@@ -105,7 +88,7 @@ fn routes(app: App, config: &AppConfig) -> App {
             "/login/totp",
             no_widget(app::controllers::admin_totp::user_login_verify),
         )
-        .post("/logout", with_hub(hub, app::controllers::auth::logout))
+        .post("/logout", app::controllers::auth::logout)
         // 소셜 로그인 시작·콜백 (이슈 #145). 미설정·미지원 제공자는 404
         .get(
             "/auth/:provider",
@@ -160,12 +143,11 @@ fn routes(app: App, config: &AppConfig) -> App {
         .group("/admin", &[admin, admin_log], |g| {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_backup as abk, admin_banner as abn,
-                admin_blocked_ip as abi, admin_board as ab, admin_chat as ach,
-                admin_chat_ban as acb, admin_comment as ac, admin_log as al, admin_media as amd,
-                admin_member as am, admin_menu as amn, admin_newsletter as ann, admin_page as apg,
-                admin_plugin as ap, admin_post as apo, admin_redirect as ar, admin_site as asi,
-                admin_stats as ast, admin_theme as at, admin_totp as at2, admin_trash as atr,
-                admin_webhook as awh, admin_word as aw,
+                admin_blocked_ip as abi, admin_board as ab, admin_comment as ac, admin_log as al,
+                admin_media as amd, admin_member as am, admin_menu as amn, admin_newsletter as ann,
+                admin_page as apg, admin_plugin as ap, admin_post as apo, admin_redirect as ar,
+                admin_site as asi, admin_stats as ast, admin_theme as at, admin_totp as at2,
+                admin_trash as atr, admin_webhook as awh, admin_word as aw,
             };
             g.get("/", a::index)
                 // 동적 페이지 (이슈 #153). 정적 경로(/pages/new)가 `:id` 보다 우선한다
@@ -218,16 +200,6 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .post("/blocked-ips", abi::store)
                 .post("/blocked-ips/:id/delete", abi::delete)
                 // 댓글 금칙어 관리 (이슈 #122 후속)
-                .get("/chat", with_hub(hub, ach::index))
-                .post("/chat", ach::store)
-                .post("/chat/toggle", with_hub(hub, ach::toggle))
-                .post("/chat/retention", ach::retention)
-                .get("/chat/online", with_hub(hub, ach::online))
-                .get("/chat/bans", acb::index)
-                .post("/chat/bans", with_hub(hub, acb::store))
-                .post("/chat/bans/:id/delete", acb::delete)
-                .get("/chat/:id/edit", ach::edit_form)
-                .post("/chat/:id", with_hub(hub, ach::update))
                 .get("/words", aw::index)
                 .post("/words", aw::store)
                 .post("/words/:id/delete", aw::delete)
@@ -302,23 +274,8 @@ fn routes(app: App, config: &AppConfig) -> App {
         .get("/llms.txt", app::controllers::seo::llms)
         .get("/og/:file", app::controllers::seo::og_image)
         // 시리즈(연재) (이슈 #138). 목록·상세는 공개, 생성·수정·삭제 권한은 컨트롤러가 판정한다
-        .get("/chat", with_hub(hub, app::controllers::chat::index))
         // AIVoca 위젯용 회원 토큰(이슈 #51)
         .post("/chat/token", app::controllers::aivoca::token)
-        .get(
-            "/chat/ws/online",
-            with_hub(hub, app::controllers::chat::online),
-        )
-        .ws_with_limits("/chat/ws", app::controllers::chat::WS_LIMITS, {
-            let hub = Arc::clone(hub);
-            move |ws, state| app::controllers::chat::socket(ws, state, Arc::clone(&hub))
-        })
-        .post(
-            "/chat/:slug/ticket",
-            with_hub(hub, app::controllers::chat::ticket),
-        )
-        .get("/chat/:slug", app::controllers::chat::show)
-        .get("/chat/:slug/messages", app::controllers::chat::history)
         .get("/series", app::controllers::series::index)
         .post("/series", app::controllers::series::store)
         .get("/series/:id", app::controllers::series::show)
@@ -501,12 +458,6 @@ async fn main() {
                 match app::services::admin_log::purge_old(&state.db).await {
                     Ok(n) => tracing::info!(deleted = n, "관리자 활동 로그 정리 완료"),
                     Err(e) => tracing::warn!(error = %e, "관리자 활동 로그 정리 실패"),
-                }
-            })
-            .cron("purge_chat_messages", "0 30 5 * * *", |state| async move {
-                match app::services::chat_admin::purge_old(&state.db).await {
-                    Ok(n) => tracing::info!(deleted = n, "오래된 채팅 메시지 정리 완료"),
-                    Err(e) => tracing::warn!(error = %e, "오래된 채팅 메시지 정리 실패"),
                 }
             });
         routes(app, config)

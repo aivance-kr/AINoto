@@ -7,7 +7,6 @@ pub mod banner;
 pub mod blocked_ip;
 pub mod blocked_word;
 pub mod board;
-pub mod chat;
 pub mod comment;
 pub mod email_token;
 pub mod file;

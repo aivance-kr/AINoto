@@ -58,18 +58,6 @@ impl Client {
         }
     }
 
-    /// 앱을 임시 포트에서 실제 TCP 로 띄운다(웹소켓 테스트용).
-    pub(super) async fn serve(&self) -> SocketAddr {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let app = self
-            .router
-            .clone()
-            .into_make_service_with_connect_info::<SocketAddr>();
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        addr
-    }
-
     /// 이후 요청의 클라이언트 IP 를 바꾼다(IP 차단 테스트용).
     pub(super) fn with_ip(mut self, ip: &str) -> Client {
         self.peer = Some(SocketAddr::new(ip.parse().unwrap(), 40000));
