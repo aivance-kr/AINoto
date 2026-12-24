@@ -1,6 +1,7 @@
 //! HTML 응답에 Content-Security-Policy 를 붙이는 전역 필터.
 //! 채팅 위젯 주소는 운영자 화면에서 바뀌므로 고정값(`SECURITY_CSP`)이 아니라 응답마다 만든다.
 
+use crate::app::services::aivoca::WIDGET_PATH;
 use crate::framework::core::Filter;
 use async_trait::async_trait;
 use axum::{
@@ -18,7 +19,7 @@ pub struct WidgetOrigin(pub String);
 fn policy(widget: Option<&str>) -> String {
     let (script, connect, frame) = match widget {
         Some(o) => (
-            format!("'self' {o}/widget.js"),
+            format!("'self' {o}{WIDGET_PATH}"),
             format!("'self' {o}"),
             o.to_string(),
         ),
