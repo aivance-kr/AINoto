@@ -24,9 +24,7 @@ default-run = "ainoto"
 [dependencies]
 aileno = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.3.1", default-features = false }
 aileno-wasm = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.3.1", optional = true }
-axum = { version = "0.7", features = ["ws"] }
-# WebSocket 송수신 분리 (이슈 #40). axum 이 이미 쓰는 크레이트다
-futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+axum = "0.7"
 tokio = { version = "1", features = ["full"] }
 minijinja = "2"
 serde = { version = "1", features = ["derive"] }
@@ -65,5 +63,3 @@ wasm = ["dep:aileno-wasm"]
 scraper = "0.29.0"
 tower = { version = "0.5", features = ["util"] }
 dotenvy = "0.15"
-# 채팅 웹소켓 통합 테스트 클라이언트 (이슈 #40). axum 0.7 과 같은 버전
-tokio-tungstenite = "0.24"

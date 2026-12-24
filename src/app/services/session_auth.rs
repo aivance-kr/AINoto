@@ -48,16 +48,6 @@ fn stamp(password_hash: &str) -> String {
         .collect()
 }
 
-/// 세션에 저장된 비밀번호 지문. 세션 없이 이어지는 웹소켓이 들고 다니며 비교한다.
-pub async fn saved_stamp(session: &AppSession, slot: Slot) -> Option<String> {
-    session.get::<String>(slot.stamp_key()).await
-}
-
-/// 지문이 지금 비밀번호 해시와 맞는가
-pub fn stamp_matches(password_hash: &str, saved: &str) -> bool {
-    stamp(password_hash) == saved
-}
-
 /// 로그인 상태를 저장한다. `password_hash` 는 방금 인증에 쓴 DB 값이어야 한다.
 /// 세션 ID 재발급(`regenerate`)은 호출하는 쪽에서 먼저 한다.
 pub async fn store(
