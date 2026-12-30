@@ -5,7 +5,7 @@
 //! ```
 //!
 //! `.env` 가 없을 때만 동작하며, 콘솔에 출력한 설치 코드를 입력해야 설치할 수 있다.
-//! 순서: 입력 검증 → DB 연결 → 마이그레이션 → 운영자 생성 → `.env` 작성 → 종료.
+//! 순서: 입력 검증 → DB 연결 → 마이그레이션 → 기본 게시판·운영자 생성 → `.env` 작성 → 종료.
 
 mod setup;
 
@@ -109,6 +109,7 @@ async fn show_form() -> Response {
         ("db_port", DEFAULT_DB_PORT),
         ("db_name", "ainoto"),
         ("db_path", "storage/ainoto.db"),
+        ("board_name", "자유게시판"),
         ("mail_driver", "brevo"),
         ("smtp_port", "587"),
         ("smtp_tls", "starttls"),
@@ -174,6 +175,10 @@ async fn apply(env_path: &Path, setup: &Setup) -> Result<(), String> {
         .run(&db)
         .await
         .map_err(|e| format!("마이그레이션 실패: {e}"))?;
+    // 운영자보다 먼저 만든다. 여기서 실패해도 같은 이메일로 다시 설치할 수 있다
+    create_default_board(&db, &setup.board_name)
+        .await
+        .map_err(|e| format!("기본 게시판 생성 실패: {e}"))?;
     let created = admin_seeder::create(&db, &setup.admin_email, &setup.admin_password)
         .await
         .map_err(|e| format!("{e:?}"))?;
@@ -182,6 +187,20 @@ async fn apply(env_path: &Path, setup: &Setup) -> Result<(), String> {
         return Err("이미 있는 이메일입니다. 다른 운영자 이메일을 입력하세요".into());
     }
     write_new(env_path, &setup::render_env(&setup.env)).map_err(|e| format!(".env 작성 실패: {e}"))
+}
+
+/// 게시판이 하나도 없을 때만 만든다. 스킨·권한은 DB 기본값(목록형, 읽기 전체, 쓰기 회원)을 쓴다.
+async fn create_default_board(db: &DbPool, name: &str) -> Result<(), sqlx::Error> {
+    let count: i64 = framework::dialect::query_scalar("SELECT COUNT(*) FROM boards")
+        .fetch_one(db)
+        .await?;
+    if count == 0 {
+        framework::dialect::query("INSERT INTO boards (slug, name) VALUES ('free', ?)")
+            .bind(name)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
 }
 
 /// 없을 때만 소유자 전용 권한으로 만든다. 쓰다 실패하면 지운다.
@@ -358,6 +377,36 @@ mod tests {
             std::fs::read_to_string(dir.join(".env")).unwrap(),
             "KEEP=1\n"
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 설치 직후 첫 화면이 비지 않게 게시판을 만들고, 기존 DB 로 다시 설치하면 더하지 않는다.
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn install_creates_default_board_only_when_there_is_none() {
+        let dir = temp_dir();
+        let db_path = dir.join("ainoto.db");
+        for (email, board) in [("a%40example.com", "Talk"), ("b%40example.com", "Other")] {
+            let body = format!(
+                "code=secret-code&app_name=Site&app_env=development&base_url=http://localhost:3000\
+                 &app_host=127.0.0.1&app_port=3000&db_path={}&board_name={board}&admin_email={email}\
+                 &admin_password=password1&admin_password_confirm=password1&mail_driver=",
+                db_path.display()
+            );
+            let (status, html) = call(app(&dir), "POST", "/setup", &body).await;
+            assert_eq!(status, StatusCode::OK, "{html}");
+            std::fs::remove_file(dir.join(".env")).unwrap();
+        }
+        let db = framework::db::connect(&format!("sqlite://{}", db_path.display()), 1)
+            .await
+            .unwrap();
+        let boards: Vec<(String, String)> =
+            framework::dialect::query_as("SELECT slug, name FROM boards")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(boards, [("free".to_string(), "Talk".to_string())]);
+        db.close().await;
         std::fs::remove_dir_all(dir).unwrap();
     }
 
