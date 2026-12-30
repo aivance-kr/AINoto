@@ -44,7 +44,7 @@ fn db_err(what: &str, e: sqlx::Error) -> AppError {
 
 /// 운영 환경이면 명시적 허용 변수가 있어야 한다.
 fn check_env(app_env: Option<&str>, allow: Option<&str>) -> Result<(), String> {
-    let is_prod = app_env.is_some_and(|v| v.eq_ignore_ascii_case("production"));
+    let is_prod = app_env.is_some_and(crate::app::services::env_profile::requires_secrets);
     if is_prod && allow != Some("true") {
         return Err(
             "운영 환경에서는 PERF_SEED_ALLOW_PRODUCTION=true 를 함께 지정해야 합니다".into(),

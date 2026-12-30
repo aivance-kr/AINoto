@@ -4,6 +4,7 @@ use crate::app::jobs::send_mail::SendMailJob;
 use crate::app::services::admin_totp as totp;
 use crate::app::services::auth::{percent_encode, referer_path, safe_next, verify_password};
 use crate::app::services::email_verification as ev;
+use crate::app::services::mailer;
 use crate::app::services::policy::{viewer, Viewer};
 use crate::app::services::social_config::enabled_providers;
 
@@ -137,8 +138,11 @@ pub async fn register(ctx: Ctx) -> AppResult {
 
     match ev::register_user(&ctx.db, &email, &hash, &nickname).await {
         Ok(user_id) => {
-            let raw = ev::issue_verify_token(&ctx.db, user_id).await?;
-            send_verify_mail(&ctx, &email, &nickname, &raw).await;
+            // 메일이 없으면 대기 상태로 두고 운영자가 회원 관리에서 승인한다
+            if !mailer::is_offline() {
+                let raw = ev::issue_verify_token(&ctx.db, user_id).await?;
+                send_verify_mail(&ctx, &email, &nickname, &raw).await;
+            }
             // 가입 알림(이슈 #142): 이메일·닉네임만 담는다(비밀번호·토큰 제외)
             crate::app::services::hooks::emit(
                 &ctx,
@@ -158,6 +162,15 @@ pub async fn register(ctx: Ctx) -> AppResult {
         Err(ev::RegisterError::Internal) => {
             return Err(crate::framework::core::AppError::msg("회원가입 처리 실패"));
         }
+    }
+    if mailer::is_offline() {
+        ctx.session
+            .set_flashdata(
+                "success",
+                "가입 신청을 받았습니다. 운영자가 승인하면 로그인할 수 있습니다.",
+            )
+            .await?;
+        return ctx.redirect("/login");
     }
     ctx.session
         .set_flashdata(
@@ -195,12 +208,29 @@ pub async fn verify_email(ctx: Ctx) -> AppResult {
     }
 }
 
+/// 메일 없는 설치에서 인증 메일을 요청하면 운영자 승인을 안내한다.
+async fn resend_unavailable(ctx: &Ctx) -> AppResult {
+    ctx.session
+        .set_flashdata(
+            "error",
+            "이 사이트는 인증 메일 대신 운영자가 가입을 승인합니다.",
+        )
+        .await?;
+    ctx.redirect("/login")
+}
+
 pub async fn resend_form(ctx: Ctx) -> AppResult {
+    if mailer::is_offline() {
+        return resend_unavailable(&ctx).await;
+    }
     ctx.view("auth/resend.html", minijinja::context! {})
 }
 
 /// 인증 메일 재발송. 계정 존재·상태와 무관하게 항상 같은 응답을 낸다.
 pub async fn resend(ctx: Ctx) -> AppResult {
+    if mailer::is_offline() {
+        return resend_unavailable(&ctx).await;
+    }
     ctx.validate_or_back(&[("email=이메일", "required|valid_email|max_length[190]")])
         .await?;
     let email = ev::normalize_email(ctx.post("email").map_or("", |s| s.as_str()));
@@ -339,13 +369,12 @@ pub async fn login(ctx: Ctx) -> AppResult {
         Some((id, hash, status, role)) if ok && status == "active" => (*id, hash, role),
         // 비밀번호가 맞는 미인증 계정에만 재발송 안내를 보인다(계정 존재 노출 방지)
         Some((_, _, status, _)) if ok && status == "pending" => {
-            return login_view(
-                &ctx,
-                &next,
-                &email,
-                Some("이메일 인증이 완료되지 않았습니다."),
-                true,
-            );
+            let msg = if mailer::is_offline() {
+                "운영자 승인을 기다리는 계정입니다."
+            } else {
+                "이메일 인증이 완료되지 않았습니다."
+            };
+            return login_view(&ctx, &next, &email, Some(msg), true);
         }
         _ => return login_view(&ctx, &next, &email, Some(LOGIN_FAIL_MSG), false),
     };
@@ -384,6 +413,10 @@ pub async fn forgot_form(ctx: Ctx) -> AppResult {
 
 /// 비밀번호 찾기 요청. 계정 존재·상태와 무관하게 항상 같은 응답을 낸다.
 pub async fn forgot(ctx: Ctx) -> AppResult {
+    // 메일이 없으면 안내 화면으로 돌려보낸다(토큰을 만들지 않는다)
+    if mailer::is_offline() {
+        return ctx.redirect("/password/forgot");
+    }
     ctx.validate_or_back(&[("email=이메일", "required|valid_email|max_length[190]")])
         .await?;
     let email = ev::normalize_email(ctx.post("email").map_or("", |s| s.as_str()));

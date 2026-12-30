@@ -3,7 +3,7 @@
 
 use crate::app::jobs::send_mail::SendMailJob;
 use crate::app::services::policy::{self, Viewer};
-use crate::app::services::{email_verification as ev, newsletter, seo};
+use crate::app::services::{email_verification as ev, mailer, newsletter, seo};
 use crate::framework::core::{AppResult, Ctx};
 
 const MAX_PER_ADDRESS: i64 = 3;
@@ -28,6 +28,10 @@ async fn within(ctx: &Ctx, key: &str, max: i64) -> bool {
 }
 
 pub async fn subscribe(ctx: Ctx) -> AppResult {
+    // 확인 메일을 보낼 수 없으면 구독을 받지 않는다(화면이 이유를 안내한다)
+    if mailer::is_offline() {
+        return ctx.redirect("/newsletter");
+    }
     let email = ev::normalize_email(ctx.post("email").map_or("", |s| s.as_str()));
     if !newsletter::is_valid_email(&email) {
         ctx.session

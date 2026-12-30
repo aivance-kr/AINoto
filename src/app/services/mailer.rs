@@ -4,12 +4,15 @@
 //! 메일은 직접 보내지 않고 `SendMailJob` 으로 영속 큐에 넣어 재시도 가능하게 보낸다.
 //! `APP_ENV=production` 에서 메일 설정이 없으면 부팅을 거부한다(`init`).
 
+use super::env_profile;
 use crate::framework::config::{env, env_num, AppConfig};
+use crate::framework::view_globals;
 use lettre::{
     message::{header::ContentType, Mailbox},
     transport::smtp::authentication::Credentials,
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// 발송할 메일 한 통 (평문 본문)
@@ -345,13 +348,56 @@ impl Mailer {
 
 static MAILER: OnceLock<Mailer> = OnceLock::new();
 
-/// 부팅 시 한 번 호출. 운영에서 메일 미설정/오류면 `Err` (호출 측이 종료한다).
+/// 메일 없이 운영하는 설치인지(데스크톱 프로필 + 메일 미설정). 부팅 때 한 번 정해진다.
+static OFFLINE: AtomicBool = AtomicBool::new(false);
+
+/// true 면 메일을 보낼 수 없다. 가입은 운영자 승인으로, 비밀번호 재설정은 운영자가 만든 링크로 대신한다.
+/// 개발 환경의 LogMailer 는 해당하지 않는다(링크를 로그로 볼 수 있다).
+pub fn is_offline() -> bool {
+    OFFLINE.load(Ordering::Relaxed)
+}
+
+fn offline_for(app_env: &str, mail: Option<&MailSettings>) -> bool {
+    env_profile::is_desktop(app_env) && mail.is_none()
+}
+
+/// 뷰 전역 함수 `mail_offline()` 을 등록한다. 부팅 때 한 번 호출한다.
+pub fn register_view() {
+    view_globals::set("mail_offline", minijinja::Value::from_function(is_offline));
+}
+
+/// 테스트에서 메일 없는 상태를 흉내 낸다. 전역 값이라 `with_app_exclusive` 안에서만 쓴다.
+#[cfg(test)]
+pub struct OfflineGuard;
+
+#[cfg(test)]
+impl OfflineGuard {
+    pub fn new() -> Self {
+        OFFLINE.store(true, Ordering::Relaxed);
+        Self
+    }
+}
+
+#[cfg(test)]
+impl Drop for OfflineGuard {
+    fn drop(&mut self) {
+        OFFLINE.store(false, Ordering::Relaxed);
+    }
+}
+
+/// 부팅 시 한 번 호출. 운영에서 메일 미설정/오류면 `Err` (호출 측이 종료한다). 데스크톱은 미설정을 허용한다.
 pub fn init(config: &AppConfig) -> Result<(), String> {
     let is_production = config.app_env.eq_ignore_ascii_case("production");
     let mail = MailSettings::from_env();
-    validate(is_production, mail.as_ref())?;
+    // 데스크톱도 메일을 설정했다면 운영과 같은 기준(발신 주소)으로 확인한다
+    let desktop_with_mail = env_profile::is_desktop(&config.app_env) && mail.is_some();
+    validate(is_production || desktop_with_mail, mail.as_ref())?;
     let mailer = Mailer::build(config.is_dev(), mail.as_ref())?;
     let _ = MAILER.set(mailer);
+    OFFLINE.store(
+        offline_for(&config.app_env, mail.as_ref()),
+        Ordering::Relaxed,
+    );
     Ok(())
 }
 
@@ -428,6 +474,16 @@ mod tests {
         assert_eq!(p["textContent"], "b");
         assert!(BrevoMailer::new(&brevo("not an address")).is_err());
         assert!(!format!("{:?}", brevo("a@x.com")).contains("xkeysib"));
+    }
+
+    #[test]
+    fn only_desktop_without_mail_is_offline() {
+        let mail = MailSettings::Smtp(smtp("a@x.com"));
+        assert!(offline_for("desktop", None));
+        assert!(!offline_for("desktop", Some(&mail)));
+        for env in ["production", "development", "test", ""] {
+            assert!(!offline_for(env, None), "{env}");
+        }
     }
 
     #[test]

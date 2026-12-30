@@ -6,9 +6,10 @@ use crate::app::models::user::User;
 use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::board_url::ListQuery;
 use crate::app::services::member_admin::{self, normalize_field, Outcome};
+use crate::app::services::{mailer, password_reset, seo};
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue, StatusCode};
 use serde::Serialize;
 
 const NOT_FOUND: (StatusCode, &str) = (StatusCode::NOT_FOUND, "회원을 찾을 수 없습니다.");
@@ -101,6 +102,37 @@ pub async fn show(ctx: Ctx) -> AppResult {
         "admin/members/show.html",
         minijinja::context! { m => Detail::from(&u), is_self, list_query => lq(&ctx).to_query() },
     )
+}
+
+/// 메일 없는 설치에서 비밀번호를 잊은 회원에게 전할 재설정 링크를 만든다(1시간, 한 번).
+/// 링크는 이 응답에만 보여 주고 저장·로그하지 않는다. 메일이 있으면 본인이 직접 요청하므로 404.
+pub async fn reset_link(ctx: Ctx) -> AppResult {
+    if !mailer::is_offline() {
+        return Err(NOT_FOUND.into());
+    }
+    let u = load(&ctx).await?;
+    let list_query = lq(&ctx).to_query();
+    // 다른 운영자의 계정을 넘겨받는 통로가 되지 않게 일반 회원만 허용한다
+    if u.role == "admin" || u.status != "active" {
+        return flash_redirect(
+            &ctx,
+            "error",
+            "활성 상태인 일반 회원에게만 재설정 링크를 만들 수 있습니다.",
+            &format!("{BASE}/{}{list_query}", u.id),
+        )
+        .await;
+    }
+    let raw = password_reset::issue_reset_token(&ctx.db, u.id).await?;
+    let link = password_reset::reset_link(&seo::site_base_url(), &raw);
+    let mut resp = ctx.view(
+        "admin/members/reset_link.html",
+        minijinja::context! { m => Detail::from(&u), link, list_query },
+    )?;
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    Ok(resp)
 }
 
 pub async fn edit_form(ctx: Ctx) -> AppResult {

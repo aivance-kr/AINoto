@@ -191,8 +191,12 @@ impl Client {
 
     pub(super) async fn csrf(&mut self) -> String {
         // `/register` 는 캡차 정답을 새로 써서 쓰지 않는다
-        let html = self.get("/password/forgot").await.body;
         let marker = "name=\"_csrf_token\" value=\"";
+        let mut html = self.get("/password/forgot").await.body;
+        // 메일 없는 설치는 이 화면에 폼이 없다(로그인했다면 상단 로그아웃 폼에 토큰이 있다)
+        if !html.contains(marker) {
+            html = self.get("/login").await.body;
+        }
         let s = html.find(marker).expect("CSRF 토큰 없음") + marker.len();
         html[s..s + html[s..].find('"').unwrap()].to_string()
     }
@@ -355,6 +359,7 @@ where
         MIGRATOR.run(&pool).await.unwrap();
         // 부팅(main) 때와 같이 뷰 번역 함수를 등록한다
         crate::app::services::i18n::register();
+        crate::app::services::mailer::register_view();
         let config = AppConfig::get();
         let app = App::with_pool(config, pool.clone()).view_dir("views");
         let guard = AuthFilter::with_db(app.db_handle());

@@ -2,6 +2,9 @@
 {% block title %}비밀번호 찾기 · {{ app_name }}{% endblock %}
 {% block content %}
 <h1>비밀번호 찾기</h1>
+{% if mail_offline() %}
+<p>이 사이트는 메일을 보내지 않습니다. 운영자에게 비밀번호 재설정 링크를 요청해 주세요.</p>
+{% else %}
 <p>가입한 이메일을 입력하면 재설정 링크를 보내 드립니다. 링크는 1시간 동안 한 번만 사용할 수 있습니다.</p>
 <form class="form" action="/password/forgot" method="POST" novalidate>
     {{ csrf_field() | safe }}
@@ -12,4 +15,5 @@
     </div>
     <button type="submit" class="btn">재설정 메일 받기</button>
 </form>
+{% endif %}
 {% endblock %}

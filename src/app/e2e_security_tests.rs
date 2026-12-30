@@ -2,7 +2,7 @@
 //! 기존 *_tests 가 다루지 않은 구간(HTTP 가입 전 과정, 인젝션 페이로드, CSRF 변형,
 //! 저장형 XSS, 권한 상승, 경로 변조)만 모았다.
 
-use crate::app::login_tests::{add_user, solve_captcha, with_app, Client};
+use crate::app::login_tests::{add_user, solve_captcha, with_app, with_app_exclusive, Client};
 use crate::app::services::email_verification as ev;
 use crate::framework::db::DbPool;
 use crate::framework::dialect::utc_ago;
@@ -411,6 +411,97 @@ async fn withdrawn_users_posts_do_not_expose_identity() {
         let body = c.fresh().get(&format!("/b/free/{pid}")).await.body;
         assert!(!body.contains("gone@test.dev"));
         assert!(!body.contains("tester"), "닉네임 익명화 안 됨");
+    })
+    .await;
+}
+
+/// 메일 없는 데스크톱 프로필(이슈 #101): 가입 → 운영자 승인 → 로그인. 메일 토큰은 만들지 않는다.
+#[tokio::test]
+async fn offline_signup_waits_for_admin_approval() {
+    with_app_exclusive(|mut c, pool| async move {
+        let _offline = crate::app::services::mailer::OfflineGuard::new();
+        let form = c.get("/register").await.body;
+        assert!(form.contains("운영자가 승인") && !form.contains("/verify-email/resend"));
+        let answer = solve_captcha(&form);
+        let r = c
+            .post(
+                "/register",
+                &[
+                    ("email", "new@test.dev"),
+                    ("password", PW),
+                    ("password_confirm", PW),
+                    ("nickname", "새회원"),
+                    ("captcha_answer", &answer),
+                ],
+            )
+            .await;
+        assert_eq!(r.location(), Some("/login"));
+        assert_eq!(count(&pool, "SELECT COUNT(*) FROM email_tokens").await, 0);
+
+        let creds = [("email", "new@test.dev"), ("password", PW)];
+        let r = c.post("/login", &creds).await;
+        assert!(r.body.contains("운영자 승인을 기다리는"));
+        assert!(!r.body.contains("/verify-email/resend"));
+
+        // 운영자 승인 = 기존 회원 수정 화면의 상태 변경
+        let admin = add_user(&pool, "root@test.dev", "active").await;
+        crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
+            .bind(admin)
+            .execute(&pool)
+            .await
+            .unwrap();
+        c.post(
+            "/admin/login",
+            &[("email", "root@test.dev"), ("password", PW)],
+        )
+        .await;
+        let id = count(&pool, "SELECT id FROM users WHERE email = 'new@test.dev'").await;
+        assert!(c
+            .get(&format!("/admin/members/{id}/edit"))
+            .await
+            .body
+            .contains("승인 대기"));
+        c.post(
+            &format!("/admin/members/{id}"),
+            &[
+                ("nickname", "새회원"),
+                ("role", "member"),
+                ("status", "active"),
+            ],
+        )
+        .await;
+        assert_eq!(c.post("/login", &creds).await.location(), Some("/"));
+    })
+    .await;
+}
+
+/// 메일이 필요한 화면은 보낸 척하지 않고 운영자 문의를 안내한다.
+#[tokio::test]
+async fn offline_mail_pages_do_not_pretend_to_send() {
+    with_app_exclusive(|mut c, pool| async move {
+        let _offline = crate::app::services::mailer::OfflineGuard::new();
+        add_user(&pool, "m@test.dev", "active").await;
+        add_user(&pool, "p@test.dev", "pending").await;
+        assert!(c.get("/password/forgot").await.body.contains("운영자에게"));
+        assert_eq!(
+            c.get("/verify-email/resend").await.location(),
+            Some("/login")
+        );
+        c.post("/password/forgot", &[("email", "m@test.dev")]).await;
+        c.post("/verify-email/resend", &[("email", "p@test.dev")])
+            .await;
+        c.post("/newsletter/subscribe", &[("email", "x@test.dev")])
+            .await;
+        assert!(c
+            .get("/newsletter")
+            .await
+            .body
+            .contains("메일을 보낼 수 없어"));
+        assert_eq!(count(&pool, "SELECT COUNT(*) FROM email_tokens").await, 0);
+        assert_eq!(
+            count(&pool, "SELECT COUNT(*) FROM newsletter_subscribers").await,
+            0
+        );
     })
     .await;
 }
