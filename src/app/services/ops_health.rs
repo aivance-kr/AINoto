@@ -66,14 +66,26 @@ pub async fn checks(db: &DbPool) -> Vec<Check> {
 
 fn disk_check() -> Check {
     // 첫 업로드 전에는 storage 가 없을 수 있다
-    let stat = rustix::fs::statvfs(DATA_DIR).or_else(|_| rustix::fs::statvfs("."));
-    match stat {
-        Ok(s) => disk_result(s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize),
+    match disk_space(DATA_DIR).or_else(|_| disk_space(".")) {
+        Ok((free, total)) => disk_result(free, total),
         Err(e) => {
             tracing::warn!(error = %e, "디스크 여유 조회 실패");
             Check::unknown("디스크 여유", "디스크 정보를 읽지 못했습니다.")
         }
     }
+}
+
+/// `path` 가 있는 디스크의 (쓸 수 있는 용량, 전체 용량). 단위는 바이트
+#[cfg(unix)]
+fn disk_space(path: &str) -> std::io::Result<(u64, u64)> {
+    let s = rustix::fs::statvfs(path)?;
+    Ok((s.f_bavail * s.f_frsize, s.f_blocks * s.f_frsize))
+}
+
+#[cfg(windows)]
+fn disk_space(path: &str) -> std::io::Result<(u64, u64)> {
+    let s = fs4::statvfs(path)?;
+    Ok((s.available_space(), s.total_space()))
 }
 
 fn disk_result(free: u64, total: u64) -> Check {
@@ -226,6 +238,13 @@ mod tests {
             Utc.with_ymd_and_hms(2036, 12, 27, 11, 4, 58).unwrap()
         );
         assert!(not_after(b"garbage").is_err());
+    }
+
+    #[test]
+    fn disk_space_reads_current_dir() {
+        let (free, total) = disk_space(".").unwrap();
+        assert!(total > 0 && free <= total, "{free} / {total}");
+        assert!(disk_space("no-such-dir-for-test").is_err());
     }
 
     #[test]
