@@ -74,6 +74,11 @@ fn backup_roundtrip() {
         let zip = root.join("b.zip");
 
         let m = core::create_backup(&pool, &zip, &root).await.unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&zip).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         assert_eq!(m.files, 2);
         assert_eq!(m.migration_version, latest);
         assert!(m.tables.iter().all(|t| !["sessions", "backups", "queue_jobs", "cron_locks"].contains(&t.name.as_str())));
@@ -109,7 +114,19 @@ fn backup_roundtrip() {
         write(&root, "storage/images/a.png", "CHANGED");
         write(&root, "storage/images/extra.png", "EXTRA");
 
+        // 대조: 바뀐 표·파일을 모두 짚는다. DB·파일은 건드리지 않고 임시 덤프도 남기지 않는다.
+        let diffs = core::verify_backup(&pool, &zip, &root).await.unwrap();
+        for want in ["posts", "users", "chat_messages", "storage/images/a.png", "storage/images/extra.png"] {
+            assert!(diffs.iter().any(|d| d.contains(want)), "{want} 차이를 못 찾음: {diffs:?}");
+        }
+        assert!(!diffs.iter().any(|d| d.contains("boards")), "{diffs:?}");
+        assert_eq!(std::fs::read_to_string(root.join("storage/images/a.png")).unwrap(), "CHANGED");
+        assert!(!std::fs::read_dir(root.join("storage")).unwrap().any(|f| {
+            f.unwrap().file_name().to_string_lossy().starts_with("verify-")
+        }));
+
         let r = core::restore_backup(&pool, &zip, &root, latest).await.unwrap();
+        assert_eq!(core::verify_backup(&pool, &zip, &root).await.unwrap(), Vec::<String>::new());
         assert_eq!(r.files, 2);
         assert_eq!(titles(&pool).await, titles_before);
         assert_eq!(count(&pool, "users").await, users_before);

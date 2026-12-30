@@ -103,7 +103,7 @@ Docker 와 Docker Compose 만 있으면 됩니다. DB 는 SQLite 파일 하나�
   docker compose restart
   ```
 
-- **업데이트**: `git pull` 뒤 `docker compose up -d --build` 를 다시 실행합니다. DB 마이그레이션은 시작할 때 적용됩니다.
+- **업데이트**: `git pull` 뒤 `docker compose up -d --build` 를 다시 실행합니다. DB 마이그레이션은 시작할 때 적용됩니다. 되돌릴 수 있게 올리는 방법은 [업그레이드·롤백](docs/upgrade.md) 에 있습니다.
 
 ### 소스로 실행 (SQLite)
 
@@ -274,7 +274,7 @@ cp .githooks/test-db.env.example .githooks/test-db.env
 ## 문서
 
 - [로드맵](docs/ROADMAP.md) · [제품 요구사항(PRD)](docs/PRD.md) · [기술 설계(TRD)](docs/TRD.md) · [AICreo 기능 이식 로드맵](docs/aicreo-feature-roadmap.md)
-- [설치](docs/install.md) · [배포와 웹 인스톨러](docs/book/src/deploy/deployment-ainoto.md) · [백업·복원](docs/backup.md)
+- [설치](docs/install.md) · [배포와 웹 인스톨러](docs/book/src/deploy/deployment-ainoto.md) · [업그레이드·롤백](docs/upgrade.md) · [백업·복원](docs/backup.md)
 - [배포 QA](docs/qa.md) · [접근성 점검](docs/accessibility.md)
 
 ## 저장소 이력

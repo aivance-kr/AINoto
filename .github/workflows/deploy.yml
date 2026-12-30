@@ -63,6 +63,7 @@ jobs:
           [ "${AINOTO_DB:-mysql}" = "postgres" ] && features="--no-default-features --features postgres"
           docker exec "$name" cargo build --release --locked --offline $features
           docker cp "$name:/src/target/release/ainoto" ./ainoto
+          docker cp "$name:/src/target/release/ainoto-restore" ./ainoto-restore
 
       - name: Tailscale 연결
         # 임시(ephemeral) 노드로 붙고 잡이 끝나면 tailnet 에서 제거된다.
@@ -82,7 +83,7 @@ jobs:
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           port: 22 # Tailscale 정책이 22번만 허용한다
-          source: ainoto
+          source: "ainoto,ainoto-restore"
           target: ${{ secrets.DEPLOY_PATH }}/incoming
 
       - name: SSH 접속 후 배포 실행

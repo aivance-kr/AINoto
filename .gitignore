@@ -10,3 +10,9 @@ target/
 
 # README 의 Docker 설정 변경 절차에서 꺼낸 .env 사본
 /ainoto.env
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# Docker 롤백 중에만 두는 설정(docs/upgrade.md)
+/compose.override.yaml

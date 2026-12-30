@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
 use sqlx::{Connection, Row};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
@@ -277,10 +278,18 @@ async fn utc_conn(pool: &Pool) -> R<Conn> {
 
 // ───────────────────────── 백업 생성 ─────────────────────────
 
+/// 비밀번호 해시가 들어가므로 소유자만 읽을 수 있게 만든다. 이미 있는 파일은 덮어쓰지 않는다.
+fn create_private(path: &Path) -> R<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    opts.open(path).map_err(e)
+}
+
 /// `out` 에 백업 ZIP 을 만든다. `root` 는 [`BACKUP_DIRS`] 의 기준 디렉터리.
 pub async fn create_backup(pool: &Pool, out: &Path, root: &Path) -> R<Manifest> {
-    let file = std::fs::File::create(out).map_err(e)?;
-    let mut zip = zip::ZipWriter::new(file);
+    let mut zip = zip::ZipWriter::new(create_private(out)?);
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .large_file(true);
@@ -689,6 +698,141 @@ fn swap_dirs(root: &Path, new_dir: &Path, old_dir: &Path) -> R<()> {
         }
     }
     Ok(())
+}
+
+// ───────────────────────── 대조 ─────────────────────────
+
+type Digest = [u8; 32];
+
+/// 백업과 현재 DB·파일을 대조해 다른 점을 돌려준다(비어 있으면 일치). DB 와 업로드 파일은 읽기만 한다.
+///
+/// 현재 상태를 백업과 같은 방법으로 `storage/verify-*.zip` 에 떠서 비교하고 지운다.
+/// 임시 덤프에도 비밀번호 해시가 들어가므로 공용 임시 폴더는 쓰지 않는다.
+pub async fn verify_backup(pool: &Pool, zip_path: &Path, root: &Path) -> R<Vec<String>> {
+    let manifest = read_manifest(zip_path)?;
+    if manifest.db_kind != DB_KIND {
+        return Err(format!(
+            "DB 종류가 다릅니다(백업 {}, 현재 {DB_KIND}).",
+            manifest.db_kind
+        ));
+    }
+    let dir = root.join("storage");
+    std::fs::create_dir_all(&dir).map_err(e)?;
+    let current = dir.join(format!(
+        "verify-{}.zip",
+        chrono::Utc::now().format("%Y%m%d-%H%M%S%f")
+    ));
+    let result = match create_backup(pool, &current, root).await {
+        Ok(_) => {
+            let (a, b) = (zip_path.to_path_buf(), current.clone());
+            tokio::task::spawn_blocking(move || compare(&a, &b))
+                .await
+                .map_err(e)
+                .and_then(|r| r)
+        }
+        Err(err) => Err(err),
+    };
+    if current.exists() {
+        std::fs::remove_file(&current).map_err(|err| {
+            format!(
+                "임시 덤프를 지우지 못했습니다({err}). 직접 지우세요: {}",
+                current.display()
+            )
+        })?;
+    }
+    result
+}
+
+fn compare(backup: &Path, current: &Path) -> R<Vec<String>> {
+    let (bm, cm) = (read_manifest(backup)?, read_manifest(current)?);
+    let open = |p: &Path| zip::ZipArchive::new(std::fs::File::open(p).map_err(e)?).map_err(e);
+    let (mut ba, mut ca) = (open(backup)?, open(current)?);
+    let mut diffs = Vec::new();
+
+    for t in &bm.tables {
+        let Some(cur) = cm.tables.iter().find(|c| c.name == t.name) else {
+            diffs.push(format!("표 {}: 현재 DB 에 없음", t.name));
+            continue;
+        };
+        // 백업보다 새 스키마에는 컬럼이 더 있을 수 있어 백업에 있는 컬럼만 비교한다
+        let picks: Option<Vec<usize>> = t
+            .columns
+            .iter()
+            .map(|c| cur.columns.iter().position(|x| x.name == c.name))
+            .collect();
+        let Some(picks) = picks else {
+            diffs.push(format!("표 {}: 백업의 컬럼이 현재 DB 에 없음", t.name));
+            continue;
+        };
+        let all: Vec<usize> = (0..t.columns.len()).collect();
+        let want = row_digests(&mut ba, &t.name, &all)?;
+        let have = row_digests(&mut ca, &t.name, &picks)?;
+        let (missing, extra) = (surplus(&want, &have), surplus(&have, &want));
+        if missing + extra > 0 {
+            diffs.push(format!(
+                "표 {}: 백업에만 있는 행 {missing}개, 현재 DB 에만 있는 행 {extra}개",
+                t.name
+            ));
+        }
+    }
+
+    let (want, have) = (file_digests(&mut ba)?, file_digests(&mut ca)?);
+    for (name, digest) in &want {
+        match have.get(name) {
+            None => diffs.push(format!("파일 {name}: 없음")),
+            Some(d) if d != digest => diffs.push(format!("파일 {name}: 내용이 다름")),
+            _ => {}
+        }
+    }
+    for name in have.keys().filter(|n| !want.contains_key(*n)) {
+        diffs.push(format!("파일 {name}: 백업에 없음"));
+    }
+    Ok(diffs)
+}
+
+/// 행마다 고른 컬럼의 해시와 개수. 행 순서는 DB 정렬 규칙에 따라 다를 수 있어 보지 않는다.
+fn row_digests(
+    ar: &mut zip::ZipArchive<std::fs::File>,
+    table: &str,
+    picks: &[usize],
+) -> R<BTreeMap<Digest, u64>> {
+    let f = ar
+        .by_name(&format!("db/{table}.jsonl"))
+        .map_err(|_| format!("{table} 덤프가 ZIP 에 없습니다."))?;
+    let mut out = BTreeMap::new();
+    for line in std::io::BufReader::new(f).lines() {
+        let row: Vec<Option<String>> = serde_json::from_str(&line.map_err(e)?).map_err(e)?;
+        let cells = picks
+            .iter()
+            .map(|&i| row.get(i))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| format!("{table}: 컬럼 수가 맞지 않는 행이 있습니다."))?;
+        let digest = Sha256::digest(serde_json::to_vec(&cells).map_err(e)?);
+        *out.entry(digest.into()).or_insert(0) += 1;
+    }
+    Ok(out)
+}
+
+/// `a` 에는 있고 `b` 에는 모자란 행 수
+fn surplus(a: &BTreeMap<Digest, u64>, b: &BTreeMap<Digest, u64>) -> u64 {
+    a.iter()
+        .map(|(k, n)| n.saturating_sub(b.get(k).copied().unwrap_or(0)))
+        .sum()
+}
+
+fn file_digests(ar: &mut zip::ZipArchive<std::fs::File>) -> R<BTreeMap<String, Digest>> {
+    let mut out = BTreeMap::new();
+    for i in 0..ar.len() {
+        let mut ent = ar.by_index(i).map_err(e)?;
+        let name = ent.name().map_err(e)?.to_string();
+        let Some(rel) = name.strip_prefix("files/").filter(|_| !ent.is_dir()) else {
+            continue;
+        };
+        let mut h = Sha256::new();
+        std::io::copy(&mut ent, &mut h).map_err(e)?;
+        out.insert(rel.to_string(), h.finalize().into());
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
