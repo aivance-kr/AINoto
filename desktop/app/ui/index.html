@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AINoto Desk</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>게시판 서버</h1>
+    <p id="state" role="status"><span id="dot" aria-hidden="true"></span><span id="label">확인 중</span></p>
+    <p id="detail"></p>
+    <div class="actions">
+      <button id="start" class="primary" type="button" hidden>켜기</button>
+      <button id="open" class="primary" type="button" hidden>게시판 열기</button>
+      <button id="stop" type="button" hidden>끄기</button>
+      <button id="toggle-log" type="button" aria-expanded="false" aria-controls="log">로그 보기</button>
+    </div>
+    <p id="error" role="alert"></p>
+    <pre id="log" tabindex="0" aria-label="서버 로그" hidden></pre>
+  </main>
+  <footer>창을 닫아도 서버는 계속 켜져 있습니다. 완전히 끝내려면 트레이 아이콘의 메뉴에서 종료를 누르세요.</footer>
+  <script src="main.js"></script>
+</body>
+</html>
