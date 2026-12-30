@@ -67,9 +67,10 @@ async fn migrate_one(pool: &DbPool, id: i64, path: &str) -> Result<Outcome, sqlx
 
     // (1) 본문 URL 재작성: 이후 파일 이동 전에 죽어도 /img/<id> 는 레거시 경로 행을 서빙한다.
     let web = format!("/{}", path.trim_start_matches('/'));
-    let rewritten = crate::framework::dialect::query(
-        "UPDATE posts SET content = REPLACE(content, ?, ?) WHERE POSITION(? IN content) > 0",
-    )
+    let rewritten = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE posts SET content = REPLACE(content, ?, ?) WHERE {}",
+        crate::app::services::db_compat::contains("content")
+    )))
     .bind(format!("src=\"{web}\""))
     .bind(format!("src=\"{}\"", up::image_url(id)))
     .bind(format!("src=\"{web}\""))

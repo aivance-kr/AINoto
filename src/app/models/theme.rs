@@ -6,7 +6,7 @@ use sqlx::FromRow;
 /// `themes.id` 의 Rust 타입. MySQL 은 `BIGINT UNSIGNED`, PostgreSQL 은 부호 있는 `BIGINT` 다.
 #[cfg(feature = "mysql")]
 pub type ThemeId = u64;
-#[cfg(feature = "postgres")]
+#[cfg(not(feature = "mysql"))]
 pub type ThemeId = i64;
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]

@@ -5,7 +5,7 @@
 use crate::app::login_tests::{add_user, solve_captcha, with_app, Client};
 use crate::app::services::email_verification as ev;
 use crate::framework::db::DbPool;
-use crate::framework::dialect::interval;
+use crate::framework::dialect::utc_ago;
 
 const PW: &str = "password123";
 
@@ -75,8 +75,8 @@ async fn signup_verify_login_write_edit_delete_scenario() {
         assert_eq!(status, "pending");
         // 이 시나리오는 글쓰기가 대상이라 신규회원 캡차는 건너뛴다(comment_spam_tests 가 다룬다)
         crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE users SET created_at = created_at - {iv0} WHERE id = ?",
-            iv0 = interval("8", "DAY")
+            "UPDATE users SET created_at = {iv0} WHERE id = ?",
+            iv0 = utc_ago("8", "DAY")
         )))
         .bind(uid)
         .execute(&pool)

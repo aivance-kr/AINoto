@@ -38,9 +38,11 @@ async fn post(
     .bind(views)
     .bind(likes)
     .bind(
-        chrono::NaiveDateTime::parse_from_str(created_at, "%Y-%m-%d %H:%M:%S")
-            .unwrap()
-            .and_utc(),
+        crate::app::services::db_compat::db_time(
+            chrono::NaiveDateTime::parse_from_str(created_at, "%Y-%m-%d %H:%M:%S")
+                .unwrap()
+                .and_utc(),
+        ),
     )
     .fetch(pool)
     .await

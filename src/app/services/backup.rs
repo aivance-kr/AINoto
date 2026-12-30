@@ -152,9 +152,8 @@ pub async fn delete(db: &DbPool, b: &Backup) -> Result<(), String> {
 pub async fn prune(db: &DbPool, keep: usize) -> Result<usize, String> {
     let stale = format!(
         "UPDATE backups SET status = 'failed', error = '생성 중 중단됨', finished_at = CURRENT_TIMESTAMP \
-         WHERE status = 'running' AND created_at < {} - {}",
-        dialect::UTC_NOW,
-        dialect::interval("?", "MINUTE")
+         WHERE status = 'running' AND created_at < {}",
+        dialect::utc_ago("?", "MINUTE")
     );
     let _ = dialect::query(sqlx::AssertSqlSafe(stale.as_str()))
         .bind(STALE_MINUTES)

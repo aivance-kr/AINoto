@@ -238,7 +238,7 @@ pub async fn consume_code(
 
 /// 활성화하고 복구 코드를 새로 발급한다(평문 반환). 한 트랜잭션.
 pub async fn enable(pool: &DbPool, user_id: i64) -> Result<Vec<String>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE admin_totp SET enabled_at = {UTC_NOW} WHERE user_id = ?"
     )))
@@ -251,7 +251,7 @@ pub async fn enable(pool: &DbPool, user_id: i64) -> Result<Vec<String>, sqlx::Er
 }
 
 pub async fn regenerate_recovery(pool: &DbPool, user_id: i64) -> Result<Vec<String>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let codes = replace_recovery_codes(&mut tx, user_id).await?;
     tx.commit().await?;
     Ok(codes)
@@ -311,7 +311,7 @@ pub async fn remaining_recovery(pool: &DbPool, user_id: i64) -> Result<i64, sqlx
 
 /// TOTP 와 복구 코드를 모두 지운다.
 pub async fn disable(pool: &DbPool, user_id: i64) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     crate::framework::dialect::query("DELETE FROM admin_recovery_codes WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut *tx)

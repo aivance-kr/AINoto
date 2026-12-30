@@ -3,6 +3,7 @@
 //! 서울 오늘 0시~내일 0시를 UTC 경계로 바꿔 바인딩하므로 `created_at` 인덱스도 탈 수 있다.
 
 use crate::app::services::board_search::seoul_datetime;
+use crate::app::services::db_compat::db_time;
 use crate::app::services::view_count::seoul_today;
 use crate::framework::db::DbPool;
 use chrono::{DateTime, Duration, Utc};
@@ -125,10 +126,10 @@ pub async fn stats_at(pool: &DbPool, now: DateTime<Utc>) -> Result<DashboardStat
            (SELECT COUNT(*) FROM posts WHERE deleted_at IS NOT NULL) AS trashed_posts, \
            (SELECT COUNT(*) FROM comments WHERE deleted_at IS NOT NULL) AS trashed_comments",
     )
-    .bind(from)
-    .bind(to)
-    .bind(from)
-    .bind(to)
+    .bind(db_time(from))
+    .bind(db_time(to))
+    .bind(db_time(from))
+    .bind(db_time(to))
     .fetch_one(pool)
     .await?;
 

@@ -5,7 +5,7 @@ use crate::app::filters::auth_filter::AuthFilter;
 use crate::app::schema_tests::{with_schema, MIGRATOR};
 use crate::app::services::{auth::percent_encode, email_verification as ev};
 use crate::framework::db::DbPool;
-use crate::framework::dialect::interval;
+use crate::framework::dialect::utc_ago;
 use crate::framework::{
     config::AppConfig,
     core::{App, AppResult, Ctx},
@@ -389,8 +389,8 @@ pub(super) async fn add_user(pool: &DbPool, email: &str, status: &str) -> i64 {
     let id = ev::register_user(pool, email, &h, "tester").await.unwrap();
     // 신규회원 캡차 대상이 아니게 가입일을 앞당긴다
     crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE users SET created_at = created_at - {iv0} WHERE id = ?",
-        iv0 = interval("8", "DAY")
+        "UPDATE users SET created_at = {iv0} WHERE id = ?",
+        iv0 = utc_ago("8", "DAY")
     )))
     .bind(id)
     .execute(pool)

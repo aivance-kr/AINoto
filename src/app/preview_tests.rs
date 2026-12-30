@@ -45,7 +45,7 @@ async fn add_post(pool: &DbPool, bid: i64, uid: i64) -> i64 {
     )
     .bind(bid)
     .bind(uid)
-    .bind(at)
+    .bind(crate::app::services::db_compat::db_time(at))
     .fetch(pool)
     .await
     .unwrap() as i64
@@ -60,7 +60,7 @@ async fn plant(pool: &DbPool, post_id: i64, ttl_secs: i64) -> String {
     )
     .bind(post_id)
     .bind(hash_token(&raw))
-    .bind(at)
+    .bind(crate::app::services::db_compat::db_time(at))
     .execute(pool)
     .await
     .unwrap();
@@ -139,7 +139,7 @@ async fn deleted_post_token_is_404_and_post_delete_cascades() {
         let id = add_post(&pool, bid, author).await;
         let raw = plant(&pool, id, 3600).await;
         crate::framework::dialect::query("UPDATE posts SET deleted_at = ? WHERE id = ?")
-            .bind(chrono::Utc::now())
+            .bind(crate::app::services::db_compat::db_time(chrono::Utc::now()))
             .bind(id)
             .execute(&pool)
             .await
@@ -232,7 +232,9 @@ async fn unknown_days_fall_back_to_default_and_cap_is_enforced() {
         let days: i64 = crate::framework::dialect::query_scalar(
             "SELECT COUNT(*) FROM preview_tokens WHERE expires_at < ?",
         )
-        .bind(chrono::Utc::now() + chrono::Duration::days(8))
+        .bind(crate::app::services::db_compat::db_time(
+            chrono::Utc::now() + chrono::Duration::days(8),
+        ))
         .fetch_one(&pool)
         .await
         .unwrap();

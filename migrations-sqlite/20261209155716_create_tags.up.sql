@@ -1,0 +1,6 @@
+-- Migration UP: tags
+CREATE TABLE IF NOT EXISTS tags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name VARCHAR(40) COLLATE NOCASE NOT NULL
+);
+CREATE UNIQUE INDEX uq_tags_name ON tags (name);

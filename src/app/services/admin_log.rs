@@ -4,7 +4,7 @@
 use crate::app::models::admin_log::AdminLog;
 use crate::app::services::board_search::seoul_datetime;
 use crate::framework::db::DbPool;
-use crate::framework::dialect::interval;
+use crate::framework::dialect::utc_ago;
 use serde::Serialize;
 
 /// `admin_logs.path` 컬럼 길이. 긴 경로 때문에 기록이 빠지지 않도록 잘라 넣는다.
@@ -47,8 +47,8 @@ pub async fn record(
 pub async fn purge_old(pool: &DbPool) -> Result<u64, sqlx::Error> {
     Ok(
         crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
-            "DELETE FROM admin_logs WHERE created_at < (NOW() - {iv0})",
-            iv0 = interval("6", "MONTH")
+            "DELETE FROM admin_logs WHERE created_at < {iv0}",
+            iv0 = utc_ago("6", "MONTH")
         )))
         .execute(pool)
         .await?

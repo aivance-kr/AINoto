@@ -45,7 +45,7 @@ pub async fn set_password_hash(
 /// 이미 탈퇴했거나 없는 회원이면 `false`(멱등). 세션 파기는 호출자 몫이며,
 /// 남은 세션은 `AuthFilter` 가 다음 요청에서 상태를 재확인해 거부한다.
 pub async fn withdraw_user(pool: &DbPool, user_id: i64) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let done = withdraw_user_tx(&mut tx, user_id).await?;
     if done {
         tx.commit().await?;

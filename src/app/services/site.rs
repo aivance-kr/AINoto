@@ -257,7 +257,7 @@ pub async fn refresh(pool: &DbPool) -> Result<(), sqlx::Error> {
 
 /// 설정 한 줄을 저장한다. `None`·빈 문자열이면 행을 지운다.
 pub async fn set_setting(pool: &DbPool, key: &str, value: Option<&str>) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     crate::framework::dialect::query("DELETE FROM site_settings WHERE setting_key = ?")
         .bind(key)
         .execute(&mut *tx)

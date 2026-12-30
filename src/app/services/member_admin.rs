@@ -4,6 +4,7 @@
 use crate::app::services::account::withdraw_user_tx;
 use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::board_url::{escape_like, ListQuery};
+use crate::app::services::db_compat::for_update;
 use crate::framework::db::Db;
 use crate::framework::db::DbPool;
 use crate::framework::dialect::UTC_NOW;
@@ -121,10 +122,11 @@ async fn is_last_active_admin(
     if role != "admin" || status != "active" {
         return Ok(false);
     }
-    let other: Option<i64> = crate::framework::dialect::query_scalar(
+    let other: Option<i64> = crate::framework::dialect::query_scalar(concat!(
         "SELECT id FROM users WHERE role = 'admin' AND status = 'active' AND id <> ? \
-         LIMIT 1 FOR UPDATE",
-    )
+         LIMIT 1",
+        for_update!()
+    ))
     .bind(user_id)
     .fetch_optional(&mut **tx)
     .await?;
@@ -136,10 +138,13 @@ async fn lock_target(
     tx: &mut sqlx::Transaction<'_, Db>,
     user_id: i64,
 ) -> Result<Option<(String, String)>, sqlx::Error> {
-    crate::framework::dialect::query_as("SELECT role, status FROM users WHERE id = ? FOR UPDATE")
-        .bind(user_id)
-        .fetch_optional(&mut **tx)
-        .await
+    crate::framework::dialect::query_as(concat!(
+        "SELECT role, status FROM users WHERE id = ?",
+        for_update!()
+    ))
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await
 }
 
 /// 닉네임·역할·상태를 수정한다. 값 검증(`role`∈member|admin, `status`∈pending|active)은 호출자 몫.
@@ -151,7 +156,7 @@ pub async fn update(
     role: &str,
     status: &str,
 ) -> Result<Outcome, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let Some((cur_role, cur_status)) = lock_target(&mut tx, user_id).await? else {
         return Ok(Outcome::NotFound);
     };
@@ -181,7 +186,7 @@ pub async fn update(
 
 /// 강제 탈퇴: #73 의 익명화(`withdraw_user_tx`)를 재사용한다.
 pub async fn force_withdraw(pool: &DbPool, user_id: i64) -> Result<Outcome, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let Some((role, status)) = lock_target(&mut tx, user_id).await? else {
         return Ok(Outcome::NotFound);
     };

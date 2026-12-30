@@ -13,6 +13,7 @@ pub mod board_search;
 pub mod board_url;
 pub mod comment;
 pub mod comment_admin;
+pub mod db_compat;
 pub mod email_verification;
 pub mod home_feed;
 pub mod hooks;

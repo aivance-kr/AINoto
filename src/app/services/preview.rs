@@ -7,7 +7,7 @@
 use super::email_verification::{generate_token, hash_token};
 use crate::app::models::preview_token::PreviewToken;
 use crate::framework::db::DbPool;
-use crate::framework::dialect::{interval, UTC_NOW};
+use crate::framework::dialect::{utc_after, UTC_NOW};
 
 /// 토큰 원문 길이(32바이트 → base64url 43자)
 const RAW_LEN: usize = 43;
@@ -49,8 +49,8 @@ pub async fn issue(
     let raw = generate_token();
     crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO preview_tokens (post_id, token_hash, expires_at) \
-         VALUES (?, ?, {UTC_NOW} + {iv})",
-        iv = interval("?", "DAY")
+         VALUES (?, ?, {iv})",
+        iv = utc_after("?", "DAY")
     )))
     .bind(post_id)
     .bind(hash_token(&raw))

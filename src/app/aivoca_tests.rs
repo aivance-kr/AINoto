@@ -329,7 +329,7 @@ async fn preview_link_page_has_no_script() {
         )
         .bind(bid)
         .bind(uid)
-        .bind(chrono::Utc::now())
+        .bind(crate::app::services::db_compat::db_time(chrono::Utc::now()))
         .fetch(&pool)
         .await
         .unwrap() as i64;

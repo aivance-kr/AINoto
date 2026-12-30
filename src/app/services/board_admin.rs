@@ -28,7 +28,7 @@ pub async fn counts(pool: &DbPool, board_id: i64) -> Result<BoardCounts, sqlx::E
 /// `files` 는 FK 가 없어 행을 직접 지운다. 트랜잭션 커밋 뒤에 디스크 파일을 지운다
 /// (실패해도 삭제는 유지, 남은 파일은 수동 정리 대상). 지운 게시판이 있었으면 true.
 pub async fn delete_board(pool: &DbPool, board_id: i64) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let paths: Vec<String> = crate::framework::dialect::query_scalar(
         "SELECT f.path FROM files f JOIN posts p ON p.id = f.post_id WHERE p.board_id = ?",
     )

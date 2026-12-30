@@ -5,3 +5,5 @@ target/
 /bin/
 /incoming/
 /public/uploads/
+# SQLite DB 파일(-wal·-shm 포함)
+/storage/*.db*

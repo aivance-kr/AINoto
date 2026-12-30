@@ -1,6 +1,7 @@
 //! 방문 통계 (이슈 #140). 일별 순방문자(경로×IP 해시×날짜 1행)·인기 페이지·유입 호스트.
 //! 원문 IP·User-Agent·쿼리스트링은 저장하지 않는다. IP 해시는 조회수(`view_count`)와 같은 방식이다.
 
+use crate::app::services::db_compat::db_time;
 use crate::app::services::view_count::{self, seoul_today};
 use crate::framework::db::DbPool;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -69,7 +70,7 @@ pub async fn record(
     let updated = crate::framework::dialect::query(
         "UPDATE page_visits SET last_seen_at = ? WHERE path = ? AND ip_hash = ? AND visit_date = ?",
     )
-    .bind(now)
+    .bind(db_time(now))
     .bind(path.clone())
     .bind(hash.clone())
     .bind(day)
@@ -90,8 +91,8 @@ pub async fn record(
     .bind(referrer.map(str::to_string))
     .bind(hash)
     .bind(day)
-    .bind(now)
-    .bind(now)
+    .bind(db_time(now))
+    .bind(db_time(now))
     .execute(pool)
     .await?
     .rows_affected()
