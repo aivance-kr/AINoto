@@ -119,11 +119,15 @@ sudo docker compose restart
 
 ### 업데이트
 
-DB 마이그레이션은 시작할 때 자동으로 적용됩니다.
+DB 마이그레이션은 시작할 때 자동으로 적용됩니다. 먼저 운영자 화면에서 백업을 만들고, 되돌릴 수 있게 지금 이미지를 남겨 둡니다.
 
 ```bash
+sudo docker tag ainoto:local ainoto:previous
+rm -f compose.override.yaml
 git pull && sudo docker compose up -d --build
 ```
+
+문제가 있으면 [upgrade.md](upgrade.md) 의 "Docker 설치 > 롤백" 을 따릅니다.
 
 ### 데이터와 백업
 

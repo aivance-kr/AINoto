@@ -18,6 +18,8 @@ AINoto 저장소(`aivance-kr/AINoto`)가 직접 운영 서버의 `~/AINoto` 로 
 
 > ⚠️ **마이그레이션 포함 배포**: 앱이 기동할 때 `AUTO_MIGRATE=true` 면 마이그레이션이 적용됩니다. 기존 마이그레이션 파일 내용을 바꾸면 `_sqlx_migrations` 체크섬이 달라져 기동에 실패하므로 절대 수정하지 말고 새 파일만 추가하세요. 저장소 이전 전후로 파일 내용은 바이트 단위로 같아야 합니다.
 
+배포 스크립트는 직전 바이너리를 `bin/previous/` 에 보관합니다. 업그레이드·롤백 절차와 마이그레이션 호환성 규칙은 [upgrade.md](../../../upgrade.md) 에 있습니다. 되돌리기: `bash ~/AINoto/deploy/rollback-ainoto.sh`
+
 ## 웹 인스톨러 (`ainoto-install`)
 
 위 서버 절차와 별개로, 빌드한 실행 파일만 받아 설치할 때 씁니다. `.env` 가 없을 때만 동작합니다.
