@@ -6,6 +6,8 @@ Description=AINoto web server
 Type=simple
 # .env 와 public/uploads 는 작업 디렉터리(저장소 루트) 기준이다
 WorkingDirectory=%h/AINoto
+# 롤백 중에만 있는 파일(deploy/rollback-ainoto.sh). .env 의 AUTO_MIGRATE 보다 우선한다
+EnvironmentFile=-%h/AINoto/bin/rollback.env
 ExecStart=%h/AINoto/bin/ainoto serve
 Restart=on-failure
 RestartSec=2
