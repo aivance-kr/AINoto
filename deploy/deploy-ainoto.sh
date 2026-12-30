@@ -29,11 +29,14 @@ fi
 # 비대화형 SSH 에는 사용자 systemd 버스 경로가 없다
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
-if [ -f incoming/ainoto ]; then
-  mkdir -p bin
-  chmod 755 incoming/ainoto
-  mv -f incoming/ainoto bin/ainoto
-fi
+# ainoto-restore 는 복원·복원 리허설용 CLI(docs/backup.md). 서버와 같은 빌드여야 마이그레이션 버전이 맞는다
+for name in ainoto ainoto-restore; do
+  if [ -f "incoming/$name" ]; then
+    mkdir -p bin
+    chmod 755 "incoming/$name"
+    mv -f "incoming/$name" "bin/$name"
+  fi
+done
 [ -x bin/ainoto ] || { echo "ERROR: bin/ainoto 가 없습니다. Deploy 워크플로를 먼저 실행하세요" >&2; exit 1; }
 
 # 업로드 폴더는 서비스 작업 디렉터리(저장소 루트) 기준

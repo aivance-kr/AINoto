@@ -144,7 +144,7 @@ sudo docker compose run --rm ainoto ainoto-restore "storage/backups/$BACKUP" --y
 sudo docker compose up -d
 ```
 
-백업에 들어가는 항목은 [backup.md](backup.md) 를 봅니다.
+백업에 들어가는 항목과 복원 리허설 방법은 [backup.md](backup.md) 를 봅니다.
 
 ## 다른 리버스 프록시
 
