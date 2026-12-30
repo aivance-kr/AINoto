@@ -140,6 +140,34 @@ AUTO_MIGRATE=false cargo spark serve
 
 구간마다 조치할 것, 달라지는 동작, 마이그레이션을 적는다. 여러 버전을 건너뛰면 오래된 구간부터 차례로 확인하고, 올리는 것은 한 번에 해도 된다.
 
+### v0.2.0 → 다음 버전 (준비 중)
+
+**달라지는 동작**
+
+- 운영자가 회원을 활성으로 바꿔도 이메일 인증된 것으로 기록하지 않는다. 이메일이 인증되지 않은 회원에게는 같은 이메일의 소셜 로그인이 자동으로 연결되지 않는다. 비밀번호로 로그인한 뒤 소셜 연동 화면에서 직접 연결할 수 있다.
+
+**마이그레이션**: 1건, 호환. 실행 파일만 되돌리는 롤백이 된다.
+
+- `20261230140000_clear_approval_email_verified`: 운영자 승인으로만 채워진 이메일 인증 시각을 비운다. 메일로 인증한 회원과 소셜 가입 회원, 로그인·비밀번호·상태는 그대로다. 지운 시각은 되돌릴 수 없다
+
+**확인할 것**(소셜 로그인을 쓰는 설치): 메일 인증 없이 승인된 회원 가운데 이미 소셜이 연결된 회원을 찾는다.
+
+```sql
+SELECT u.id, u.email, s.provider
+FROM users u
+JOIN social_accounts s ON s.user_id = u.id
+WHERE EXISTS (
+  SELECT 1 FROM email_tokens t
+  WHERE t.user_id = u.id AND t.kind = 'verify' AND t.used_at IS NULL
+)
+OR (
+  u.password_hash <> ''
+  AND NOT EXISTS (SELECT 1 FROM email_tokens t WHERE t.user_id = u.id AND t.kind = 'verify')
+);
+```
+
+본인이 직접 연결했거나 소셜로 가입한 뒤 비밀번호를 정했을 수도 있으니 결과만으로 문제라고 볼 수는 없다. 본인이 가입한 계정이 아니라고 하면 그 이메일로 비밀번호 찾기를 해 새 비밀번호를 정하게 한다. 먼저 가입한 사람이 알던 비밀번호는 더 쓸 수 없다.
+
 ### v0.1.1 → v0.2.0
 
 **조치할 것**
