@@ -4,7 +4,7 @@
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::app::services::{board_admin, trash_admin};
 use crate::framework::db::DbPool;
-use crate::framework::dialect::{interval, SIGNED, UTC_NOW};
+use crate::framework::dialect::{utc_ago, SIGNED, UTC_NOW};
 use axum::http::StatusCode;
 
 const PW: &str = "password123";
@@ -392,8 +392,8 @@ async fn purge_removes_only_items_older_than_30_days() {
             ("comments", old_c, 31),
         ] {
             crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
-                "UPDATE {table} SET deleted_at = {UTC_NOW} - {} WHERE id = ?",
-                interval(&days.to_string(), "DAY")
+                "UPDATE {table} SET deleted_at = {} WHERE id = ?",
+                utc_ago(&days.to_string(), "DAY")
             )))
             .bind(id)
             .execute(&pool)

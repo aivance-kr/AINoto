@@ -6,7 +6,7 @@
 
 **[🚀 데모 보기](https://noto.aivance.kr)** · **[⏱️ 5분 빠른 시작](#빠른-시작)** · **[💬 Discussions](https://github.com/aivance-kr/AINoto/discussions)** · **[🐛 이슈 등록](https://github.com/aivance-kr/AINoto/issues)** · **[📦 릴리스](https://github.com/aivance-kr/AINoto/releases)**
 
-[AILeno](https://github.com/aivance-kr/AILeno) 프레임워크(git 태그 `v0.3.1`) 위에서 만든 서버 렌더링(SSR) 커뮤니티 게시판입니다.
+[AILeno](https://github.com/aivance-kr/AILeno) 프레임워크(git 태그 `v0.4.0`) 위에서 만든 서버 렌더링(SSR) 커뮤니티 게시판입니다.
 뷰·CSS·마이그레이션을 실행 파일에 담아 바이너리 하나로 배포합니다.
 
 ## 주요 기능
@@ -49,9 +49,65 @@
 | 항목 | 버전 |
 |------|------|
 | Rust | 1.94 이상 (`wasm` feature 는 1.97 이상) |
-| DB | MySQL 8.0 / MariaDB 10.6 이상(기본 빌드), 또는 PostgreSQL(CI 기준 16) |
+| DB | SQLite(DB 서버 불필요), 또는 MySQL 8.0 / MariaDB 10.6 이상, PostgreSQL(CI 기준 16) |
 
 ## 빠른 시작
+
+### Docker 로 설치 (DB 서버 없이)
+
+서버에 설치해 운영하려면 HTTPS·메일·첫 로그인까지 순서대로 적은 **[설치 문서](docs/install.md)** 를 따릅니다. 아래는 요약입니다.
+
+Docker 와 Docker Compose 만 있으면 됩니다. DB 는 SQLite 파일 하나를 씁니다. 첫 빌드는 소스를 컴파일하므로 몇 분 걸립니다.
+
+1. 소스를 받아 띄웁니다.
+
+   ```bash
+   git clone https://github.com/aivance-kr/AINoto.git
+   ```
+
+   ```bash
+   cd AINoto
+   ```
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+2. 설치 코드를 확인합니다.
+
+   ```bash
+   docker compose logs ainoto
+   ```
+
+3. <http://127.0.0.1:3000> 을 열어 설치 코드·서비스 주소·운영자 계정·메일을 입력합니다. 설치가 끝나면 서버가 자동으로 시작되고, `/admin/login` 에서 로그인합니다.
+
+내 컴퓨터에서 써 보기만 할 때는 서비스 주소를 `http://127.0.0.1:3000`, 실행 환경을 **개발**, 메일 발송 방식을 **설정 안 함** 으로 고르고 리버스 프록시 체크를 풉니다. 운영 환경은 메일 설정이 필수입니다.
+
+- **접속 범위**: 기본은 그 서버 안에서만 열립니다. 원격 서버라면 내 컴퓨터에서 SSH 터널(`ssh -L 3000:127.0.0.1:3000 <서버>`)을 연 뒤 설치하고, 운영할 때는 HTTPS 리버스 프록시를 앞에 둡니다. 포트를 바꾸려면 `AINOTO_PORT=8080 docker compose up -d` 처럼 실행합니다.
+- **데이터**: `.env`, DB, 업로드 파일은 모두 `ainoto-data` 볼륨(`/data`)에 있습니다. `docker compose down` 으로는 지워지지 않지만 `docker compose down -v` 는 모두 지웁니다.
+- **설정 변경**: 아래 명령으로 `.env` 를 꺼내 고친 뒤 다시 넣고 재시작합니다.
+
+  ```bash
+  docker compose cp ainoto:/data/.env ./ainoto.env
+  ```
+
+  ```bash
+  vi ainoto.env
+  ```
+
+  ```bash
+  docker compose exec -T ainoto sh -c 'cat > /data/.env' < ainoto.env && rm ainoto.env
+  ```
+
+  ```bash
+  docker compose restart
+  ```
+
+- **업데이트**: `git pull` 뒤 `docker compose up -d --build` 를 다시 실행합니다. DB 마이그레이션은 시작할 때 적용됩니다.
+
+### 소스로 실행 (SQLite)
+
+DB 서버 없이 파일 하나로 띄웁니다. MySQL·PostgreSQL 을 쓰려면 아래 [MySQL / MariaDB](#mysql--mariadb-로-실행), [PostgreSQL](#postgresql-로-실행) 절을 봅니다.
 
 1. 소스를 받습니다.
 
@@ -63,32 +119,30 @@
    cd AINoto
    ```
 
-2. DB 를 만들고 설정 파일을 복사합니다.
-
-   ```bash
-   mysql -u root -p -e "CREATE DATABASE ainoto CHARACTER SET utf8mb4"
-   ```
+2. 설정 파일을 복사합니다.
 
    ```bash
    cp .env.example .env
    ```
 
-3. `.env` 를 열어(`vi .env`) `DATABASE_URL` 을 DB 계정에 맞추고, 첫 운영자 계정으로 쓸 `ADMIN_SEED_EMAIL`·`ADMIN_SEED_PASSWORD`(8~72자)를 채웁니다.
+3. `.env` 를 열어(`vi .env`) `DATABASE_URL` 을 아래처럼 바꾸고, 첫 운영자 계정으로 쓸 `ADMIN_SEED_EMAIL`·`ADMIN_SEED_PASSWORD`(8~72자)를 채웁니다. DB 파일은 다음 단계에서 만들어지며, 상대 경로는 명령을 실행하는 위치가 기준입니다.
 
-   > DB 비밀번호에 `@`, `#`, `/` 같은 특수문자가 있으면 URL 인코딩해서 적습니다(`@` → `%40`, `#` → `%23`, `/` → `%2F`). 그대로 적으면 `failed to lookup address information` 같은 연결 오류가 날 수 있습니다.
+   ```
+   DATABASE_URL=sqlite://storage/ainoto.db?mode=rwc
+   ```
 
 4. 마이그레이션을 적용하고 운영자를 만든 뒤 서버를 띄웁니다.
 
    ```bash
-   cargo spark migrate
+   cargo spark-sqlite migrate
    ```
 
    ```bash
-   cargo spark db:seed AdminSeeder
+   cargo spark-sqlite db:seed AdminSeeder
    ```
 
    ```bash
-   cargo spark serve
+   cargo spark-sqlite serve
    ```
 
 사이트는 <http://127.0.0.1:3000>, 운영자 화면은 <http://127.0.0.1:3000/admin> 입니다.
@@ -101,6 +155,36 @@
 메일 설정이 비어 있으면 개발 환경에서는 인증·재설정 메일을 로그로만 출력합니다.
 
 > **`CSRF 세션 토큰이 없거나 만료되었습니다` (403) 가 나올 때**: 같은 브라우저에서 다른 AILeno 앱을 `127.0.0.1` 의 다른 포트로 함께 열었는지 확인합니다. 세션 쿠키 이름이 같고 쿠키는 포트를 구분하지 않아 로그인이 서로 풀립니다. 한쪽은 `127.0.0.1`, 다른 쪽은 `localhost` 로 접속하면 됩니다.
+
+SQLite 를 쓸 때 알아 둘 점:
+
+- 쓰기는 한 번에 하나씩 처리됩니다. 서버 한 대로 운영하는 소규모 사이트에 맞습니다.
+- 게시판 검색은 인덱스 없이 `LIKE` 로 동작합니다.
+- 실행 중에는 `ainoto.db` 옆에 `-wal`·`-shm` 파일이 함께 생깁니다. `ainoto.db` 만 복사하면 최근 글이 빠질 수 있으니 백업은 운영자 화면의 백업 기능을 씁니다.
+
+### MySQL / MariaDB 로 실행
+
+DB 를 먼저 만듭니다.
+
+```bash
+mysql -u root -p -e "CREATE DATABASE ainoto CHARACTER SET utf8mb4"
+```
+
+위 "소스로 실행" 의 3번에서 `DATABASE_URL` 을 `mysql://` 주소로 두고 DB 계정에 맞춥니다. 명령은 `cargo spark-sqlite` 대신 `cargo spark` 를 씁니다.
+
+```bash
+cargo spark migrate
+```
+
+```bash
+cargo spark db:seed AdminSeeder
+```
+
+```bash
+cargo spark serve
+```
+
+> DB 비밀번호에 `@`, `#`, `/` 같은 특수문자가 있으면 URL 인코딩해서 적습니다(`@` → `%40`, `#` → `%23`, `/` → `%2F`). 그대로 적으면 `failed to lookup address information` 같은 연결 오류가 날 수 있습니다.
 
 ### PostgreSQL 로 실행
 
@@ -133,8 +217,9 @@ cargo run --no-default-features --features postgres -- serve
 
 | feature | 설명 |
 |---------|------|
-| `mysql` (기본) | MySQL / MariaDB |
+| `mysql` (feature 를 지정하지 않을 때) | MySQL / MariaDB |
 | `postgres` | PostgreSQL. `--no-default-features` 와 함께 사용 |
+| `sqlite` | SQLite. `--no-default-features` 와 함께 사용 |
 | `wasm` | 업로드한 Wasm 플러그인 실행. 끄면 내장 플러그인만 동작 |
 
 ## 개발
@@ -145,11 +230,11 @@ cargo spark make:migration add_x # 마이그레이션 SQL 쌍 생성 (make:contr
 cargo spark migrate:rollback     # 마지막 마이그레이션 1단계 되돌리기
 ```
 
-이미 배포된 마이그레이션 파일은 수정하지 않습니다(체크섬이 달라져 기동에 실패). 항상 새 파일을 추가하고, `migrations/` 와 `migrations-postgres/` 를 함께 맞춥니다.
+이미 배포된 마이그레이션 파일은 수정하지 않습니다(체크섬이 달라져 기동에 실패). 항상 새 파일을 추가하고, `migrations/`, `migrations-postgres/`, `migrations-sqlite/` 를 함께 맞춥니다.
 
 ### 테스트
 
-DB 테스트에는 `TEST_DATABASE_URL` 이 필요하며 DB 이름은 `_test` 로 끝나야 합니다. 없으면 DB 테스트를 건너뜁니다(CI 에서는 실패).
+DB 테스트에는 `TEST_DATABASE_URL` 이 필요하며 DB 이름은 `_test` 로 끝나야 합니다. 없으면 DB 테스트를 건너뜁니다(CI 에서는 실패). SQLite 는 테스트마다 임시 파일을 쓰므로 접속 정보 없이 `cargo test --no-default-features --features sqlite` 로 전부 돌아갑니다.
 
 ```bash
 cargo test
@@ -188,8 +273,8 @@ cp .githooks/test-db.env.example .githooks/test-db.env
 
 ## 문서
 
-- [제품 요구사항(PRD)](docs/PRD.md) · [기술 설계(TRD)](docs/TRD.md) · [기능 로드맵](docs/aicreo-feature-roadmap.md)
-- [배포와 웹 인스톨러](docs/book/src/deploy/deployment-ainoto.md) · [백업·복원](docs/backup.md)
+- [로드맵](docs/ROADMAP.md) · [제품 요구사항(PRD)](docs/PRD.md) · [기술 설계(TRD)](docs/TRD.md) · [AICreo 기능 이식 로드맵](docs/aicreo-feature-roadmap.md)
+- [설치](docs/install.md) · [배포와 웹 인스톨러](docs/book/src/deploy/deployment-ainoto.md) · [백업·복원](docs/backup.md)
 - [배포 QA](docs/qa.md) · [접근성 점검](docs/accessibility.md)
 
 ## 저장소 이력

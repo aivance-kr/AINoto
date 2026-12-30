@@ -9,6 +9,7 @@ pub type Form = HashMap<String, String>;
 /// 검증을 마친 설치 값
 pub struct Setup {
     pub database_url: String,
+    pub board_name: String,
     pub admin_email: String,
     pub admin_password: String,
     /// `.env` 에 쓸 항목(순서 유지)
@@ -61,23 +62,44 @@ pub fn parse(form: &Form, db_scheme: &str) -> Result<Setup, Vec<String>> {
     let app_port = get("app_port");
     need(is_port(app_port), "수신 포트는 1~65535 입니다");
 
-    let db_host = get("db_host");
+    let database_url = if db_scheme == "sqlite" {
+        let db_path = get("db_path");
+        // `?`·`#`·`%` 는 URL 에서 다른 뜻이라 경로로 받지 않는다
+        need(
+            !db_path.is_empty() && !db_path.ends_with('/') && !db_path.contains(['?', '#', '%']),
+            "DB 파일 경로를 확인하세요(?, #, % 는 쓸 수 없습니다)",
+        );
+        format!("sqlite://{db_path}")
+    } else {
+        let db_host = get("db_host");
+        need(
+            !db_host.is_empty() && db_host.chars().all(is_host_char),
+            "DB 호스트를 확인하세요",
+        );
+        let db_port = get("db_port");
+        need(is_port(db_port), "DB 포트는 1~65535 입니다");
+        let db_name = get("db_name");
+        need(
+            !db_name.is_empty()
+                && db_name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)),
+            "DB 이름은 영문·숫자·_- 만 쓸 수 있습니다",
+        );
+        let db_user = get("db_user");
+        need(!db_user.is_empty(), "DB 사용자를 입력하세요");
+        format!(
+            "{db_scheme}://{}:{}@{db_host}:{db_port}/{db_name}",
+            percent_encode(db_user),
+            percent_encode(raw("db_password")),
+        )
+    };
+
+    let board_name = get("board_name");
     need(
-        !db_host.is_empty() && db_host.chars().all(is_host_char),
-        "DB 호스트를 확인하세요",
+        (1..=80).contains(&board_name.chars().count()),
+        "기본 게시판 이름은 1~80자로 입력하세요",
     );
-    let db_port = get("db_port");
-    need(is_port(db_port), "DB 포트는 1~65535 입니다");
-    let db_name = get("db_name");
-    need(
-        !db_name.is_empty()
-            && db_name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)),
-        "DB 이름은 영문·숫자·_- 만 쓸 수 있습니다",
-    );
-    let db_user = get("db_user");
-    need(!db_user.is_empty(), "DB 사용자를 입력하세요");
 
     let admin_email = get("admin_email");
     let admin_password = raw("admin_password");
@@ -140,11 +162,6 @@ pub fn parse(form: &Form, db_scheme: &str) -> Result<Setup, Vec<String>> {
 
     let proxy = !get("trust_proxy").is_empty();
     let force_https = https && proxy;
-    let database_url = format!(
-        "{db_scheme}://{}:{}@{db_host}:{db_port}/{db_name}",
-        percent_encode(db_user),
-        percent_encode(raw("db_password")),
-    );
     let mut env: Vec<(&'static str, String)> = vec![
         ("APP_ENV", app_env.into()),
         ("APP_NAME", app_name.into()),
@@ -170,6 +187,7 @@ pub fn parse(form: &Form, db_scheme: &str) -> Result<Setup, Vec<String>> {
 
     Ok(Setup {
         database_url,
+        board_name: board_name.into(),
         admin_email: admin_email.into(),
         admin_password: admin_password.into(),
         env,
@@ -248,6 +266,7 @@ mod tests {
             ("db_name", "ainoto"),
             ("db_user", "noto"),
             ("db_password", "p@ss:w/rd #1"),
+            ("board_name", "자유게시판"),
             ("admin_email", "admin@example.com"),
             ("admin_password", "password1"),
             ("admin_password_confirm", "password1"),
@@ -297,6 +316,28 @@ mod tests {
         }
         // 운영자 비밀번호는 .env 에 남기지 않는다
         assert!(!render_env(&s.env).contains("password1"));
+    }
+
+    #[test]
+    fn sqlite_needs_only_a_file_path() {
+        let mut f = form();
+        f.retain(|k, _| !k.starts_with("db_"));
+        f.insert("db_path".into(), "storage/ainoto.db".into());
+        let s = parse(&f, "sqlite").expect("valid");
+        assert_eq!(s.database_url, "sqlite://storage/ainoto.db");
+        for bad in ["", "storage/", "a.db?mode=memory", "a#b.db", "a%20b.db"] {
+            f.insert("db_path".into(), bad.into());
+            assert!(parse(&f, "sqlite").is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn default_board_name_is_required_and_fits_the_column() {
+        assert_eq!(parse(&form(), "mysql").unwrap().board_name, "자유게시판");
+        assert!(errors(&[("board_name", &"가".repeat(80))]).is_empty());
+        for bad in ["", "  ", &"가".repeat(81)] {
+            assert_eq!(errors(&[("board_name", bad)]).len(), 1, "{bad}");
+        }
     }
 
     #[test]

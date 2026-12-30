@@ -8,7 +8,7 @@
 
 use crate::app::services::site;
 use crate::framework::db::DbPool;
-use crate::framework::dialect::{interval, SIGNED};
+use crate::framework::dialect::{utc_ago, SIGNED};
 use crate::framework::upload::UploadedFile;
 use std::path::PathBuf;
 
@@ -360,8 +360,8 @@ pub async fn purge_orphan_files(pool: &DbPool) -> Result<u64, sqlx::Error> {
     let rows: Vec<(i64, String)> =
         crate::framework::dialect::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT id, path FROM files WHERE post_id IS NULL \
-         AND created_at < (NOW() - {iv0})",
-            iv0 = interval("?", "HOUR")
+         AND created_at < {iv0}",
+            iv0 = utc_ago("?", "HOUR")
         )))
         .bind(ORPHAN_HOURS)
         .fetch_all(pool)

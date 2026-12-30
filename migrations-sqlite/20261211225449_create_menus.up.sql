@@ -1,0 +1,11 @@
+-- GNB 메뉴 (이슈 #153). 1단, 순서는 sort_order 다음 id
+CREATE TABLE IF NOT EXISTS menus (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label VARCHAR(40) NOT NULL,
+    url VARCHAR(500) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_menus_order ON menus (sort_order, id);

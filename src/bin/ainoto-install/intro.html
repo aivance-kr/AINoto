@@ -4,7 +4,10 @@
 <ul>
   <li><strong>설치 코드</strong>: 인스톨러를 실행한 서버 콘솔에 출력된 값</li>
   <li><strong>사이트</strong>: 사이트명, 서비스 주소, 수신 주소·포트, 실행 환경, 리버스 프록시 사용 여부</li>
+  {% if db_is_file %}<li><strong>데이터베이스</strong>: DB 파일 경로 (파일은 설치할 때 만들어집니다)</li>{% else %}
   <li><strong>데이터베이스</strong>: 호스트, 포트, DB 이름, 사용자, 비밀번호 (DB 는 미리 만들어 두세요)</li>
+  {% endif %}
+  <li><strong>기본 게시판</strong>: 게시판 이름 (설치 후 바로 글을 쓸 수 있게 하나 만듭니다)</li>
   <li><strong>운영자 계정</strong>: 이메일, 비밀번호(8~72자)</li>
   <li><strong>메일</strong>: Brevo API 키 또는 SMTP 접속 정보, 발신 주소 (운영 환경 필수)</li>
 </ul>

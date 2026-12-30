@@ -1,6 +1,7 @@
 //! 글쓰기·수정·삭제 도메인 로직 (이슈 #76, TRD §6.4·§6.5).
 //! 입력 가공(태그 파싱·요약·이미지 참조 추출)은 순수 함수로, DB 반영은 트랜잭션 함수로 둔다.
 
+use crate::app::services::db_compat::db_time;
 use crate::app::services::html_sanitizer;
 use crate::framework::db::{Db, DbPool};
 use crate::framework::dialect::UTC_NOW;
@@ -271,7 +272,7 @@ pub async fn create_post(
     user_id: i64,
     input: &PostInput,
 ) -> Result<i64, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let id = crate::framework::dialect::insert_id(
         "INSERT INTO posts (board_id, user_id, title, content, summary, meta_description, \
          is_notice, is_secret, published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -284,7 +285,7 @@ pub async fn create_post(
     .bind(input.meta_description.as_deref().filter(|s| !s.is_empty()))
     .bind(input.is_notice.unwrap_or(false))
     .bind(input.is_secret.unwrap_or(false))
-    .bind(input.published_at.flatten())
+    .bind(input.published_at.flatten().map(db_time))
     .fetch(&mut *tx)
     .await? as i64;
     let thumb = link_images(&mut tx, id, user_id, &input.content).await?;
@@ -310,7 +311,7 @@ pub async fn update_post(
     editor_id: i64,
     input: &PostInput,
 ) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     crate::app::services::post_revision::snapshot_before_update(
         &mut tx,
         post_id,
@@ -336,7 +337,7 @@ pub async fn update_post(
     .bind(input.is_notice)
     .bind(input.is_secret)
     .bind(input.published_at.is_some())
-    .bind(input.published_at.flatten())
+    .bind(input.published_at.flatten().map(db_time))
     .bind(post_id)
     .execute(&mut *tx)
     .await?;
@@ -375,7 +376,7 @@ pub async fn restore_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Err
 /// 글 영구 삭제. `post_tags`·`comments` 는 FK 캐스케이드, `files` 는 FK 가 없어 행을 직접 지운다.
 /// 트랜잭션을 커밋한 뒤에 디스크 파일을 지운다(실패해도 글 삭제는 유지, 남은 파일은 수동 정리 대상).
 pub async fn delete_post(pool: &DbPool, post_id: i64) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let paths: Vec<String> =
         crate::framework::dialect::query_scalar("SELECT path FROM files WHERE post_id = ?")
             .bind(post_id)

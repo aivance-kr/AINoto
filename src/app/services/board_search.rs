@@ -2,6 +2,7 @@
 //! 모든 값은 바인딩하고, LIKE 패턴은 `escape_like` 후 `ESCAPE '!'` 로 비교한다.
 
 use crate::app::services::board_url::{escape_like, ListQuery};
+use crate::app::services::db_compat::db_time;
 use crate::app::services::policy::{self, Viewer};
 use crate::app::services::scheduled_publish::{self, published_cond};
 use crate::framework::db::DbPool;
@@ -86,6 +87,7 @@ pub fn seoul_datetime(t: DateTime<Utc>, fmt: &str) -> String {
 }
 
 /// 대소문자 무시 LIKE. MySQL/MariaDB 기본 콜레이션(`*_ci`)은 이미 무시하므로 `LIKE`, PostgreSQL 은 `ILIKE`.
+/// SQLite 의 `LIKE` 는 ASCII 영문자만 대소문자를 무시한다(한글 검색에는 차이가 없다).
 /// `lower()` 로 감싸면 행마다 변환 비용이 들어 검색이 느려진다(이슈 #278).
 #[cfg(not(feature = "postgres"))]
 macro_rules! like_ci {
@@ -134,7 +136,7 @@ enum TextIndex {
     /// 인덱스 없음(MariaDB 등): LIKE 만 쓴다.
     None,
     /// MySQL FULLTEXT ngram `ft_posts_search (title, content)`. 값은 `ngram_token_size`.
-    #[cfg_attr(feature = "postgres", allow(dead_code))]
+    #[cfg_attr(not(feature = "mysql"), allow(dead_code))]
     Fulltext(usize),
     /// PostgreSQL pg_trgm GIN. ILIKE 가 그대로 인덱스를 쓴다.
     #[cfg_attr(not(feature = "postgres"), allow(dead_code))]
@@ -147,9 +149,15 @@ async fn text_index(_pool: &DbPool) -> TextIndex {
     TextIndex::Trigram
 }
 
+/// SQLite 는 검색 인덱스 없이 LIKE 로 순차 검색한다.
+#[cfg(feature = "sqlite")]
+async fn text_index(_pool: &DbPool) -> TextIndex {
+    TextIndex::None
+}
+
 /// MySQL/MariaDB 는 같은 마이그레이션을 쓰지만 MariaDB 에는 ngram 파서가 없어 인덱스가 없을 수 있다.
 /// 인덱스 유무와 `ngram_token_size` 를 처음 한 번 확인해 둔다(조회 실패는 LIKE 로 폴백).
-#[cfg(not(feature = "postgres"))]
+#[cfg(feature = "mysql")]
 async fn text_index(pool: &DbPool) -> TextIndex {
     static CACHE: tokio::sync::OnceCell<TextIndex> = tokio::sync::OnceCell::const_new();
     *CACHE
@@ -638,8 +646,8 @@ pub async fn archive(
         "SELECT COUNT(*) FROM posts p WHERE p.board_id = ?{cond}"
     )))
     .bind(board_id)
-    .bind(from)
-    .bind(to)
+    .bind(db_time(from))
+    .bind(db_time(to))
     .fetch_one(pool)
     .await?;
     let offset = u64::from(page.max(1) - 1) * u64::from(per_page);
@@ -647,8 +655,8 @@ pub async fn archive(
         "{SELECT_ITEM} WHERE p.board_id = ?{cond} ORDER BY p.id DESC LIMIT ? OFFSET ?"
     )))
     .bind(board_id)
-    .bind(from)
-    .bind(to)
+    .bind(db_time(from))
+    .bind(db_time(to))
     .bind(i64::from(per_page))
     .bind(offset as i64)
     .fetch_all(pool)
@@ -709,8 +717,8 @@ async fn months(pool: &DbPool, board_id: i64) -> Result<Vec<ArchiveMonth>, sqlx:
                 public_cond()
             )))
             .bind(board_id)
-            .bind(from)
-            .bind(to)
+            .bind(db_time(from))
+            .bind(db_time(to))
             .fetch_one(pool)
             .await?;
             if count > 0 {

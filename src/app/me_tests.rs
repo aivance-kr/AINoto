@@ -4,7 +4,7 @@ use crate::app::login_tests::{add_user, solve_captcha, with_app, Client};
 use crate::app::schema_tests::{with_schema, MIGRATOR};
 use crate::app::services::account;
 use crate::framework::db::DbPool;
-use crate::framework::dialect::{interval, UTC_NOW};
+use crate::framework::dialect::utc_after;
 
 const PW: &str = "password123";
 const FAIL: &str = "이메일 또는 비밀번호가 일치하지 않습니다.";
@@ -238,7 +238,7 @@ async fn withdraw_user_service_is_reusable_and_idempotent() {
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.unwrap();
         let id = add_user(&pool, "a@test.dev", "active").await;
-        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (?, 'reset', ?, {UTC_NOW} + {iv0})", iv0=interval("1", "HOUR"))))
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (?, 'reset', ?, {iv0})", iv0=utc_after("1", "HOUR"))))
             .bind(id)
             .bind("a".repeat(64))
             .execute(&pool)

@@ -27,7 +27,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # MySQL 8.0(기본, fmt·clippy·check 포함), MariaDB 10.6(지원 하한), PostgreSQL 16 을 같은 DB 테스트로 검증한다.
+    # MySQL 8.0(기본, fmt·clippy·check 포함), MariaDB 10.6(지원 하한), PostgreSQL 16, SQLite 를 같은 DB 테스트로 검증한다.
     # MySQL·MariaDB 는 같은 feature 라 한 잡에서 한 번만 컴파일하고 DB 만 바꿔 테스트를 두 번 돌린다.
     strategy:
       fail-fast: false
@@ -60,6 +60,13 @@ jobs:
             args: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
             test: cargo test --all-targets --no-default-features --features postgres
             full: false
+          # SQLite 는 테스트마다 임시 파일을 만들므로 DB 컨테이너가 없다(image 없음 → 컨테이너 단계 생략).
+          - name: sqlite
+            label: sqlite
+            mariadb: false
+            test: cargo test --all-targets --no-default-features --features sqlite
+            full: false
+            clippy: true
     steps:
       - uses: actions/checkout@v4
 
@@ -118,6 +125,7 @@ jobs:
 
       - name: Start ${{ matrix.db.name }} (per-run network)
         id: db
+        if: matrix.db.image
         uses: ./.github/actions/start-db
         with:
           name: ${{ matrix.db.name }}
@@ -157,7 +165,7 @@ jobs:
           TEST_DATABASE_URL: ${{ steps.db.outputs.url }}
           TEST_REDIS_URL: ${{ steps.db.outputs.redis }}
         run: |
-          if [ "${{ matrix.db.full }}" = true ]; then
+          if [ "${{ matrix.db.full || matrix.db.clippy }}" = true ]; then
             export RUSTC_WORKSPACE_WRAPPER="$(rustup which clippy-driver)"
           fi
           ${{ matrix.db.test }}
@@ -176,7 +184,7 @@ jobs:
           ${{ matrix.db.test }}
 
       - name: Cleanup DB
-        if: always()
+        if: always() && matrix.db.image
         run: |
           LABEL="${{ matrix.db.name }}-${{ github.run_id }}-${{ github.run_attempt }}"
           NET="ci-net-${{ matrix.db.name }}-${{ github.run_id }}-${{ github.run_attempt }}"

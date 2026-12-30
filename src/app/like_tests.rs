@@ -106,7 +106,9 @@ async fn unreadable_or_scheduled_post_cannot_be_liked() {
             .await
             .unwrap();
         crate::framework::dialect::query("UPDATE posts SET published_at = ?")
-            .bind(chrono::Utc::now() + chrono::Duration::hours(1))
+            .bind(crate::app::services::db_compat::db_time(
+                chrono::Utc::now() + chrono::Duration::hours(1),
+            ))
             .execute(&pool)
             .await
             .unwrap();

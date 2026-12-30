@@ -12,7 +12,7 @@
 
 use crate::framework::core::AppError;
 use crate::framework::db::{Db, DbPool};
-use crate::framework::dialect::{interval, query, query_scalar, UTC_NOW};
+use crate::framework::dialect::{query, query_scalar, utc_ago};
 use sqlx::QueryBuilder;
 
 pub const BOARD_SLUG: &str = "perf-test";
@@ -168,10 +168,7 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
                 .push_bind(title)
                 .push_bind(content)
                 .push_bind(summary)
-                .push(format!(
-                    "{UTC_NOW} - {}",
-                    interval(&(target - i).to_string(), "MINUTE")
-                ));
+                .push(utc_ago(&(target - i).to_string(), "MINUTE"));
         });
         qb.build()
             .execute(db)

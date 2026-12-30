@@ -18,6 +18,8 @@ struct EmbeddedPublic;
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 #[cfg(feature = "postgres")]
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations-postgres");
+#[cfg(feature = "sqlite")]
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations-sqlite");
 
 pub fn register() {
     resources::register(Resources {

@@ -107,8 +107,8 @@ async fn expired_token_is_rejected_and_user_stays_pending() {
         let id = new_user(&pool, "a@test.com").await;
         let raw = ev::issue_verify_token(&pool, id).await.unwrap();
         crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE email_tokens SET expires_at = {UTC_NOW} - {iv0}",
-            iv0 = interval("1", "SECOND")
+            "UPDATE email_tokens SET expires_at = {iv0}",
+            iv0 = utc_ago("1", "SECOND")
         )))
         .execute(&pool)
         .await
@@ -169,7 +169,7 @@ async fn resend_invalidates_old_token_and_hides_unknown_or_active_accounts() {
 // ---- 비밀번호 찾기 · 재설정 (이슈 #72) ----
 
 use crate::app::services::password_reset as pr;
-use crate::framework::dialect::{interval, UTC_NOW};
+use crate::framework::dialect::{utc_after, utc_ago};
 
 async fn activate(pool: &DbPool, id: i64) {
     crate::framework::dialect::query("UPDATE users SET status = 'active' WHERE id = ?")
@@ -264,8 +264,8 @@ async fn expired_or_malformed_reset_token_is_rejected() {
         let before = password_hash_of(&pool, id).await;
         let raw = pr::issue_reset_token(&pool, id).await.unwrap();
         crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE email_tokens SET expires_at = {UTC_NOW} - {iv0}",
-            iv0 = interval("1", "SECOND")
+            "UPDATE email_tokens SET expires_at = {iv0}",
+            iv0 = utc_ago("1", "SECOND")
         )))
         .execute(&pool)
         .await
@@ -294,8 +294,8 @@ async fn reset_invalidates_all_reset_tokens_and_ignores_verify_tokens() {
         let extra = ev::generate_token();
         crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) \
-             VALUES (?, 'reset', ?, {UTC_NOW} + {iv0})",
-            iv0 = interval("1", "HOUR")
+             VALUES (?, 'reset', ?, {iv0})",
+            iv0 = utc_after("1", "HOUR")
         )))
         .bind(id)
         .bind(ev::hash_token(&extra))

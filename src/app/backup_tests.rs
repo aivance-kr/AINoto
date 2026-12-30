@@ -58,7 +58,7 @@ fn backup_roundtrip() {
         // 채팅 테이블(이슈 #39)도 백업·복원 대상이다
         for sql in [
             "INSERT INTO chat_rooms (slug, name) VALUES ('lobby', '로비')",
-            "INSERT INTO chat_messages (room_id, user_id, content, client_msg_id) VALUES (1, 1, '남길 말', REPEAT('c', 36))",
+            "INSERT INTO chat_messages (room_id, user_id, content, client_msg_id) VALUES (1, 1, '남길 말', 'cccccccccccccccccccccccccccccccccccc')",
             "INSERT INTO chat_bans (user_id, reason, created_by) VALUES (1, '도배', 1)",
         ] {
             dialect::query(sql).execute(&pool).await.unwrap();

@@ -5,7 +5,7 @@ use crate::app::models::blocked_ip::BlockedIp;
 use crate::app::services::board_search::seoul_datetime;
 use crate::framework::cache::Cache;
 use crate::framework::db::DbPool;
-use crate::framework::dialect::{insert_ignore, interval, query, query_as, query_scalar, UTC_NOW};
+use crate::framework::dialect::{insert_ignore, query, query_as, query_scalar, utc_after, UTC_NOW};
 use serde::Serialize;
 
 /// 차단 IP 목록 캐시 키·TTL. 목록이 바뀌면 키를 지운다(자동 차단·수동 추가/해제).
@@ -166,7 +166,7 @@ pub async fn block_ip(
     let ip = ip.as_str();
     let note: String = note.chars().take(255).collect();
     let until = match hours {
-        Some(_) => format!("{UTC_NOW} + {}", interval("?", "HOUR")),
+        Some(_) => utc_after("?", "HOUR"),
         None => "NULL".to_string(),
     };
     let insert = insert_ignore(

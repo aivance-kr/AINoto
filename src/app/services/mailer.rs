@@ -6,8 +6,9 @@
 
 use crate::framework::config::{env, env_num, AppConfig};
 use lettre::{
-    message::Mailbox, transport::smtp::authentication::Credentials, AsyncSmtpTransport,
-    AsyncTransport, Message, Tokio1Executor,
+    message::{header::ContentType, Mailbox},
+    transport::smtp::authentication::Credentials,
+    AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
 };
 use std::sync::{Mutex, OnceLock};
 
@@ -218,17 +219,23 @@ impl SmtpMailer {
         })
     }
 
-    async fn send(&self, mail: &Mail) -> Result<(), String> {
+    fn message(&self, mail: &Mail) -> Result<Message, String> {
         let to = mail
             .to
             .parse::<Mailbox>()
             .map_err(|e| format!("수신 주소 오류: {e}"))?;
-        let msg = Message::builder()
+        Message::builder()
             .from(self.from.clone())
             .to(to)
             .subject(mail.subject.clone())
+            // 없으면 메일 앱이 본문을 us-ascii 로 읽어 한글이 깨질 수 있다
+            .header(ContentType::TEXT_PLAIN)
             .body(mail.body.clone())
-            .map_err(|e| format!("메일 생성 실패: {e}"))?;
+            .map_err(|e| format!("메일 생성 실패: {e}"))
+    }
+
+    async fn send(&self, mail: &Mail) -> Result<(), String> {
+        let msg = self.message(mail)?;
         self.transport
             .send(msg)
             .await
@@ -433,6 +440,21 @@ mod tests {
         assert_eq!(SmtpTls::parse("TLS"), SmtpTls::Tls);
         assert_eq!(SmtpTls::parse("none"), SmtpTls::None);
         assert_eq!(SmtpTls::parse("whatever"), SmtpTls::StartTls);
+    }
+
+    #[test]
+    fn smtp_message_declares_utf8_plain_text() {
+        let mailer = SmtpMailer::new(&smtp("AINoto <no-reply@example.com>")).unwrap();
+        let mail = Mail {
+            to: "a@example.com".into(),
+            subject: "제목".into(),
+            body: "한글 본문".into(),
+        };
+        let raw = String::from_utf8(mailer.message(&mail).unwrap().formatted()).unwrap();
+        assert!(
+            raw.contains("Content-Type: text/plain; charset=utf-8"),
+            "{raw}"
+        );
     }
 
     #[test]

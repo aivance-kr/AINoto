@@ -4,6 +4,7 @@
 //! - 활성 테마는 항상 정확히 1개. 적용은 `aileno::theme::set_overlay` 로 재시작 없이 바뀐다.
 
 use crate::app::models::theme::{Theme, ThemeId};
+use crate::app::services::db_compat::for_update;
 use crate::framework::db::DbPool;
 use aileno::theme::{set_overlay, ThemeOverlay};
 use std::collections::HashSet;
@@ -336,13 +337,15 @@ pub async fn find(pool: &DbPool, id: ThemeId) -> Result<Option<Theme>, sqlx::Err
 
 /// 활성 테마를 바꾼다(항상 정확히 1개). 행이 없으면 `false`. 커밋 후 오버레이에 반영한다.
 pub async fn activate(pool: &DbPool, id: ThemeId) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     // 대상 행을 잠가 동시 삭제와의 경합을 막는다(없으면 롤백되어 변경 없음)
-    let locked: Option<ThemeId> =
-        crate::framework::dialect::query_scalar("SELECT id FROM themes WHERE id = ? FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let locked: Option<ThemeId> = crate::framework::dialect::query_scalar(concat!(
+        "SELECT id FROM themes WHERE id = ?",
+        for_update!()
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
     if locked.is_none() {
         return Ok(false);
     }

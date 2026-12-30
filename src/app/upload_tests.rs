@@ -4,7 +4,7 @@
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::app::services::trash_admin;
 use crate::framework::db::DbPool;
-use crate::framework::dialect::interval;
+use crate::framework::dialect::utc_ago;
 
 const PW: &str = "password123";
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1, 2, 3, 4];
@@ -301,7 +301,7 @@ async fn orphan_purge_removes_only_old_unlinked_files() {
             } else {
                 None
             };
-            let id = crate::framework::dialect::insert_id(sqlx::AssertSqlSafe(format!("INSERT INTO files (post_id, user_id, kind, original_name, path, size, created_at) VALUES (?, ?, 'image', 'a.png', ?, 1, NOW() - {iv0})", iv0=interval("?", "HOUR"))))
+            let id = crate::framework::dialect::insert_id(sqlx::AssertSqlSafe(format!("INSERT INTO files (post_id, user_id, kind, original_name, path, size, created_at) VALUES (?, ?, 'image', 'a.png', ?, 1, {iv0})", iv0=utc_ago("?", "HOUR"))))
                 .bind(post_id).bind(uid).bind(&path).bind(if old { 25 } else { 1 })
                 .fetch(&pool).await.unwrap() as i64;
             ids.push((id, path));
@@ -484,8 +484,8 @@ async fn add_unlinked_image(pool: &DbPool, uid: i64, name: &str, hours: i64) -> 
     std::fs::create_dir_all("storage/images").unwrap();
     std::fs::write(crate::app::services::upload::disk_path(&path).unwrap(), PNG).unwrap();
     let id = crate::framework::dialect::insert_id(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO files (user_id, kind, original_name, path, size, created_at) VALUES (?, 'image', 'a.png', ?, 8, NOW() - {iv0})",
-        iv0 = interval("?", "HOUR")
+        "INSERT INTO files (user_id, kind, original_name, path, size, created_at) VALUES (?, 'image', 'a.png', ?, 8, {iv0})",
+        iv0 = utc_ago("?", "HOUR")
     )))
     .bind(uid)
     .bind(&path)
@@ -583,8 +583,8 @@ async fn removing_a_page_reference_restarts_the_grace_period() {
         let purge = crate::app::services::upload::purge_orphan_files;
         assert_eq!(purge(&pool).await.unwrap(), 0, "참조 제거 직후에는 남는다");
         crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE files SET created_at = NOW() - {iv0}",
-            iv0 = interval("?", "HOUR")
+            "UPDATE files SET created_at = {iv0}",
+            iv0 = utc_ago("?", "HOUR")
         )))
         .bind(25)
         .execute(&pool)

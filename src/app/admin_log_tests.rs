@@ -173,7 +173,7 @@ async fn long_path_is_cut_instead_of_dropping_the_log() {
             count(
                 &pool,
                 &format!(
-                    "SELECT CAST(CHAR_LENGTH(path) AS {}) FROM admin_logs",
+                    "SELECT CAST(LENGTH(path) AS {}) FROM admin_logs",
                     crate::framework::dialect::SIGNED
                 )
             )
@@ -194,8 +194,8 @@ async fn purge_removes_only_logs_older_than_six_months() {
         }
         for (path, months) in [("/admin/old", 7), ("/admin/recent", 5)] {
             crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
-                "UPDATE admin_logs SET created_at = NOW() - {} WHERE path = ?",
-                crate::framework::dialect::interval(&months.to_string(), "MONTH")
+                "UPDATE admin_logs SET created_at = {} WHERE path = ?",
+                crate::framework::dialect::utc_ago(&months.to_string(), "MONTH")
             )))
             .bind(path)
             .execute(&pool)

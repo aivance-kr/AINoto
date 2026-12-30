@@ -4,7 +4,7 @@
 use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::post_write;
 use crate::framework::db::DbPool;
-use crate::framework::dialect::interval;
+use crate::framework::dialect::utc_ago;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::FromRow;
@@ -142,8 +142,8 @@ pub async fn purge_post(pool: &DbPool, post_id: i64) -> Result<bool, sqlx::Error
 /// 다시 실행해도 안전하다.
 pub async fn purge_trash(pool: &DbPool) -> Result<(u64, u64), sqlx::Error> {
     let ids: Vec<i64> = crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT id FROM posts WHERE deleted_at < (NOW() - {iv0}) LIMIT ?",
-        iv0 = interval("?", "DAY")
+        "SELECT id FROM posts WHERE deleted_at < {iv0} LIMIT ?",
+        iv0 = utc_ago("?", "DAY")
     )))
     .bind(i64::from(KEEP_DAYS))
     .bind(i64::from(PURGE_LIMIT))
@@ -157,8 +157,8 @@ pub async fn purge_trash(pool: &DbPool) -> Result<(u64, u64), sqlx::Error> {
     // 댓글 수는 휴지통에 넣을 때 이미 줄였다
     let comments = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM comments WHERE id IN (SELECT id FROM \
-         (SELECT id FROM comments WHERE deleted_at < (NOW() - {iv0}) LIMIT ?) AS old)",
-        iv0 = interval("?", "DAY")
+         (SELECT id FROM comments WHERE deleted_at < {iv0} LIMIT ?) AS old)",
+        iv0 = utc_ago("?", "DAY")
     )))
     .bind(i64::from(KEEP_DAYS))
     .bind(i64::from(PURGE_LIMIT))

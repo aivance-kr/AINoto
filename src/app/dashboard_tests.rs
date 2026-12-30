@@ -35,13 +35,13 @@ async fn add_post(
     .bind(board)
     .bind(user)
     .bind(title)
-    .bind(at)
+    .bind(crate::app::services::db_compat::db_time(at))
     .fetch(pool)
     .await
     .unwrap() as i64;
     if trashed {
         crate::framework::dialect::query("UPDATE posts SET deleted_at = ? WHERE id = ?")
-            .bind(at)
+            .bind(crate::app::services::db_compat::db_time(at))
             .bind(id)
             .execute(pool)
             .await
@@ -62,7 +62,7 @@ async fn add_comment(pool: &DbPool, post: i64, user: i64, status: &str, trashed:
     .unwrap() as i64;
     if trashed {
         crate::framework::dialect::query("UPDATE comments SET deleted_at = ? WHERE id = ?")
-            .bind(utc(10, 0, 0))
+            .bind(crate::app::services::db_compat::db_time(utc(10, 0, 0)))
             .bind(id)
             .execute(pool)
             .await
@@ -72,7 +72,7 @@ async fn add_comment(pool: &DbPool, post: i64, user: i64, status: &str, trashed:
 
 async fn set_created(pool: &DbPool, user: i64, at: DateTime<Utc>) {
     crate::framework::dialect::query("UPDATE users SET created_at = ? WHERE id = ?")
-        .bind(at)
+        .bind(crate::app::services::db_compat::db_time(at))
         .bind(user)
         .execute(pool)
         .await

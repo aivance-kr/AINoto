@@ -134,7 +134,9 @@ async fn hidden_posts_are_excluded_from_list_count_and_nav() {
             .await
             .unwrap();
         crate::framework::dialect::query("UPDATE posts SET published_at = ? WHERE id = ?")
-            .bind(chrono::Utc::now() + chrono::Duration::hours(2))
+            .bind(crate::app::services::db_compat::db_time(
+                chrono::Utc::now() + chrono::Duration::hours(2),
+            ))
             .bind(sched)
             .execute(&pool)
             .await

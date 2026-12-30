@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 pub type Db = sqlx::MySql;
 #[cfg(feature = "postgres")]
 pub type Db = sqlx::Postgres;
+#[cfg(feature = "sqlite")]
+pub type Db = sqlx::Sqlite;
 pub type Pool = sqlx::Pool<Db>;
 type Conn = <Db as sqlx::Database>::Connection;
 pub type R<T> = Result<T, String>;
@@ -27,6 +29,8 @@ pub type R<T> = Result<T, String>;
 const DB_KIND: &str = "mysql";
 #[cfg(feature = "postgres")]
 const DB_KIND: &str = "postgres";
+#[cfg(feature = "sqlite")]
+const DB_KIND: &str = "sqlite";
 
 pub const FORMAT: u32 = 1;
 /// 백업·복원 대상 디렉터리(앱 실행 디렉터리 기준). `storage/backups` 는 넣지 않는다(백업이 백업을 품지 않게).
@@ -40,11 +44,16 @@ pub const BACKUP_DIRS: &[&str] = &[
 /// 백업하지 않는 표: 세션·큐·크론 락은 일시 상태이고, `backups` 는 파일 목록이라 복원하면 어긋난다.
 const EXCLUDED_TABLES: &[&str] = &["sessions", "queue_jobs", "cron_locks", "backups"];
 const BATCH: usize = 2000;
+/// 구문 하나에 묶을 수 있는 값의 수. SQLite 의 상한은 32766 이다.
+#[cfg(not(feature = "sqlite"))]
+const MAX_BINDS: usize = 60000;
+#[cfg(feature = "sqlite")]
+const MAX_BINDS: usize = 32000;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Column {
     pub name: String,
-    /// MySQL `data_type` / PostgreSQL `udt_name`
+    /// MySQL `data_type` / PostgreSQL `udt_name` / SQLite 선언 타입
     pub ty: String,
 }
 
@@ -78,7 +87,7 @@ fn safe_ident(s: &str) -> R<&str> {
     }
 }
 
-#[cfg(feature = "mysql")]
+#[cfg(not(feature = "postgres"))]
 fn q(name: &str) -> String {
     format!("`{name}`")
 }
@@ -95,6 +104,10 @@ fn text_expr(col: &str) -> String {
 #[cfg(feature = "postgres")]
 fn text_expr(col: &str) -> String {
     format!("{}::text", q(col))
+}
+#[cfg(feature = "sqlite")]
+fn text_expr(col: &str) -> String {
+    format!("CAST({} AS TEXT)", q(col))
 }
 
 #[cfg(feature = "mysql")]
@@ -115,6 +128,11 @@ fn is_binary(ty: &str) -> bool {
 fn is_binary(ty: &str) -> bool {
     matches!(ty, "bytea" | "bit" | "varbit")
 }
+#[cfg(feature = "sqlite")]
+fn is_binary(ty: &str) -> bool {
+    // 타입 없이 선언한 컬럼도 BLOB 으로 취급된다
+    ty.is_empty() || ty.to_ascii_uppercase().contains("BLOB")
+}
 
 // ───────────────────────── 스키마 조회 ─────────────────────────
 
@@ -124,6 +142,9 @@ const SQL_TABLES: &str = "SELECT CAST(table_name AS CHAR) FROM information_schem
 #[cfg(feature = "postgres")]
 const SQL_TABLES: &str = "SELECT table_name::text FROM information_schema.tables \
     WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' ORDER BY 1";
+#[cfg(feature = "sqlite")]
+const SQL_TABLES: &str = "SELECT name FROM sqlite_master \
+    WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY 1";
 
 #[cfg(feature = "mysql")]
 const SQL_COLUMNS: &str = "SELECT CAST(column_name AS CHAR), CAST(data_type AS CHAR) \
@@ -133,6 +154,8 @@ const SQL_COLUMNS: &str = "SELECT CAST(column_name AS CHAR), CAST(data_type AS C
 const SQL_COLUMNS: &str = "SELECT column_name::text, udt_name::text \
     FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 \
     ORDER BY ordinal_position";
+#[cfg(feature = "sqlite")]
+const SQL_COLUMNS: &str = "SELECT name, type FROM pragma_table_info(?) ORDER BY cid";
 
 #[cfg(feature = "mysql")]
 const SQL_FKS: &str =
@@ -144,6 +167,9 @@ const SQL_FKS: &str = "SELECT DISTINCT cl.relname::text, rf.relname::text FROM p
     JOIN pg_class cl ON cl.oid = c.conrelid JOIN pg_class rf ON rf.oid = c.confrelid \
     JOIN pg_namespace n ON n.oid = cl.relnamespace \
     WHERE c.contype = 'f' AND n.nspname = current_schema()";
+#[cfg(feature = "sqlite")]
+const SQL_FKS: &str = "SELECT DISTINCT m.name, f.\"table\" FROM sqlite_master m \
+    JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table'";
 
 /// 백업 대상 표와 컬럼을 외래 키 순서(부모 먼저)로 돌려준다.
 async fn schema(conn: &mut Conn) -> R<Vec<TableInfo>> {
@@ -236,12 +262,15 @@ async fn migration_version(conn: &mut Conn) -> R<i64> {
 }
 
 /// 풀에서 연결을 떼어 세션 시간대를 UTC 로 고정한다(풀을 오염시키지 않도록 분리해 쓴다).
+/// SQLite 에는 세션 시간대가 없고 시각은 늘 UTC 문자열이다.
 async fn utc_conn(pool: &Pool) -> R<Conn> {
+    #[cfg_attr(feature = "sqlite", allow(unused_mut))]
     let mut conn = pool.acquire().await.map_err(e)?.detach();
     #[cfg(feature = "mysql")]
     let sql = "SET time_zone = '+00:00'";
     #[cfg(feature = "postgres")]
     let sql = "SET TIME ZONE 'UTC'";
+    #[cfg(not(feature = "sqlite"))]
     sqlx::query(sql).execute(&mut conn).await.map_err(e)?;
     Ok(conn)
 }
@@ -574,7 +603,7 @@ async fn load_table(conn: &mut Conn, t: &TableInfo, path: &Path) -> R<u64> {
     let f = std::fs::File::open(path).map_err(|_| format!("{} 덤프가 ZIP 에 없습니다.", t.name))?;
     let mut lines = std::io::BufReader::new(f).lines();
     let ncols = t.columns.len();
-    let per = (BATCH / 4).min(60000 / ncols.max(1)).max(1);
+    let per = (BATCH / 4).min(MAX_BINDS / ncols.max(1)).max(1);
     let cols = t
         .columns
         .iter()
@@ -611,7 +640,7 @@ async fn load_table(conn: &mut Conn, t: &TableInfo, path: &Path) -> R<u64> {
                 {
                     n += 1;
                 }
-                #[cfg(feature = "mysql")]
+                #[cfg(not(feature = "postgres"))]
                 {
                     let _ = c;
                     sql.push('?');

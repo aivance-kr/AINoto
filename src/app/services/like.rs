@@ -5,7 +5,7 @@ use crate::framework::db::DbPool;
 /// 공감 토글. 공감됐으면 `true`, 취소됐으면 `false`.
 /// 증가는 실제로 삽입됐을 때만, 감소는 실제로 지워졌을 때만 한다.
 pub async fn toggle_like(pool: &DbPool, post_id: i64, user_id: i64) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let inserted = crate::framework::dialect::query(sqlx::AssertSqlSafe(
         crate::framework::dialect::insert_ignore("post_likes", "post_id, user_id", "?, ?"),
     ))
@@ -34,7 +34,7 @@ pub async fn toggle_like(pool: &DbPool, post_id: i64, user_id: i64) -> Result<bo
             == 1;
         if deleted {
             crate::framework::dialect::query(
-                "UPDATE posts SET like_count = GREATEST(like_count - 1, 0) WHERE id = ?",
+                "UPDATE posts SET like_count = CASE WHEN like_count > 0 THEN like_count - 1 ELSE 0 END WHERE id = ?",
             )
             .bind(post_id)
             .execute(&mut *tx)

@@ -26,18 +26,20 @@ AINoto 저장소(`aivance-kr/AINoto`)가 직접 운영 서버의 `~/AINoto` 로 
 cargo build --release --bin ainoto --bin ainoto-install
 ```
 
-PostgreSQL 은 `--no-default-features --features postgres` 를 덧붙입니다. 빈 DB 를 먼저 만들고, `.env` 를 둘 디렉터리(`ainoto` 를 실행할 작업 디렉터리)에서 실행합니다. 아래는 저장소의 저장소 루트 에서 실행하는 예입니다.
+PostgreSQL 은 `--no-default-features --features postgres`, SQLite 는 `--no-default-features --features sqlite` 를 덧붙입니다. SQLite 는 DB 를 미리 만들 필요가 없고 설치 화면에서 파일 경로(기본 `storage/ainoto.db`)만 확인합니다. MySQL·PostgreSQL 은 빈 DB 를 먼저 만들고, `.env` 를 둘 디렉터리(`ainoto` 를 실행할 작업 디렉터리)에서 실행합니다. 아래는 저장소의 저장소 루트 에서 실행하는 예입니다.
 
 ```bash
 ../../target/release/ainoto-install
 ```
 
 1. 콘솔에 `http://127.0.0.1:3000` 과 1회용 **설치 코드**가 출력됩니다. 다른 컴퓨터에서 접속하려면 `--host 0.0.0.0 --port 3000` 을 주거나, 리버스 프록시·SSH 터널을 거칩니다(HTTPS 가 아니면 입력값이 평문으로 전송되므로 SSH 터널을 권장합니다).
-2. 첫 화면의 안내를 확인하고 설치 코드·사이트·DB·운영자 계정·메일 값을 입력합니다.
-3. 마이그레이션 → 운영자 생성 → `.env` 작성(권한 600) 후 인스톨러가 종료합니다.
+2. 첫 화면의 안내를 확인하고 설치 코드·사이트·DB·기본 게시판·운영자 계정·메일 값을 입력합니다.
+3. 마이그레이션 → 기본 게시판(`/b/free`, 게시판이 하나도 없을 때만)·운영자 생성 → `.env` 작성(권한 600) 후 인스톨러가 종료합니다.
 4. `../../target/release/ainoto serve` 로 시작합니다.
 
 `.env` 가 있으면 인스톨러는 실행을 거부합니다. 값은 `.env`(접속·메일 등)와 운영자 사이트 설정(사이트명·로고·업로드 한도 등)에서 바꿉니다. `.env` 를 잃고 기존 DB 로 다시 설치하면 새 암호화 키가 만들어져 기존 2단계 인증은 다시 등록해야 합니다.
+
+Docker 이미지는 첫 실행 때 이 인스톨러를 `--container` 로 띄우고, 설치가 끝나면 같은 컨테이너에서 서버를 시작합니다. 수신 주소는 `0.0.0.0:3000` 으로 고정되어 묻지 않습니다. 사용법은 README 의 "Docker 로 설치" 에 있습니다.
 
 ## 서버 최초 1회 준비
 

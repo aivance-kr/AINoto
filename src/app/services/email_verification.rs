@@ -2,7 +2,7 @@
 //! 토큰 원문은 메일에만 담고 DB 에는 SHA-256 해시(hex)만 저장한다. 24시간·1회용.
 
 use crate::framework::db::DbPool;
-use crate::framework::dialect::{interval, UTC_NOW};
+use crate::framework::dialect::{utc_after, UTC_NOW};
 use argon2::{
     password_hash::{
         rand_core::{OsRng, RngCore},
@@ -75,7 +75,7 @@ pub async fn register_user(
 /// 이전 미사용 인증 토큰을 무효화하고 새 토큰을 발급한다. 원문을 돌려준다(메일용).
 pub async fn issue_verify_token(pool: &DbPool, user_id: i64) -> Result<String, sqlx::Error> {
     let raw = generate_token();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE email_tokens SET used_at = {UTC_NOW} \
          WHERE user_id = ? AND kind = 'verify' AND used_at IS NULL"
@@ -85,8 +85,8 @@ pub async fn issue_verify_token(pool: &DbPool, user_id: i64) -> Result<String, s
     .await?;
     crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) \
-         VALUES (?, 'verify', ?, {UTC_NOW} + {iv0})",
-        iv0 = interval("?", "HOUR")
+         VALUES (?, 'verify', ?, {iv0})",
+        iv0 = utc_after("?", "HOUR")
     )))
     .bind(user_id)
     .bind(hash_token(&raw))
@@ -111,7 +111,7 @@ pub async fn verify_email_user(pool: &DbPool, raw: &str) -> Result<Option<i64>, 
         return Ok(None);
     }
     let hash = hash_token(raw);
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let used = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE email_tokens SET used_at = {UTC_NOW} \
          WHERE token_hash = ? AND kind = 'verify' AND used_at IS NULL AND expires_at > {UTC_NOW}"

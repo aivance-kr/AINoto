@@ -1,11 +1,12 @@
 //! AINoto 웹 설치 프로그램 (이슈 #270). 앱 디렉터리(`.env` 가 놓일 곳)에서 실행한다.
 //!
 //! ```text
-//! ainoto-install [--host 127.0.0.1] [--port 3000]
+//! ainoto-install [--host 127.0.0.1] [--port 3000] [--container]
 //! ```
 //!
 //! `.env` 가 없을 때만 동작하며, 콘솔에 출력한 설치 코드를 입력해야 설치할 수 있다.
-//! 순서: 입력 검증 → DB 연결 → 마이그레이션 → 운영자 생성 → `.env` 작성 → 종료.
+//! `--container` 는 Docker 이미지가 쓴다(`deploy/docker-entrypoint.sh`).
+//! 순서: 입력 검증 → DB 연결 → 마이그레이션 → 기본 게시판·운영자 생성 → `.env` 작성 → 종료.
 
 mod setup;
 
@@ -22,10 +23,14 @@ use axum::{
     routing::get,
     Router,
 };
-use framework::db::{Db, DbPool};
+#[cfg(not(feature = "sqlite"))]
+use framework::db::Db;
+use framework::db::DbPool;
 use minijinja::{context, Environment};
 use setup::{Form, Setup};
-use sqlx::{migrate::Migrator, pool::PoolOptions};
+use sqlx::migrate::Migrator;
+#[cfg(not(feature = "sqlite"))]
+use sqlx::pool::PoolOptions;
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -38,15 +43,23 @@ use tokio::sync::{Mutex, Notify};
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 #[cfg(feature = "postgres")]
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations-postgres");
+#[cfg(feature = "sqlite")]
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations-sqlite");
 
 #[cfg(feature = "mysql")]
 const DEFAULT_DB_PORT: &str = "3306";
 #[cfg(feature = "postgres")]
 const DEFAULT_DB_PORT: &str = "5432";
+/// SQLite 는 서버가 없어 포트 대신 파일 경로를 받는다.
+#[cfg(feature = "sqlite")]
+const DEFAULT_DB_PORT: &str = "";
+const DB_IS_FILE: bool = cfg!(feature = "sqlite");
 
 struct Installer {
     code: String,
     env_path: PathBuf,
+    /// 컨테이너 안에서 실행 중. 수신 주소를 고정하고, 설치가 끝나면 서버가 이어서 뜬다
+    container: bool,
     /// 동시에 두 번 설치되지 않게 한다
     lock: Mutex<()>,
     done: Notify,
@@ -71,21 +84,31 @@ fn respond(status: StatusCode, template: &str, ctx: minijinja::Value) -> Respons
 }
 
 /// 비밀번호·키는 다시 채워 주지 않는다
-fn form_page(status: StatusCode, mut old: Form, errors: &[String]) -> Response {
+fn form_page(app: &Installer, status: StatusCode, mut old: Form, errors: &[String]) -> Response {
     old.retain(|k, _| !["password", "key", "code"].iter().any(|s| k.contains(s)));
     respond(
         status,
         "form.html",
-        context! { old, errors, db_port => DEFAULT_DB_PORT },
+        context! { old, errors, container => app.container, db_port => DEFAULT_DB_PORT, db_is_file => DB_IS_FILE },
     )
 }
 
-async fn intro() -> Response {
-    respond(StatusCode::OK, "intro.html", context! {})
+/// 컨테이너 안의 수신 주소는 이미지가 정한다. 밖에서 여는 주소·포트는 compose 가 맡는다.
+fn fix_listen_address(form: &mut Form) {
+    form.insert("app_host".into(), "0.0.0.0".into());
+    form.insert("app_port".into(), "3000".into());
 }
 
-async fn show_form() -> Response {
-    let defaults = [
+async fn intro() -> Response {
+    respond(
+        StatusCode::OK,
+        "intro.html",
+        context! { db_is_file => DB_IS_FILE },
+    )
+}
+
+async fn show_form(State(app): State<Shared>) -> Response {
+    let mut defaults: Form = [
         ("app_name", "AINoto"),
         ("app_env", "production"),
         ("app_host", "127.0.0.1"),
@@ -94,6 +117,8 @@ async fn show_form() -> Response {
         ("db_host", "127.0.0.1"),
         ("db_port", DEFAULT_DB_PORT),
         ("db_name", "ainoto"),
+        ("db_path", "storage/ainoto.db"),
+        ("board_name", "자유게시판"),
         ("mail_driver", "brevo"),
         ("smtp_port", "587"),
         ("smtp_tls", "starttls"),
@@ -101,10 +126,16 @@ async fn show_form() -> Response {
     .into_iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
     .collect();
-    form_page(StatusCode::OK, defaults, &[])
+    if app.container {
+        fix_listen_address(&mut defaults);
+    }
+    form_page(&app, StatusCode::OK, defaults, &[])
 }
 
-async fn install(State(app): State<Shared>, axum::Form(form): axum::Form<Form>) -> Response {
+async fn install(State(app): State<Shared>, axum::Form(mut form): axum::Form<Form>) -> Response {
+    if app.container {
+        fix_listen_address(&mut form);
+    }
     let _guard = app.lock.lock().await;
     if app.env_path.symlink_metadata().is_ok() {
         return already_installed();
@@ -114,14 +145,14 @@ async fn install(State(app): State<Shared>, axum::Form(form): axum::Form<Form>) 
         tokio::time::sleep(Duration::from_secs(1)).await;
         let errors =
             ["설치 코드가 맞지 않습니다. 서버 콘솔에 출력된 코드를 확인하세요".to_string()];
-        return form_page(StatusCode::FORBIDDEN, form, &errors);
+        return form_page(&app, StatusCode::FORBIDDEN, form, &errors);
     }
     let setup = match setup::parse(&form, framework::dialect::URL_SCHEMES[0]) {
         Ok(s) => s,
-        Err(errors) => return form_page(StatusCode::BAD_REQUEST, form, &errors),
+        Err(errors) => return form_page(&app, StatusCode::BAD_REQUEST, form, &errors),
     };
     if let Err(e) = apply(&app.env_path, &setup).await {
-        return form_page(StatusCode::BAD_REQUEST, form, &[e]);
+        return form_page(&app, StatusCode::BAD_REQUEST, form, &[e]);
     }
     println!("✅ 설치 완료: {}", app.env_path.display());
     app.done.notify_one();
@@ -132,6 +163,7 @@ async fn install(State(app): State<Shared>, axum::Form(form): axum::Form<Form>) 
         context! {
             base_url => base_url.map(|(_, v)| v.clone()),
             env_path => app.env_path.display().to_string(),
+            container => app.container,
         },
     )
 }
@@ -143,16 +175,26 @@ async fn apply(env_path: &Path, setup: &Setup) -> Result<(), String> {
         .and_then(|_| std::fs::remove_file(&probe))
         .map_err(|e| format!("이 디렉터리에 파일을 쓸 수 없습니다: {e}"))?;
 
+    #[cfg(not(feature = "sqlite"))]
     let db: DbPool = PoolOptions::<Db>::new()
         .max_connections(2)
         .acquire_timeout(Duration::from_secs(10))
         .connect(&setup.database_url)
         .await
         .map_err(|e| format!("DB 연결 실패(DB 를 먼저 만들었는지 확인하세요): {e}"))?;
+    // 파일과 상위 폴더를 소유자 전용 권한으로 만들어 준다
+    #[cfg(feature = "sqlite")]
+    let db: DbPool = framework::db::connect(&setup.database_url, 2)
+        .await
+        .map_err(|e| format!("DB 파일을 열 수 없습니다: {e}"))?;
     MIGRATOR
         .run(&db)
         .await
         .map_err(|e| format!("마이그레이션 실패: {e}"))?;
+    // 운영자보다 먼저 만든다. 여기서 실패해도 같은 이메일로 다시 설치할 수 있다
+    create_default_board(&db, &setup.board_name)
+        .await
+        .map_err(|e| format!("기본 게시판 생성 실패: {e}"))?;
     let created = admin_seeder::create(&db, &setup.admin_email, &setup.admin_password)
         .await
         .map_err(|e| format!("{e:?}"))?;
@@ -161,6 +203,20 @@ async fn apply(env_path: &Path, setup: &Setup) -> Result<(), String> {
         return Err("이미 있는 이메일입니다. 다른 운영자 이메일을 입력하세요".into());
     }
     write_new(env_path, &setup::render_env(&setup.env)).map_err(|e| format!(".env 작성 실패: {e}"))
+}
+
+/// 게시판이 하나도 없을 때만 만든다. 스킨·권한은 DB 기본값(목록형, 읽기 전체, 쓰기 회원)을 쓴다.
+async fn create_default_board(db: &DbPool, name: &str) -> Result<(), sqlx::Error> {
+    let count: i64 = framework::dialect::query_scalar("SELECT COUNT(*) FROM boards")
+        .fetch_one(db)
+        .await?;
+    if count == 0 {
+        framework::dialect::query("INSERT INTO boards (slug, name) VALUES ('free', ?)")
+            .bind(name)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
 }
 
 /// 없을 때만 소유자 전용 권한으로 만든다. 쓰다 실패하면 지운다.
@@ -240,6 +296,7 @@ async fn main() {
     }
     let host = option(&args, "--host", "127.0.0.1");
     let port = option(&args, "--port", "3000");
+    let container = args.iter().any(|a| a == "--container");
     let code: String = setup::random::<8>()
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -254,6 +311,7 @@ async fn main() {
     let app = Arc::new(Installer {
         code,
         env_path,
+        container,
         lock: Mutex::new(()),
         done: Notify::new(),
     });
@@ -264,7 +322,11 @@ async fn main() {
     {
         fail(&format!("서버 오류: {e}"));
     }
-    println!("인스톨러를 종료합니다. 이제 ainoto 를 시작하세요: ainoto serve");
+    if container {
+        println!("인스톨러를 종료합니다. 이어서 서버를 시작합니다");
+    } else {
+        println!("인스톨러를 종료합니다. 이제 ainoto 를 시작하세요: ainoto serve");
+    }
 }
 
 #[cfg(test)]
@@ -277,9 +339,16 @@ mod tests {
         Arc::new(Installer {
             code: "secret-code".into(),
             env_path: dir.join(".env"),
+            container: false,
             lock: Mutex::new(()),
             done: Notify::new(),
         })
+    }
+
+    fn container_app(dir: &Path) -> Shared {
+        let mut app = Arc::into_inner(app(dir)).unwrap();
+        app.container = true;
+        Arc::new(app)
     }
 
     fn temp_dir() -> PathBuf {
@@ -338,6 +407,81 @@ mod tests {
             "KEEP=1\n"
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 설치 직후 첫 화면이 비지 않게 게시판을 만들고, 기존 DB 로 다시 설치하면 더하지 않는다.
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn install_creates_default_board_only_when_there_is_none() {
+        let dir = temp_dir();
+        let db_path = dir.join("ainoto.db");
+        for (email, board) in [("a%40example.com", "Talk"), ("b%40example.com", "Other")] {
+            let body = format!(
+                "code=secret-code&app_name=Site&app_env=development&base_url=http://localhost:3000\
+                 &app_host=127.0.0.1&app_port=3000&db_path={}&board_name={board}&admin_email={email}\
+                 &admin_password=password1&admin_password_confirm=password1&mail_driver=",
+                db_path.display()
+            );
+            let (status, html) = call(app(&dir), "POST", "/setup", &body).await;
+            assert_eq!(status, StatusCode::OK, "{html}");
+            std::fs::remove_file(dir.join(".env")).unwrap();
+        }
+        let db = framework::db::connect(&format!("sqlite://{}", db_path.display()), 1)
+            .await
+            .unwrap();
+        let boards: Vec<(String, String)> =
+            framework::dialect::query_as("SELECT slug, name FROM boards")
+                .fetch_all(&db)
+                .await
+                .unwrap();
+        assert_eq!(boards, [("free".to_string(), "Talk".to_string())]);
+        db.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 컨테이너 안에서 127.0.0.1 로 열면 밖에서 접속할 수 없다. 묻지 않고 고정한다.
+    #[tokio::test]
+    async fn container_form_fixes_the_listen_address() {
+        let dir = temp_dir();
+        let (_, html) = call(container_app(&dir), "GET", "/setup", "").await;
+        assert!(html.contains(r#"<input type="hidden" name="app_host" value="0.0.0.0">"#));
+        assert!(html.contains(r#"<input type="hidden" name="app_port" value="3000">"#));
+        assert!(!html.contains("수신 주소"));
+        // 오류로 폼을 다시 보여 줄 때도 유지한다
+        let (_, html) = call(container_app(&dir), "POST", "/setup", "code=nope").await;
+        assert!(html.contains(r#"name="app_host" value="0.0.0.0""#));
+
+        let (_, html) = call(app(&dir), "GET", "/setup", "").await;
+        assert!(html.contains("수신 주소"));
+        assert!(html.contains(r#"name="app_host" value="127.0.0.1""#));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn container_done_page_does_not_ask_to_run_serve() {
+        for (container, expected) in [(true, "자동으로 시작"), (false, "ainoto serve")] {
+            let dir = temp_dir();
+            let body = format!(
+                "code=secret-code&app_name=Site&app_env=development&base_url=http://localhost:3000\
+                 &app_host=127.0.0.1&app_port=3000&db_path={}&board_name=Talk&admin_email=a%40example.com\
+                 &admin_password=password1&admin_password_confirm=password1&mail_driver=",
+                dir.join("ainoto.db").display()
+            );
+            let app = if container {
+                container_app(&dir)
+            } else {
+                app(&dir)
+            };
+            let (status, html) = call(app, "POST", "/setup", &body).await;
+            assert_eq!(status, StatusCode::OK, "{html}");
+            assert!(html.contains(expected), "{html}");
+            assert_eq!(html.contains("ainoto serve"), !container);
+            let env = std::fs::read_to_string(dir.join(".env")).unwrap();
+            let host = if container { "0.0.0.0" } else { "127.0.0.1" };
+            assert!(env.contains(&format!("APP_HOST={host}\n")), "{env}");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[test]
