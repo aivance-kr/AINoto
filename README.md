@@ -188,7 +188,7 @@ cp .githooks/test-db.env.example .githooks/test-db.env
 
 ## 문서
 
-- [제품 요구사항(PRD)](docs/PRD.md) · [기술 설계(TRD)](docs/TRD.md) · [기능 로드맵](docs/aicreo-feature-roadmap.md)
+- [로드맵](docs/ROADMAP.md) · [제품 요구사항(PRD)](docs/PRD.md) · [기술 설계(TRD)](docs/TRD.md) · [AICreo 기능 이식 로드맵](docs/aicreo-feature-roadmap.md)
 - [배포와 웹 인스톨러](docs/book/src/deploy/deployment-ainoto.md) · [백업·복원](docs/backup.md)
 - [배포 QA](docs/qa.md) · [접근성 점검](docs/accessibility.md)
 
