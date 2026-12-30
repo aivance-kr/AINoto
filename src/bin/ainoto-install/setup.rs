@@ -38,10 +38,12 @@ pub fn parse(form: &Form, db_scheme: &str) -> Result<Setup, Vec<String>> {
     );
     let app_env = get("app_env");
     need(
-        matches!(app_env, "production" | "development"),
+        matches!(app_env, "production" | "desktop" | "development"),
         "실행 환경을 선택하세요",
     );
     let production = app_env == "production";
+    let desktop = app_env == "desktop";
+    let proxy = !get("trust_proxy").is_empty();
 
     let base_url = get("base_url").trim_end_matches('/');
     let (https, authority) = match base_url.split_once("://") {
@@ -52,6 +54,16 @@ pub fn parse(form: &Form, db_scheme: &str) -> Result<Setup, Vec<String>> {
     need(
         !authority.is_empty() && authority.chars().all(is_host_char),
         "서비스 주소는 http(s)://도메인[:포트] 형식으로 입력하세요(경로 없이)",
+    );
+
+    // 데스크톱은 인터넷 공개를 지원하지 않는다: 프록시 없는 HTTP 로만 쓴다(서버도 부팅 때 확인한다)
+    need(
+        !(desktop && https),
+        "데스크톱 환경의 서비스 주소는 http:// 로 입력하세요",
+    );
+    need(
+        !(desktop && proxy),
+        "데스크톱 환경에서는 리버스 프록시를 쓸 수 없습니다",
     );
 
     let app_host = get("app_host");
@@ -160,7 +172,6 @@ pub fn parse(form: &Form, db_scheme: &str) -> Result<Setup, Vec<String>> {
         return Err(errors);
     }
 
-    let proxy = !get("trust_proxy").is_empty();
     let force_https = https && proxy;
     let mut env: Vec<(&'static str, String)> = vec![
         ("APP_ENV", app_env.into()),
@@ -371,6 +382,38 @@ mod tests {
             .iter()
             .any(|e| e.contains("메일")));
         assert!(errors(&[("mail_driver", ""), ("app_env", "development")]).is_empty());
+    }
+
+    #[test]
+    fn desktop_skips_mail_and_is_fixed_to_plain_http() {
+        let desktop = [
+            ("app_env", "desktop"),
+            ("base_url", "http://127.0.0.1:3000"),
+            ("trust_proxy", ""),
+            ("mail_driver", ""),
+        ];
+        let mut f = form();
+        f.extend(desktop.map(|(k, v)| (k.to_string(), v.to_string())));
+        let s = parse(&f, "mysql").expect("valid");
+        for (k, v) in [
+            ("APP_ENV", "desktop"),
+            ("AUTO_MIGRATE", "true"),
+            ("SESSION_SECURE", "false"),
+            ("TRUST_PROXY", "false"),
+            ("FORCE_HTTPS", "false"),
+        ] {
+            assert_eq!(get(&s, k), Some(v), "{k}");
+        }
+        assert_eq!(get(&s, "MAIL_DRIVER"), None);
+        for change in [("base_url", "https://a.example.com"), ("trust_proxy", "1")] {
+            let mut bad = desktop.to_vec();
+            bad.push(change);
+            assert_eq!(errors(&bad).len(), 1, "{change:?}");
+        }
+        // 메일을 고르면 운영과 같은 항목을 요구한다
+        let mut mail = desktop.to_vec();
+        mail.extend([("mail_driver", "brevo"), ("mail_from", "")]);
+        assert_eq!(errors(&mail).len(), 1);
     }
 
     #[test]

@@ -23,9 +23,10 @@
         <label for="status">상태</label>
         {% set status = old('status', m.status) %}
         <select id="status" name="status">
-            <option value="pending"{% if status == "pending" %} selected{% endif %}>인증 대기</option>
+            <option value="pending"{% if status == "pending" %} selected{% endif %}>{% if mail_offline() %}승인 대기{% else %}인증 대기{% endif %}</option>
             <option value="active"{% if status == "active" %} selected{% endif %}>활성</option>
         </select>
+        {% if mail_offline() and m.status == "pending" %}<small>상태를 활성으로 바꾸면 가입이 승인되어 로그인할 수 있습니다.</small>{% endif %}
         <small>탈퇴 처리는 상세 화면의 강제 탈퇴로만 할 수 있습니다.</small>
         {% if errors.status %}<small class="error">{{ errors.status }}</small>{% endif %}
     </div>

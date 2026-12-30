@@ -1,6 +1,7 @@
 //! 운영자 회원 관리 통합 테스트 (이슈 #81). DB 필요: login_tests.rs 와 같은 환경.
 
-use crate::app::login_tests::{add_user, with_app, Client};
+use crate::app::login_tests::{add_user, with_app, with_app_exclusive, Client};
+use crate::app::services::mailer;
 use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
@@ -344,6 +345,134 @@ async fn force_withdraw_anonymizes_and_blocks_login() {
         .await;
         assert_eq!(col(&pool, id, "status").await, "withdrawn");
         assert_eq!(col(&pool, id, "nickname").await, "탈퇴한 회원");
+    })
+    .await;
+}
+
+// ---- 메일 없는 데스크톱 프로필 (이슈 #101) ----
+
+#[tokio::test]
+async fn offline_reset_link_lets_member_set_new_password_once() {
+    with_app_exclusive(|mut c, pool| async move {
+        let _offline = mailer::OfflineGuard::new();
+        setup_admin(&mut c, &pool).await;
+        let id = add_user(&pool, "m@test.dev", "active").await;
+        assert!(c
+            .get(&format!("/admin/members/{id}"))
+            .await
+            .body
+            .contains("비밀번호 재설정 링크 만들기"));
+
+        let r = c
+            .post(&format!("/admin/members/{id}/reset-link"), &[])
+            .await;
+        assert_eq!(r.status, 200);
+        assert_eq!(r.cache_control.as_deref(), Some("private, no-store"));
+        let token: String = r
+            .body
+            .split_once("/password/reset?token=")
+            .expect("재설정 링크")
+            .1
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || "-_".contains(*c))
+            .collect();
+
+        c.post("/logout", &[]).await;
+        let fields = [
+            ("token", token.as_str()),
+            ("password", "brand-new-pw1"),
+            ("password_confirm", "brand-new-pw1"),
+        ];
+        c.post("/password/reset", &fields).await;
+        let hash = col(&pool, id, "password_hash").await;
+        assert!(crate::app::services::auth::verify_password(
+            "brand-new-pw1",
+            Some(&hash)
+        ));
+        // 같은 링크는 다시 쓸 수 없다
+        let again = [
+            ("token", token.as_str()),
+            ("password", "another-pw-22"),
+            ("password_confirm", "another-pw-22"),
+        ];
+        c.post("/password/reset", &again).await;
+        assert_eq!(col(&pool, id, "password_hash").await, hash);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn offline_reset_link_is_refused_for_admins_and_inactive_members() {
+    with_app_exclusive(|mut c, pool| async move {
+        let _offline = mailer::OfflineGuard::new();
+        setup_admin(&mut c, &pool).await;
+        let other_admin = make_admin(&pool, "other@test.dev").await;
+        let pending = add_user(&pool, "p@test.dev", "pending").await;
+        for id in [other_admin, pending] {
+            let r = c
+                .post(&format!("/admin/members/{id}/reset-link"), &[])
+                .await;
+            assert_eq!(r.location(), Some(format!("/admin/members/{id}").as_str()));
+        }
+        assert_eq!(reset_tokens(&pool).await, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn reset_link_does_not_exist_when_mail_works_or_for_non_admins() {
+    with_app(|mut c, pool| async move {
+        let id = add_user(&pool, "m@test.dev", "active").await;
+        let path = format!("/admin/members/{id}/reset-link");
+        assert_eq!(c.post(&path, &[]).await.location(), Some("/admin/login"));
+        setup_admin(&mut c, &pool).await;
+        assert_eq!(c.post(&path, &[]).await.status, 404);
+        assert!(!c
+            .get(&format!("/admin/members/{id}"))
+            .await
+            .body
+            .contains("비밀번호 재설정 링크"));
+        assert_eq!(reset_tokens(&pool).await, 0);
+    })
+    .await;
+}
+
+async fn reset_tokens(pool: &DbPool) -> i64 {
+    crate::framework::dialect::query_scalar(
+        "SELECT COUNT(*) FROM email_tokens WHERE kind = 'reset'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// 메일이 없을 때의 승인은 이메일 확인이 아니다. 승인 뒤 다시 수정해도 인증된 것으로 바뀌지 않는다.
+#[tokio::test]
+async fn offline_approval_activates_without_marking_email_verified() {
+    with_app_exclusive(|mut c, pool| async move {
+        let offline = mailer::OfflineGuard::new();
+        setup_admin(&mut c, &pool).await;
+        let id = add_user(&pool, "p@test.dev", "pending").await;
+        let fields = [
+            ("nickname", "승인"),
+            ("role", "member"),
+            ("status", "active"),
+        ];
+        let verified = "SELECT COUNT(*) FROM users WHERE id = ? AND email_verified_at IS NOT NULL";
+        let mut offline = Some(offline);
+        for online in [false, true] {
+            if online {
+                offline.take(); // 나중에 메일을 설정한 상태
+            }
+            c.post(&format!("/admin/members/{id}"), &fields).await;
+            assert_eq!(col(&pool, id, "status").await, "active");
+            let n: i64 = crate::framework::dialect::query_scalar(verified)
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(n, 0, "online={online}");
+        }
     })
     .await;
 }

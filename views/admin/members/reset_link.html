@@ -1,0 +1,14 @@
+{% extends "layouts/admin.html" %}
+{% block title %}비밀번호 재설정 링크{% endblock %}
+{% block content %}
+<h1>비밀번호 재설정 링크</h1>
+<p>{{ m.nickname }}({{ m.email }}) 회원에게 아래 링크를 직접 전해 주세요. 1시간 동안 한 번만 쓸 수 있고, 이 화면을 벗어나면 다시 볼 수 없습니다.</p>
+<div class="form">
+    <div class="field">
+        <label for="reset-link">재설정 링크</label>
+        <input id="reset-link" type="text" value="{{ link }}" readonly>
+        <small>링크를 가진 사람은 누구나 비밀번호를 바꿀 수 있으니 본인에게만 전하세요.</small>
+    </div>
+</div>
+<p><a class="btn btn-secondary" href="/admin/members/{{ m.id }}{{ list_query }}">회원 상세</a></p>
+{% endblock %}

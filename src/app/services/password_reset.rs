@@ -132,11 +132,16 @@ pub async fn reset_password(
 }
 
 /// 재설정 메일 제목·본문. 링크 외 민감 정보는 담지 않는다.
-pub fn reset_mail(base_url: &str, nickname: &str, raw: &str) -> (String, String) {
-    let link = format!(
+/// 재설정 화면 주소. 토큰이 들어 있으므로 로그에 남기지 않는다.
+pub fn reset_link(base_url: &str, raw: &str) -> String {
+    format!(
         "{}/password/reset?token={raw}",
         base_url.trim_end_matches('/')
-    );
+    )
+}
+
+pub fn reset_mail(base_url: &str, nickname: &str, raw: &str) -> (String, String) {
+    let link = reset_link(base_url, raw);
     (
         "[AINoto] 비밀번호 재설정 안내".to_string(),
         format!(

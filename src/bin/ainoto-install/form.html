@@ -21,7 +21,8 @@
   <fieldset><legend>사이트</legend>
     {{ field("app_name", "사이트명") }}
     {{ field("base_url", "서비스 주소", hint="예: https://board.example.com (메일 링크에 사용)") }}
-    {{ select("app_env", "실행 환경", [["production", "운영"], ["development", "개발"]]) }}
+    {{ select("app_env", "실행 환경", [["production", "운영"], ["desktop", "데스크톱(내 PC·사내망 전용)"], ["development", "개발"]]) }}
+    <p><small>데스크톱은 메일 없이 쓸 수 있고 가입은 운영자가 승인합니다. http 주소만 쓰며 인터넷 공개는 지원하지 않습니다.</small></p>
     {% if container %}
     <input type="hidden" name="app_host" value="{{ old.app_host }}">
     <input type="hidden" name="app_port" value="{{ old.app_port }}">
@@ -51,7 +52,7 @@
     {{ field("admin_password_confirm", "비밀번호 확인", "password") }}
   </fieldset>
   <fieldset><legend>메일</legend>
-    {{ select("mail_driver", "발송 방식", [["brevo", "Brevo API 키"], ["smtp", "SMTP"], ["", "설정 안 함(개발 환경만)"]]) }}
+    {{ select("mail_driver", "발송 방식", [["brevo", "Brevo API 키"], ["smtp", "SMTP"], ["", "설정 안 함(데스크톱·개발 환경만)"]]) }}
     {{ field("mail_from", "발신 주소", hint="예: AINoto <no-reply@example.com>") }}
     {{ field("brevo_api_key", "Brevo API 키 (Brevo 선택 시)", "password") }}
     {{ field("smtp_host", "SMTP 호스트 (SMTP 선택 시)") }}
