@@ -54,6 +54,8 @@ fn bad_path(name: &str) -> bool {
     name.is_empty()
         || name.contains('\\')
         || name.contains('\0')
+        // 윈도우에서 `C:` 는 드라이브, `a:b` 는 대체 스트림이다
+        || (cfg!(windows) && name.contains(':'))
         || name.starts_with('/')
         || name
             .split('/')
@@ -589,6 +591,12 @@ mod tests {
                 "{bad} 허용됨"
             );
         }
+    }
+
+    #[test]
+    fn drive_letter_path_is_bad_only_on_windows() {
+        // 윈도우의 Path::join 은 드라이브가 붙은 경로를 만나면 앞 경로를 버린다
+        assert_eq!(bad_path("public/C:/evil.css"), cfg!(windows));
     }
 
     #[test]
