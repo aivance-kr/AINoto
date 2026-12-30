@@ -49,7 +49,7 @@
 | 항목 | 버전 |
 |------|------|
 | Rust | 1.94 이상 (`wasm` feature 는 1.97 이상) |
-| DB | MySQL 8.0 / MariaDB 10.6 이상(기본 빌드), 또는 PostgreSQL(CI 기준 16) |
+| DB | MySQL 8.0 / MariaDB 10.6 이상(기본 빌드), PostgreSQL(CI 기준 16), 또는 SQLite(DB 서버 불필요) |
 
 ## 빠른 시작
 
@@ -102,6 +102,32 @@
 
 > **`CSRF 세션 토큰이 없거나 만료되었습니다` (403) 가 나올 때**: 같은 브라우저에서 다른 AILeno 앱을 `127.0.0.1` 의 다른 포트로 함께 열었는지 확인합니다. 세션 쿠키 이름이 같고 쿠키는 포트를 구분하지 않아 로그인이 서로 풀립니다. 한쪽은 `127.0.0.1`, 다른 쪽은 `localhost` 로 접속하면 됩니다.
 
+### SQLite 로 실행 (DB 서버 없이)
+
+DB 서버를 설치하지 않고 파일 하나로 띄웁니다. `.env` 의 `DATABASE_URL` 을 아래처럼 바꿉니다. 상대 경로는 명령을 실행하는 위치가 기준입니다.
+
+```
+DATABASE_URL=sqlite://storage/ainoto.db?mode=rwc
+```
+
+`cargo spark` 대신 `cargo spark-sqlite` 를 씁니다.
+
+```bash
+cargo spark-sqlite migrate
+```
+
+```bash
+cargo spark-sqlite db:seed AdminSeeder
+```
+
+```bash
+cargo spark-sqlite serve
+```
+
+- 쓰기는 한 번에 하나씩 처리됩니다. 서버 한 대로 운영하는 소규모 사이트에 맞습니다.
+- 게시판 검색은 인덱스 없이 `LIKE` 로 동작합니다.
+- 실행 중에는 `ainoto.db` 옆에 `-wal`·`-shm` 파일이 함께 생깁니다. `ainoto.db` 만 복사하면 최근 글이 빠질 수 있으니 백업은 운영자 화면의 백업 기능을 씁니다.
+
 ### PostgreSQL 로 실행
 
 `DATABASE_URL` 을 `postgres://` 주소로 바꾸고, 모든 명령에 feature 를 지정합니다. 주소 스킴과 빌드가 일치해야 합니다.
@@ -135,6 +161,7 @@ cargo run --no-default-features --features postgres -- serve
 |---------|------|
 | `mysql` (기본) | MySQL / MariaDB |
 | `postgres` | PostgreSQL. `--no-default-features` 와 함께 사용 |
+| `sqlite` | SQLite. `--no-default-features` 와 함께 사용 |
 | `wasm` | 업로드한 Wasm 플러그인 실행. 끄면 내장 플러그인만 동작 |
 
 ## 개발
@@ -145,11 +172,11 @@ cargo spark make:migration add_x # 마이그레이션 SQL 쌍 생성 (make:contr
 cargo spark migrate:rollback     # 마지막 마이그레이션 1단계 되돌리기
 ```
 
-이미 배포된 마이그레이션 파일은 수정하지 않습니다(체크섬이 달라져 기동에 실패). 항상 새 파일을 추가하고, `migrations/` 와 `migrations-postgres/` 를 함께 맞춥니다.
+이미 배포된 마이그레이션 파일은 수정하지 않습니다(체크섬이 달라져 기동에 실패). 항상 새 파일을 추가하고, `migrations/`, `migrations-postgres/`, `migrations-sqlite/` 를 함께 맞춥니다.
 
 ### 테스트
 
-DB 테스트에는 `TEST_DATABASE_URL` 이 필요하며 DB 이름은 `_test` 로 끝나야 합니다. 없으면 DB 테스트를 건너뜁니다(CI 에서는 실패).
+DB 테스트에는 `TEST_DATABASE_URL` 이 필요하며 DB 이름은 `_test` 로 끝나야 합니다. 없으면 DB 테스트를 건너뜁니다(CI 에서는 실패). SQLite 는 테스트마다 임시 파일을 쓰므로 접속 정보 없이 `cargo test --no-default-features --features sqlite` 로 전부 돌아갑니다.
 
 ```bash
 cargo test

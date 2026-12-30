@@ -163,7 +163,7 @@ pub async fn find(pool: &DbPool, id: i64) -> Result<Option<MediaItem>, sqlx::Err
 /// 파일을 지운다. 트랜잭션에서 썸네일로 쓰던 글의 `thumbnail_file_id` 를 NULL 로 돌리고 행을 지운 뒤,
 /// 커밋 후 디스크 파일을 지운다(실패해도 행 삭제는 유지 — 남은 파일은 정리 크론 몫). 없으면 `false`.
 pub async fn delete_file(pool: &DbPool, id: i64) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let path: Option<String> =
         crate::framework::dialect::query_scalar("SELECT path FROM files WHERE id = ?")
             .bind(id)

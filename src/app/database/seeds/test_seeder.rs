@@ -7,7 +7,7 @@
 use crate::framework::core::AppError;
 use crate::framework::db::Db;
 use crate::framework::db::DbPool;
-use crate::framework::dialect::{insert_ignore, interval, UTC_NOW};
+use crate::framework::dialect::{insert_ignore, utc_ago, UTC_NOW};
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
     Argon2,
@@ -157,10 +157,7 @@ pub async fn run(db: &DbPool) -> Result<(), AppError> {
                 .push_bind(title)
                 .push_bind(content)
                 .push_bind(summary)
-                .push(format!(
-                    "{UTC_NOW} - {}",
-                    interval(&(POST_COUNT - i).to_string(), "MINUTE")
-                ));
+                .push(utc_ago(&(POST_COUNT - i).to_string(), "MINUTE"));
         });
         qb.build()
             .execute(db)

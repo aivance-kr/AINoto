@@ -1,2 +1,4 @@
 [alias]
 spark = "run --"
+# SQLite 빌드로 같은 명령을 실행한다.
+spark-sqlite = "run --no-default-features --features sqlite --"

@@ -17,6 +17,8 @@ use std::path::Path;
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 #[cfg(feature = "postgres")]
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations-postgres");
+#[cfg(feature = "sqlite")]
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations-sqlite");
 
 fn fail(msg: &str) -> ! {
     eprintln!("❌ {msg}");

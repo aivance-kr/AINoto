@@ -5,6 +5,7 @@
 use super::email_verification as ev;
 use super::social_config::Provider;
 use super::social_profile::SocialProfile;
+use crate::app::services::db_compat::for_update;
 use crate::framework::db::{Db, DbPool};
 use crate::framework::dialect::{eq_ci, insert_id, query, query_as, query_scalar, UTC_NOW};
 
@@ -107,12 +108,14 @@ async fn link_existing(
     p: Provider,
     profile: &SocialProfile,
 ) -> Result<Attempt, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let row: Option<(String, String, String)> =
-        query_as("SELECT email, role, status FROM users WHERE id = ? FOR UPDATE")
-            .bind(uid)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
+    let row: Option<(String, String, String)> = query_as(concat!(
+        "SELECT email, role, status FROM users WHERE id = ?",
+        for_update!()
+    ))
+    .bind(uid)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some((stored_email, role, status)) = row else {
         // 판정 사이에 사라졌다 → 처음부터 다시
         tx.rollback().await?;
@@ -175,7 +178,7 @@ async fn create_user(
     profile: &SocialProfile,
     email: &str,
 ) -> Result<Attempt, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let res = insert_id(sqlx::AssertSqlSafe(format!(
         "INSERT INTO users (email, password_hash, nickname, status, email_verified_at) \
          VALUES (?, '', ?, 'active', {UTC_NOW})"
@@ -247,12 +250,14 @@ pub async fn link_account(
     p: Provider,
     profile: &SocialProfile,
 ) -> Result<LinkResult, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let row: Option<(String, String)> =
-        query_as("SELECT role, status FROM users WHERE id = ? FOR UPDATE")
-            .bind(user_id)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
+    let row: Option<(String, String)> = query_as(concat!(
+        "SELECT role, status FROM users WHERE id = ?",
+        for_update!()
+    ))
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     if !matches!(row, Some((ref role, ref status)) if role == "member" && status == "active") {
         tx.rollback().await?;
         return Ok(LinkResult::Rejected);
@@ -299,13 +304,15 @@ pub async fn unlink_account(
     user_id: i64,
     p: Provider,
 ) -> Result<UnlinkResult, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     // 사용자 행을 잠가 동시 해제 두 건이 모두 통과하지 않게 한다
-    let hash: Option<String> =
-        query_scalar("SELECT password_hash FROM users WHERE id = ? FOR UPDATE")
-            .bind(user_id)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let hash: Option<String> = query_scalar(concat!(
+        "SELECT password_hash FROM users WHERE id = ?",
+        for_update!()
+    ))
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some(hash) = hash else {
         tx.rollback().await?;
         return Ok(UnlinkResult::NotLinked);

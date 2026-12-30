@@ -1,5 +1,6 @@
 //! 댓글 추가·삭제·휴지통 (이슈 #78·#121, TRD §6.6). `posts.comment_count`(활성 댓글 수)는 같은 트랜잭션에서 증감한다.
 
+use crate::app::services::db_compat::for_update;
 use crate::framework::db::DbPool;
 use crate::framework::dialect::UTC_NOW;
 
@@ -29,7 +30,7 @@ pub async fn add_comment(
     content: &str,
     status: &str,
 ) -> Result<i64, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let id = crate::framework::dialect::insert_id(
         "INSERT INTO comments (post_id, user_id, content, status) VALUES (?, ?, ?, ?)",
     )
@@ -57,7 +58,7 @@ pub async fn approve_comment(
     post_id: i64,
     comment_id: i64,
 ) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let n = crate::framework::dialect::query(
         "UPDATE comments SET status = 'approved' \
          WHERE id = ? AND post_id = ? AND status = 'pending' AND deleted_at IS NULL",
@@ -85,7 +86,7 @@ pub async fn trash_comment(
     post_id: i64,
     comment_id: i64,
 ) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let n = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE comments SET deleted_at = {UTC_NOW} \
          WHERE id = ? AND post_id = ? AND deleted_at IS NULL"
@@ -97,7 +98,7 @@ pub async fn trash_comment(
     .rows_affected();
     if n == 1 {
         crate::framework::dialect::query(
-            "UPDATE posts SET comment_count = GREATEST(comment_count - 1, 0) WHERE id = ? \
+            "UPDATE posts SET comment_count = CASE WHEN comment_count > 0 THEN comment_count - 1 ELSE 0 END WHERE id = ? \
              AND EXISTS (SELECT 1 FROM comments WHERE id = ? AND status = 'approved')",
         )
         .bind(post_id)
@@ -115,7 +116,7 @@ pub async fn restore_comment(
     post_id: i64,
     comment_id: i64,
 ) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let n = crate::framework::dialect::query(
         "UPDATE comments SET deleted_at = NULL \
          WHERE id = ? AND post_id = ? AND deleted_at IS NOT NULL",
@@ -157,11 +158,12 @@ pub async fn delete_comment(
     post_id: i64,
     comment_id: i64,
 ) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let counted: Option<bool> = crate::framework::dialect::query_scalar(
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
+    let counted: Option<bool> = crate::framework::dialect::query_scalar(concat!(
         "SELECT status = 'approved' AND deleted_at IS NULL FROM comments \
-         WHERE id = ? AND post_id = ? FOR UPDATE",
-    )
+         WHERE id = ? AND post_id = ?",
+        for_update!()
+    ))
     .bind(comment_id)
     .bind(post_id)
     .fetch_optional(&mut *tx)
@@ -175,7 +177,7 @@ pub async fn delete_comment(
         .await?;
     if counted {
         crate::framework::dialect::query(
-            "UPDATE posts SET comment_count = GREATEST(comment_count - 1, 0) WHERE id = ?",
+            "UPDATE posts SET comment_count = CASE WHEN comment_count > 0 THEN comment_count - 1 ELSE 0 END WHERE id = ?",
         )
         .bind(post_id)
         .execute(&mut *tx)

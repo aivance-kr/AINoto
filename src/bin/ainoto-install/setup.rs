@@ -61,23 +61,38 @@ pub fn parse(form: &Form, db_scheme: &str) -> Result<Setup, Vec<String>> {
     let app_port = get("app_port");
     need(is_port(app_port), "수신 포트는 1~65535 입니다");
 
-    let db_host = get("db_host");
-    need(
-        !db_host.is_empty() && db_host.chars().all(is_host_char),
-        "DB 호스트를 확인하세요",
-    );
-    let db_port = get("db_port");
-    need(is_port(db_port), "DB 포트는 1~65535 입니다");
-    let db_name = get("db_name");
-    need(
-        !db_name.is_empty()
-            && db_name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)),
-        "DB 이름은 영문·숫자·_- 만 쓸 수 있습니다",
-    );
-    let db_user = get("db_user");
-    need(!db_user.is_empty(), "DB 사용자를 입력하세요");
+    let database_url = if db_scheme == "sqlite" {
+        let db_path = get("db_path");
+        // `?`·`#`·`%` 는 URL 에서 다른 뜻이라 경로로 받지 않는다
+        need(
+            !db_path.is_empty() && !db_path.ends_with('/') && !db_path.contains(['?', '#', '%']),
+            "DB 파일 경로를 확인하세요(?, #, % 는 쓸 수 없습니다)",
+        );
+        format!("sqlite://{db_path}")
+    } else {
+        let db_host = get("db_host");
+        need(
+            !db_host.is_empty() && db_host.chars().all(is_host_char),
+            "DB 호스트를 확인하세요",
+        );
+        let db_port = get("db_port");
+        need(is_port(db_port), "DB 포트는 1~65535 입니다");
+        let db_name = get("db_name");
+        need(
+            !db_name.is_empty()
+                && db_name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_-".contains(c)),
+            "DB 이름은 영문·숫자·_- 만 쓸 수 있습니다",
+        );
+        let db_user = get("db_user");
+        need(!db_user.is_empty(), "DB 사용자를 입력하세요");
+        format!(
+            "{db_scheme}://{}:{}@{db_host}:{db_port}/{db_name}",
+            percent_encode(db_user),
+            percent_encode(raw("db_password")),
+        )
+    };
 
     let admin_email = get("admin_email");
     let admin_password = raw("admin_password");
@@ -140,11 +155,6 @@ pub fn parse(form: &Form, db_scheme: &str) -> Result<Setup, Vec<String>> {
 
     let proxy = !get("trust_proxy").is_empty();
     let force_https = https && proxy;
-    let database_url = format!(
-        "{db_scheme}://{}:{}@{db_host}:{db_port}/{db_name}",
-        percent_encode(db_user),
-        percent_encode(raw("db_password")),
-    );
     let mut env: Vec<(&'static str, String)> = vec![
         ("APP_ENV", app_env.into()),
         ("APP_NAME", app_name.into()),
@@ -297,6 +307,19 @@ mod tests {
         }
         // 운영자 비밀번호는 .env 에 남기지 않는다
         assert!(!render_env(&s.env).contains("password1"));
+    }
+
+    #[test]
+    fn sqlite_needs_only_a_file_path() {
+        let mut f = form();
+        f.retain(|k, _| !k.starts_with("db_"));
+        f.insert("db_path".into(), "storage/ainoto.db".into());
+        let s = parse(&f, "sqlite").expect("valid");
+        assert_eq!(s.database_url, "sqlite://storage/ainoto.db");
+        for bad in ["", "storage/", "a.db?mode=memory", "a#b.db", "a%20b.db"] {
+            f.insert("db_path".into(), bad.into());
+            assert!(parse(&f, "sqlite").is_err(), "{bad}");
+        }
     }
 
     #[test]

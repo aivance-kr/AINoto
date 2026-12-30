@@ -56,6 +56,7 @@ ab_glyph = "0.2"
 default = ["mysql"]
 mysql = ["aileno/mysql", "sqlx/mysql", "sqlx/mysql-rsa"]
 postgres = ["aileno/postgres", "sqlx/postgres"]
+sqlite = ["aileno/sqlite", "sqlx/sqlite"]
 # 업로드한 Wasm 플러그인 실행 (wasmtime 포함, Rust 1.97+). 끄면 내장 플러그인만 동작한다
 wasm = ["dep:aileno-wasm"]
 

@@ -4,7 +4,7 @@
 use super::email_verification::{generate_token, hash_token};
 use crate::framework::db::Db;
 use crate::framework::db::DbPool;
-use crate::framework::dialect::{interval, UTC_NOW};
+use crate::framework::dialect::{utc_after, UTC_NOW};
 
 /// 재설정 토큰 유효 시간(시간)
 pub const RESET_TTL_HOURS: u32 = 1;
@@ -23,12 +23,12 @@ pub struct ResetTarget {
 /// 이전 미사용 재설정 토큰을 무효화하고 새 토큰을 발급한다. 원문을 돌려준다(메일용).
 pub async fn issue_reset_token(pool: &DbPool, user_id: i64) -> Result<String, sqlx::Error> {
     let raw = generate_token();
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     invalidate_reset_tokens(&mut tx, user_id).await?;
     crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) \
-         VALUES (?, 'reset', ?, {UTC_NOW} + {iv0})",
-        iv0 = interval("?", "HOUR")
+         VALUES (?, 'reset', ?, {iv0})",
+        iv0 = utc_after("?", "HOUR")
     )))
     .bind(user_id)
     .bind(hash_token(&raw))
@@ -98,7 +98,7 @@ pub async fn reset_password(
         return Ok(false);
     }
     let hash = hash_token(raw);
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let used = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE email_tokens SET used_at = {UTC_NOW} \
          WHERE token_hash = ? AND kind = 'reset' AND used_at IS NULL AND expires_at > {UTC_NOW}"

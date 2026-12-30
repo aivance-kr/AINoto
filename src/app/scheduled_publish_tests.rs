@@ -42,7 +42,7 @@ async fn add_scheduled(pool: &DbPool, bid: i64, uid: i64, title: &str, offset_se
     .bind(bid)
     .bind(uid)
     .bind(title)
-    .bind(t)
+    .bind(crate::app::services::db_compat::db_time(t))
     .fetch(pool)
     .await
     .unwrap() as i64

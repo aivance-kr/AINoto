@@ -3,6 +3,7 @@
 //! "오늘 하루 보지 않기"는 브라우저가 처리한다(`public/js/popup.js`).
 
 pub use crate::app::models::banner::Banner;
+use crate::app::services::db_compat::db_time;
 use crate::app::services::{html_sanitizer, site};
 use crate::framework::db::DbPool;
 use crate::framework::dialect;
@@ -100,8 +101,8 @@ pub async fn insert(pool: &DbPool, i: &BannerInput) -> Result<i64, sqlx::Error> 
     .bind(&i.link_url)
     .bind(&i.position)
     .bind(i.enabled)
-    .bind(i.starts_at)
-    .bind(i.ends_at)
+    .bind(i.starts_at.map(db_time))
+    .bind(i.ends_at.map(db_time))
     .bind(i.sort_order)
     .fetch(pool)
     .await
@@ -121,8 +122,8 @@ pub async fn update(pool: &DbPool, id: i64, i: &BannerInput) -> Result<(), sqlx:
     .bind(&i.link_url)
     .bind(&i.position)
     .bind(i.enabled)
-    .bind(i.starts_at)
-    .bind(i.ends_at)
+    .bind(i.starts_at.map(db_time))
+    .bind(i.ends_at.map(db_time))
     .bind(i.sort_order)
     .bind(id)
     .execute(pool)

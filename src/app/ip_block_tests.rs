@@ -2,7 +2,7 @@
 
 use crate::app::login_tests::{add_user, with_app, Client};
 use crate::framework::db::DbPool;
-use crate::framework::dialect::{interval, UTC_NOW};
+use crate::framework::dialect::utc_ago;
 use axum::http::StatusCode;
 
 const PW: &str = "password123";
@@ -313,8 +313,8 @@ async fn expired_block_is_ignored() {
         let mut v = c.fresh().with_ip(SCANNER_IP);
         assert_eq!(v.get("/wp-login.php").await.status, StatusCode::FORBIDDEN);
         crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE blocked_ips SET blocked_until = {UTC_NOW} - {iv0} WHERE ip = ?",
-            iv0 = interval("1", "HOUR")
+            "UPDATE blocked_ips SET blocked_until = {iv0} WHERE ip = ?",
+            iv0 = utc_ago("1", "HOUR")
         )))
         .bind(SCANNER_IP)
         .execute(&pool)

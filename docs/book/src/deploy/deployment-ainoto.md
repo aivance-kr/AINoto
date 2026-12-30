@@ -26,7 +26,7 @@ AINoto 저장소(`aivance-kr/AINoto`)가 직접 운영 서버의 `~/AINoto` 로 
 cargo build --release --bin ainoto --bin ainoto-install
 ```
 
-PostgreSQL 은 `--no-default-features --features postgres` 를 덧붙입니다. 빈 DB 를 먼저 만들고, `.env` 를 둘 디렉터리(`ainoto` 를 실행할 작업 디렉터리)에서 실행합니다. 아래는 저장소의 저장소 루트 에서 실행하는 예입니다.
+PostgreSQL 은 `--no-default-features --features postgres`, SQLite 는 `--no-default-features --features sqlite` 를 덧붙입니다. SQLite 는 DB 를 미리 만들 필요가 없고 설치 화면에서 파일 경로(기본 `storage/ainoto.db`)만 확인합니다. MySQL·PostgreSQL 은 빈 DB 를 먼저 만들고, `.env` 를 둘 디렉터리(`ainoto` 를 실행할 작업 디렉터리)에서 실행합니다. 아래는 저장소의 저장소 루트 에서 실행하는 예입니다.
 
 ```bash
 ../../target/release/ainoto-install

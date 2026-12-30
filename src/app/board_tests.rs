@@ -234,7 +234,9 @@ async fn search_index_path_matches_like_semantics() {
         let idx = text_index_for_test(&pool).await;
         #[cfg(feature = "postgres")]
         assert_eq!(idx, "trigram");
-        #[cfg(not(feature = "postgres"))]
+        #[cfg(feature = "sqlite")]
+        assert_eq!(idx, "none");
+        #[cfg(feature = "mysql")]
         {
             let v: String = crate::framework::dialect::query_scalar("SELECT VERSION()")
                 .fetch_one(&pool)

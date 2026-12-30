@@ -1,24 +1,30 @@
 //! 마이그레이션·모델 통합 테스트 (MySQL·MariaDB·PostgreSQL).
 //! 실행: `TEST_DATABASE_URL=mysql://user:pw@127.0.0.1:3306/aileno_test cargo test -p ainoto`
 //! (PostgreSQL 빌드는 `postgres://…` 와 `--no-default-features --features postgres`)
+//! SQLite 빌드(`--no-default-features --features sqlite`)는 서버도 `TEST_DATABASE_URL` 도 필요 없다.
 //! 미설정이면 로컬에서는 건너뛰고 CI 에서는 실패한다. DB 이름은 `_test` 로 끝나야 한다.
 //! 테스트마다 임시 스키마를 만들었다가 지운다.
 
 use crate::app::{database::seeds::admin_seeder, models::*};
 use crate::framework::db::DbPool;
 use crate::framework::db::Model;
-use crate::framework::dialect::{interval, UTC_NOW};
+use crate::framework::dialect::utc_after;
+use sqlx::migrate::Migrator;
 #[cfg(feature = "mysql")]
 use sqlx::mysql::MySqlConnectOptions as ConnectOptions;
+#[cfg(not(feature = "sqlite"))]
+use sqlx::pool::PoolOptions;
 #[cfg(feature = "postgres")]
 use sqlx::postgres::PgConnectOptions as ConnectOptions;
-use sqlx::{migrate::Migrator, pool::PoolOptions};
+#[cfg(not(feature = "sqlite"))]
 use std::str::FromStr;
 
 #[cfg(feature = "mysql")]
 pub(crate) static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 #[cfg(feature = "postgres")]
 pub(crate) static MIGRATOR: Migrator = sqlx::migrate!("./migrations-postgres");
+#[cfg(feature = "sqlite")]
+pub(crate) static MIGRATOR: Migrator = sqlx::migrate!("./migrations-sqlite");
 
 /// 테스트마다 만드는 임시 DB 의 생성·삭제 SQL.
 #[cfg(feature = "mysql")]
@@ -40,7 +46,60 @@ fn drop_db_sql(name: &str) -> String {
     format!("DROP DATABASE \"{name}\" WITH (FORCE)")
 }
 
+/// 테스트마다 임시 파일 DB 를 만들어 `body` 를 실행하고 항상 지운다.
+/// 앱과 같은 연결 설정(WAL·외래 키·잠금 대기)을 쓰려고 프레임워크의 `connect` 로 연다.
+#[cfg(feature = "sqlite")]
+pub(crate) async fn with_schema<F, Fut>(body: F)
+where
+    F: FnOnce(DbPool) -> Fut,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let dir = std::env::temp_dir().join(format!("ainoto_test_{}", uuid_like()));
+    let url = format!("sqlite://{}", dir.join("test.db").display());
+    let pool = crate::framework::db::connect(&url, 2).await.unwrap();
+
+    let result = tokio::spawn(body(pool.clone())).await;
+    let bad = if result.is_ok() {
+        rfc3339_columns(&pool).await
+    } else {
+        Vec::new()
+    };
+
+    pool.close().await;
+    std::fs::remove_dir_all(&dir).ok();
+    result.unwrap();
+    assert!(
+        bad.is_empty(),
+        "시각이 RFC 3339 문자열로 저장됐습니다(db_time 을 거쳐 바인딩하세요): {bad:?}"
+    );
+}
+
+/// `T` 가 든 시각이 저장된 `표.컬럼` 목록. 오류 없이 대소 비교만 어긋나므로 모든 테스트에서 확인한다.
+#[cfg(feature = "sqlite")]
+async fn rfc3339_columns(pool: &DbPool) -> Vec<String> {
+    let columns: Vec<(String, String)> = sqlx::query_as(
+        "SELECT m.name, c.name FROM sqlite_master m JOIN pragma_table_info(m.name) c \
+         WHERE m.type = 'table' AND m.name NOT LIKE '!_%' ESCAPE '!' AND c.type = 'TIMESTAMP'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let mut bad = Vec::new();
+    for (table, column) in columns {
+        let sql = format!("SELECT COUNT(*) FROM `{table}` WHERE `{column}` LIKE '%T%'");
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        if n > 0 {
+            bad.push(format!("{table}.{column}"));
+        }
+    }
+    bad
+}
+
 /// 임시 스키마에서 `body` 를 실행하고 항상 스키마를 정리한다. 설정이 없으면 건너뛴다.
+#[cfg(not(feature = "sqlite"))]
 pub(crate) async fn with_schema<F, Fut>(body: F)
 where
     F: FnOnce(DbPool) -> Fut,
@@ -101,6 +160,9 @@ const TABLES_SQL: &str = "SELECT CAST(TABLE_NAME AS CHAR) FROM information_schem
 #[cfg(feature = "postgres")]
 const TABLES_SQL: &str = "SELECT CAST(table_name AS TEXT) FROM information_schema.tables \
      WHERE table_schema = current_schema() AND table_name <> '_sqlx_migrations'";
+#[cfg(feature = "sqlite")]
+const TABLES_SQL: &str = "SELECT name FROM sqlite_master WHERE type = 'table' \
+     AND name <> '_sqlx_migrations' AND name NOT LIKE 'sqlite!_%' ESCAPE '!'";
 
 async fn tables(pool: &DbPool) -> Vec<String> {
     let rows: Vec<(String,)> = crate::framework::dialect::query_as(TABLES_SQL)
@@ -171,7 +233,7 @@ async fn models_decode_every_table_and_cascade_works() {
         MIGRATOR.run(&pool).await.unwrap();
         crate::framework::dialect::query("INSERT INTO users (email, password_hash, nickname) VALUES ('a@example.com', 'h', 'nick')")
             .execute(&pool).await.unwrap();
-        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (1, 'verify', REPEAT('a', 64), {UTC_NOW} + {iv0})", iv0=interval("1", "DAY"))))
+        crate::framework::dialect::query(sqlx::AssertSqlSafe(format!("INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) VALUES (1, 'verify', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', {iv0})", iv0=utc_after("1", "DAY"))))
             .execute(&pool).await.unwrap();
         crate::framework::dialect::query("INSERT INTO boards (slug, name) VALUES ('free', '자유')")
             .execute(&pool).await.unwrap();
@@ -181,7 +243,7 @@ async fn models_decode_every_table_and_cascade_works() {
         crate::framework::dialect::query("INSERT INTO post_tags (post_id, tag_id) VALUES (1, 1)").execute(&pool).await.unwrap();
         crate::framework::dialect::query("INSERT INTO files (user_id, kind, original_name, path, size) VALUES (1, 'image', 'a.png', 'uploads/a.png', 10)")
             .execute(&pool).await.unwrap();
-        crate::framework::dialect::query("INSERT INTO post_views (post_id, ip_hash, view_date) VALUES (1, REPEAT('b', 64), CURRENT_DATE)")
+        crate::framework::dialect::query("INSERT INTO post_views (post_id, ip_hash, view_date) VALUES (1, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', CURRENT_DATE)")
             .execute(&pool).await.unwrap();
         crate::framework::dialect::query("INSERT INTO comments (post_id, user_id, content) VALUES (1, 1, '댓글')")
             .execute(&pool).await.unwrap();

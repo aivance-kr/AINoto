@@ -6,6 +6,7 @@
 
 use crate::app::jobs::index_now::{self, IndexNowJob};
 use crate::app::models::post::Post;
+use crate::app::services::db_compat::db_time;
 use crate::app::services::policy::Viewer;
 use crate::app::services::seo;
 use crate::framework::core::AppState;
@@ -95,7 +96,7 @@ pub async fn publish_due(state: &AppState) -> Result<usize, sqlx::Error> {
         seo::public_post_cond()
     );
     let ids: Vec<i64> = crate::framework::dialect::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
-        .bind(since)
+        .bind(db_time(since))
         .fetch_all(&state.db)
         .await?;
     if !ids.is_empty() {
