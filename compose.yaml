@@ -1,0 +1,16 @@
+# 설치: docker compose up -d --build
+# 설치 코드 확인: docker compose logs ainoto
+services:
+  ainoto:
+    build: .
+    image: ainoto:local
+    init: true
+    restart: unless-stopped
+    ports:
+      # 기본은 이 서버 안에서만 접속된다. HTTPS 프록시를 앞에 둔다
+      - "${AINOTO_BIND:-127.0.0.1}:${AINOTO_PORT:-3000}:3000"
+    volumes:
+      - ainoto-data:/data
+
+volumes:
+  ainoto-data:

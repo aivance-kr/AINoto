@@ -7,3 +7,6 @@ target/
 /public/uploads/
 # SQLite DB 파일(-wal·-shm 포함)
 /storage/*.db*
+
+# README 의 Docker 설정 변경 절차에서 꺼낸 .env 사본
+/ainoto.env

@@ -22,8 +22,13 @@
     {{ field("app_name", "사이트명") }}
     {{ field("base_url", "서비스 주소", hint="예: https://board.example.com (메일 링크에 사용)") }}
     {{ select("app_env", "실행 환경", [["production", "운영"], ["development", "개발"]]) }}
+    {% if container %}
+    <input type="hidden" name="app_host" value="{{ old.app_host }}">
+    <input type="hidden" name="app_port" value="{{ old.app_port }}">
+    {% else %}
     {{ field("app_host", "수신 주소", hint="프록시 뒤라면 127.0.0.1, 직접 노출하면 0.0.0.0") }}
     {{ field("app_port", "수신 포트", "number") }}
+    {% endif %}
     <label><input type="checkbox" name="trust_proxy" value="1"{% if old.trust_proxy %} checked{% endif %}> 리버스 프록시(Apache·Nginx) 뒤에서 실행</label>
   </fieldset>
   <fieldset><legend>데이터베이스</legend>
