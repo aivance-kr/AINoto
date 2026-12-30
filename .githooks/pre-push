@@ -52,6 +52,9 @@ if [ -z "${PG_TEST_DATABASE_URL:-}" ] || [ -z "${MYSQL_TEST_DATABASE_URL:-}" ]; 
 fi
 
 export RUSTFLAGS="-D warnings"
+# SQLite 는 테스트마다 임시 파일을 만들어 접속 정보가 필요 없다. 가장 빨리 끝나므로 먼저 돌린다.
+echo "[pre-push] cargo test + clippy (sqlite feature)"
+RUSTC_WORKSPACE_WRAPPER="$(rustup which clippy-driver)" cargo test --all-targets --no-default-features --features sqlite
 echo "[pre-push] cargo check --release"
 cargo check --release
 
