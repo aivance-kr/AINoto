@@ -98,6 +98,9 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: l
 .admin-dl dt { color: var(--muted); }
 .admin-dl dd { margin: 0; }
 .admin-card span { color: var(--muted); font-size: .92rem; }
+.health { font-weight: 600; white-space: nowrap; color: var(--muted); }
+.health-ok { color: var(--ok, #1e7a46); }
+.health-warn { color: var(--danger); }
 .admin-main table { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); }
 .admin-main th { background: #f1f2f4; color: var(--muted); font-size: .82rem; font-weight: 600; white-space: nowrap; }
 .admin-main tbody tr:hover { background: #fafafb; }

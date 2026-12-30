@@ -14,6 +14,16 @@
     <a class="admin-card" href="/admin/trash"><strong>{{ stats.trashed_comments }}</strong><span>휴지통 댓글</span></a>
 </div>
 
+<h2>운영 점검</h2>
+<table class="admin-table">
+    <thead><tr><th>항목</th><th>상태</th><th>현재 값</th><th>설명</th></tr></thead>
+    <tbody>
+    {% for h in health %}
+    <tr><td>{% if h.href %}<a href="{{ h.href }}">{{ h.name }}</a>{% else %}{{ h.name }}{% endif %}</td><td><span class="health health-{{ h.level }}">{% if h.level == "ok" %}정상{% elif h.level == "warn" %}주의{% else %}해당 없음{% endif %}</span></td><td>{{ h.value }}</td><td>{{ h.note }}</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+
 <h2>최근 글</h2>
 {% if stats.recent_posts %}
 <table class="admin-table">
