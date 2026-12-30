@@ -39,6 +39,8 @@ PostgreSQL 은 `--no-default-features --features postgres`, SQLite 는 `--no-def
 
 `.env` 가 있으면 인스톨러는 실행을 거부합니다. 값은 `.env`(접속·메일 등)와 운영자 사이트 설정(사이트명·로고·업로드 한도 등)에서 바꿉니다. `.env` 를 잃고 기존 DB 로 다시 설치하면 새 암호화 키가 만들어져 기존 2단계 인증은 다시 등록해야 합니다.
 
+Docker 이미지는 첫 실행 때 이 인스톨러를 `--container` 로 띄우고, 설치가 끝나면 같은 컨테이너에서 서버를 시작합니다. 수신 주소는 `0.0.0.0:3000` 으로 고정되어 묻지 않습니다. 사용법은 README 의 "Docker 로 설치" 에 있습니다.
+
 ## 서버 최초 1회 준비
 
 1. 저장소를 `~/AINoto`에 클론하고, 사용할 DB(MySQL/MariaDB, 또는 PostgreSQL. AINoto 전용)를 만듭니다. PostgreSQL 을 쓰려면 저장소 변수 `AINOTO_DB=postgres` 를 두어 Deploy 가 `--no-default-features --features postgres` 로 빌드하게 하고, `DATABASE_URL` 은 `postgres://` 로 씁니다. 레거시 `/api/v1`(CI4 `tb_*` 호환 API)은 MySQL 빌드에서만 켜집니다.

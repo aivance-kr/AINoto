@@ -1,0 +1,14 @@
+.git
+.github
+.worktrees
+.claude
+.trail
+target
+storage
+docs
+.env
+.env.*
+Dockerfile
+compose.yaml
+*.md
+ainoto.env

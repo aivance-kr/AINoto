@@ -53,6 +53,58 @@
 
 ## 빠른 시작
 
+### Docker 로 설치 (DB 서버 없이)
+
+Docker 와 Docker Compose 만 있으면 됩니다. DB 는 SQLite 파일 하나를 씁니다. 첫 빌드는 소스를 컴파일하므로 몇 분 걸립니다.
+
+1. 소스를 받아 띄웁니다.
+
+   ```bash
+   git clone https://github.com/aivance-kr/AINoto.git
+   ```
+
+   ```bash
+   cd AINoto
+   ```
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+2. 설치 코드를 확인합니다.
+
+   ```bash
+   docker compose logs ainoto
+   ```
+
+3. <http://127.0.0.1:3000> 을 열어 설치 코드·서비스 주소·운영자 계정·메일을 입력합니다. 설치가 끝나면 서버가 자동으로 시작되고, `/admin/login` 에서 로그인합니다.
+
+내 컴퓨터에서 써 보기만 할 때는 서비스 주소를 `http://127.0.0.1:3000`, 실행 환경을 **개발**, 메일 발송 방식을 **설정 안 함** 으로 고르고 리버스 프록시 체크를 풉니다. 운영 환경은 메일 설정이 필수입니다.
+
+- **접속 범위**: 기본은 그 서버 안에서만 열립니다. 원격 서버라면 내 컴퓨터에서 SSH 터널(`ssh -L 3000:127.0.0.1:3000 <서버>`)을 연 뒤 설치하고, 운영할 때는 HTTPS 리버스 프록시를 앞에 둡니다. 포트를 바꾸려면 `AINOTO_PORT=8080 docker compose up -d` 처럼 실행합니다.
+- **데이터**: `.env`, DB, 업로드 파일은 모두 `ainoto-data` 볼륨(`/data`)에 있습니다. `docker compose down` 으로는 지워지지 않지만 `docker compose down -v` 는 모두 지웁니다.
+- **설정 변경**: 아래 명령으로 `.env` 를 꺼내 고친 뒤 다시 넣고 재시작합니다.
+
+  ```bash
+  docker compose cp ainoto:/data/.env ./ainoto.env
+  ```
+
+  ```bash
+  vi ainoto.env
+  ```
+
+  ```bash
+  docker compose exec -T ainoto sh -c 'cat > /data/.env' < ainoto.env && rm ainoto.env
+  ```
+
+  ```bash
+  docker compose restart
+  ```
+
+- **업데이트**: `git pull` 뒤 `docker compose up -d --build` 를 다시 실행합니다. DB 마이그레이션은 시작할 때 적용됩니다.
+
+### 소스로 실행 (MySQL)
+
 1. 소스를 받습니다.
 
    ```bash
