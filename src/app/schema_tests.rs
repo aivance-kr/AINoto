@@ -392,3 +392,60 @@ async fn themes_seed_has_seven_builtin_rows_with_default_active() {
     })
     .await;
 }
+
+/// 운영자 승인으로만 채워진 이메일 인증 시각을 비운다(#103). 실제로 확인된 회원은 그대로 둔다.
+#[tokio::test]
+async fn approval_only_email_verification_is_cleared() {
+    use crate::app::services::email_verification as ev;
+    const VERSION: i64 = 20261230140000;
+    with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        let mut ids = Vec::new();
+        for name in ["approved", "clicked", "resent", "social", "waiting"] {
+            let email = format!("{name}@test.dev");
+            let id = ev::register_user(&pool, &email, "h", name).await.unwrap();
+            if name != "social" {
+                let first = ev::issue_verify_token(&pool, id).await.unwrap();
+                match name {
+                    "clicked" => assert!(ev::verify_email(&pool, &first).await.unwrap()),
+                    "resent" => {
+                        let second = ev::issue_verify_token(&pool, id).await.unwrap();
+                        assert!(ev::verify_email(&pool, &second).await.unwrap());
+                    }
+                    _ => {}
+                }
+            }
+            if name == "approved" || name == "social" {
+                crate::framework::dialect::query(
+                    "UPDATE users SET status = 'active', email_verified_at = created_at WHERE id = ?",
+                )
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+            ids.push((name, id));
+        }
+        // 이 마이그레이션이 적용되기 전으로 되돌렸다가 다시 적용한다
+        let before = MIGRATOR.iter().map(|m| m.version).filter(|v| *v < VERSION).max();
+        MIGRATOR.undo(&pool, before.unwrap()).await.unwrap();
+        MIGRATOR.run(&pool).await.unwrap();
+        for (name, id) in ids {
+            let (status, verified): (String, Option<chrono::DateTime<chrono::Utc>>) =
+                crate::framework::dialect::query_as(
+                    "SELECT status, email_verified_at FROM users WHERE id = ?",
+                )
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            let expected = match name {
+                "approved" => ("active", false),
+                "waiting" => ("pending", false),
+                _ => ("active", true),
+            };
+            assert_eq!((status.as_str(), verified.is_some()), expected, "{name}");
+        }
+    })
+    .await;
+}
