@@ -49,7 +49,7 @@
 | 항목 | 버전 |
 |------|------|
 | Rust | 1.94 이상 (`wasm` feature 는 1.97 이상) |
-| DB | MySQL 8.0 / MariaDB 10.6 이상(기본 빌드), PostgreSQL(CI 기준 16), 또는 SQLite(DB 서버 불필요) |
+| DB | SQLite(DB 서버 불필요), 또는 MySQL 8.0 / MariaDB 10.6 이상, PostgreSQL(CI 기준 16) |
 
 ## 빠른 시작
 
@@ -103,7 +103,9 @@ Docker 와 Docker Compose 만 있으면 됩니다. DB 는 SQLite 파일 하나�
 
 - **업데이트**: `git pull` 뒤 `docker compose up -d --build` 를 다시 실행합니다. DB 마이그레이션은 시작할 때 적용됩니다.
 
-### 소스로 실행 (MySQL)
+### 소스로 실행 (SQLite)
+
+DB 서버 없이 파일 하나로 띄웁니다. MySQL·PostgreSQL 을 쓰려면 아래 [MySQL / MariaDB](#mysql--mariadb-로-실행), [PostgreSQL](#postgresql-로-실행) 절을 봅니다.
 
 1. 소스를 받습니다.
 
@@ -115,32 +117,30 @@ Docker 와 Docker Compose 만 있으면 됩니다. DB 는 SQLite 파일 하나�
    cd AINoto
    ```
 
-2. DB 를 만들고 설정 파일을 복사합니다.
-
-   ```bash
-   mysql -u root -p -e "CREATE DATABASE ainoto CHARACTER SET utf8mb4"
-   ```
+2. 설정 파일을 복사합니다.
 
    ```bash
    cp .env.example .env
    ```
 
-3. `.env` 를 열어(`vi .env`) `DATABASE_URL` 을 DB 계정에 맞추고, 첫 운영자 계정으로 쓸 `ADMIN_SEED_EMAIL`·`ADMIN_SEED_PASSWORD`(8~72자)를 채웁니다.
+3. `.env` 를 열어(`vi .env`) `DATABASE_URL` 을 아래처럼 바꾸고, 첫 운영자 계정으로 쓸 `ADMIN_SEED_EMAIL`·`ADMIN_SEED_PASSWORD`(8~72자)를 채웁니다. DB 파일은 다음 단계에서 만들어지며, 상대 경로는 명령을 실행하는 위치가 기준입니다.
 
-   > DB 비밀번호에 `@`, `#`, `/` 같은 특수문자가 있으면 URL 인코딩해서 적습니다(`@` → `%40`, `#` → `%23`, `/` → `%2F`). 그대로 적으면 `failed to lookup address information` 같은 연결 오류가 날 수 있습니다.
+   ```
+   DATABASE_URL=sqlite://storage/ainoto.db?mode=rwc
+   ```
 
 4. 마이그레이션을 적용하고 운영자를 만든 뒤 서버를 띄웁니다.
 
    ```bash
-   cargo spark migrate
+   cargo spark-sqlite migrate
    ```
 
    ```bash
-   cargo spark db:seed AdminSeeder
+   cargo spark-sqlite db:seed AdminSeeder
    ```
 
    ```bash
-   cargo spark serve
+   cargo spark-sqlite serve
    ```
 
 사이트는 <http://127.0.0.1:3000>, 운영자 화면은 <http://127.0.0.1:3000/admin> 입니다.
@@ -154,31 +154,35 @@ Docker 와 Docker Compose 만 있으면 됩니다. DB 는 SQLite 파일 하나�
 
 > **`CSRF 세션 토큰이 없거나 만료되었습니다` (403) 가 나올 때**: 같은 브라우저에서 다른 AILeno 앱을 `127.0.0.1` 의 다른 포트로 함께 열었는지 확인합니다. 세션 쿠키 이름이 같고 쿠키는 포트를 구분하지 않아 로그인이 서로 풀립니다. 한쪽은 `127.0.0.1`, 다른 쪽은 `localhost` 로 접속하면 됩니다.
 
-### SQLite 로 실행 (DB 서버 없이)
-
-DB 서버를 설치하지 않고 파일 하나로 띄웁니다. `.env` 의 `DATABASE_URL` 을 아래처럼 바꿉니다. 상대 경로는 명령을 실행하는 위치가 기준입니다.
-
-```
-DATABASE_URL=sqlite://storage/ainoto.db?mode=rwc
-```
-
-`cargo spark` 대신 `cargo spark-sqlite` 를 씁니다.
-
-```bash
-cargo spark-sqlite migrate
-```
-
-```bash
-cargo spark-sqlite db:seed AdminSeeder
-```
-
-```bash
-cargo spark-sqlite serve
-```
+SQLite 를 쓸 때 알아 둘 점:
 
 - 쓰기는 한 번에 하나씩 처리됩니다. 서버 한 대로 운영하는 소규모 사이트에 맞습니다.
 - 게시판 검색은 인덱스 없이 `LIKE` 로 동작합니다.
 - 실행 중에는 `ainoto.db` 옆에 `-wal`·`-shm` 파일이 함께 생깁니다. `ainoto.db` 만 복사하면 최근 글이 빠질 수 있으니 백업은 운영자 화면의 백업 기능을 씁니다.
+
+### MySQL / MariaDB 로 실행
+
+DB 를 먼저 만듭니다.
+
+```bash
+mysql -u root -p -e "CREATE DATABASE ainoto CHARACTER SET utf8mb4"
+```
+
+위 "소스로 실행" 의 3번에서 `DATABASE_URL` 을 `mysql://` 주소로 두고 DB 계정에 맞춥니다. 명령은 `cargo spark-sqlite` 대신 `cargo spark` 를 씁니다.
+
+```bash
+cargo spark migrate
+```
+
+```bash
+cargo spark db:seed AdminSeeder
+```
+
+```bash
+cargo spark serve
+```
+
+> DB 비밀번호에 `@`, `#`, `/` 같은 특수문자가 있으면 URL 인코딩해서 적습니다(`@` → `%40`, `#` → `%23`, `/` → `%2F`). 그대로 적으면 `failed to lookup address information` 같은 연결 오류가 날 수 있습니다.
 
 ### PostgreSQL 로 실행
 
@@ -211,7 +215,7 @@ cargo run --no-default-features --features postgres -- serve
 
 | feature | 설명 |
 |---------|------|
-| `mysql` (기본) | MySQL / MariaDB |
+| `mysql` (feature 를 지정하지 않을 때) | MySQL / MariaDB |
 | `postgres` | PostgreSQL. `--no-default-features` 와 함께 사용 |
 | `sqlite` | SQLite. `--no-default-features` 와 함께 사용 |
 | `wasm` | 업로드한 Wasm 플러그인 실행. 끄면 내장 플러그인만 동작 |
