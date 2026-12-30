@@ -184,6 +184,10 @@ def main():
         try:
             install(bin_dir, data, children)
             serve(bin_dir, data, children)
+            # 뒤에 명령을 붙이면 설치된 데이터 디렉터리로 이어서 실행한다(desktop/ 의 감독 테스트)
+            if len(sys.argv) > 2:
+                dirs = {"AINOTO_DESK_BIN_DIR": str(bin_dir), "AINOTO_DESK_DATA_DIR": str(data)}
+                subprocess.run(sys.argv[2:], check=True, env={**os.environ, **dirs})
         except BaseException:
             for c in children:
                 # 설치 코드는 이 실행에서만 쓰는 값이라 그대로 남겨도 된다
