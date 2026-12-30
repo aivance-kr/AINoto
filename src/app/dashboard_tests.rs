@@ -182,3 +182,71 @@ async fn dashboard_renders_stats_and_escapes_titles() {
     })
     .await;
 }
+
+async fn add_backup(pool: &DbPool, status: &str, finished: DateTime<Utc>) {
+    let at = crate::app::services::db_compat::db_time(finished);
+    crate::framework::dialect::insert_id(
+        "INSERT INTO backups (filename, status, created_at, finished_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(status)
+    .bind(at)
+    .bind(at)
+    .fetch(pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn backup_check_follows_latest_backup() {
+    use crate::app::services::ops_health::{backup_check, Level};
+    with_app(|_c, pool| async move {
+        let now = utc(20, 3, 0);
+        assert_eq!(backup_check(&pool, now).await.level, Level::Warn, "없음");
+
+        add_backup(&pool, "ready", utc(12, 3, 0)).await;
+        let old = backup_check(&pool, now).await;
+        assert_eq!(old.level, Level::Warn, "8일 전");
+        assert_eq!(old.value, "2026-12-12 12:00", "서울 시각");
+
+        add_backup(&pool, "ready", utc(19, 3, 0)).await;
+        assert_eq!(backup_check(&pool, now).await.level, Level::Ok);
+
+        add_backup(&pool, "failed", utc(20, 2, 0)).await;
+        let failed = backup_check(&pool, now).await;
+        assert_eq!(failed.level, Level::Warn, "최근 시도가 실패");
+        assert_eq!(failed.value, "2026-12-19 12:00", "마지막 성공 시각");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn dashboard_shows_ops_health() {
+    with_app(|mut c, pool| async move {
+        let admin = add_user(&pool, "root@test.dev", "active").await;
+        crate::framework::dialect::query("UPDATE users SET role = 'admin' WHERE id = ?")
+            .bind(admin)
+            .execute(&pool)
+            .await
+            .unwrap();
+        c.post(
+            "/admin/login",
+            &[("email", "root@test.dev"), ("password", PW)],
+        )
+        .await;
+        let d = c.get("/admin").await;
+        assert_eq!(d.status, 200);
+        for name in ["디스크 여유", "마지막 백업", "인증서 만료"] {
+            assert!(d.body.contains(name), "{name}");
+        }
+        assert!(d
+            .body
+            .contains(r#"<span class="health health-warn">주의</span>"#));
+        add_backup(&pool, "ready", Utc::now()).await;
+        let d = c.get("/admin").await;
+        assert!(d
+            .body
+            .contains(r#"<span class="health health-ok">정상</span>"#));
+    })
+    .await;
+}
