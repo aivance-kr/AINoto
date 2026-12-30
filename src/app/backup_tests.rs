@@ -74,6 +74,11 @@ fn backup_roundtrip() {
         let zip = root.join("b.zip");
 
         let m = core::create_backup(&pool, &zip, &root).await.unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&zip).unwrap().permissions().mode() & 0o777, 0o600);
+        }
         assert_eq!(m.files, 2);
         assert_eq!(m.migration_version, latest);
         assert!(m.tables.iter().all(|t| !["sessions", "backups", "queue_jobs", "cron_locks"].contains(&t.name.as_str())));

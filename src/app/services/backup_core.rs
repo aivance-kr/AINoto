@@ -278,10 +278,18 @@ async fn utc_conn(pool: &Pool) -> R<Conn> {
 
 // ───────────────────────── 백업 생성 ─────────────────────────
 
+/// 비밀번호 해시가 들어가므로 소유자만 읽을 수 있게 만든다. 이미 있는 파일은 덮어쓰지 않는다.
+fn create_private(path: &Path) -> R<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    opts.open(path).map_err(e)
+}
+
 /// `out` 에 백업 ZIP 을 만든다. `root` 는 [`BACKUP_DIRS`] 의 기준 디렉터리.
 pub async fn create_backup(pool: &Pool, out: &Path, root: &Path) -> R<Manifest> {
-    let file = std::fs::File::create(out).map_err(e)?;
-    let mut zip = zip::ZipWriter::new(file);
+    let mut zip = zip::ZipWriter::new(create_private(out)?);
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .large_file(true);
@@ -724,7 +732,14 @@ pub async fn verify_backup(pool: &Pool, zip_path: &Path, root: &Path) -> R<Vec<S
         }
         Err(err) => Err(err),
     };
-    std::fs::remove_file(&current).ok();
+    if current.exists() {
+        std::fs::remove_file(&current).map_err(|err| {
+            format!(
+                "임시 덤프를 지우지 못했습니다({err}). 직접 지우세요: {}",
+                current.display()
+            )
+        })?;
+    }
     result
 }
 
