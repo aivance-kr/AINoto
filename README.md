@@ -55,6 +55,8 @@
 
 ### Docker 로 설치 (DB 서버 없이)
 
+서버에 설치해 운영하려면 HTTPS·메일·첫 로그인까지 순서대로 적은 **[설치 문서](docs/install.md)** 를 따릅니다. 아래는 요약입니다.
+
 Docker 와 Docker Compose 만 있으면 됩니다. DB 는 SQLite 파일 하나를 씁니다. 첫 빌드는 소스를 컴파일하므로 몇 분 걸립니다.
 
 1. 소스를 받아 띄웁니다.
@@ -272,7 +274,7 @@ cp .githooks/test-db.env.example .githooks/test-db.env
 ## 문서
 
 - [로드맵](docs/ROADMAP.md) · [제품 요구사항(PRD)](docs/PRD.md) · [기술 설계(TRD)](docs/TRD.md) · [AICreo 기능 이식 로드맵](docs/aicreo-feature-roadmap.md)
-- [배포와 웹 인스톨러](docs/book/src/deploy/deployment-ainoto.md) · [백업·복원](docs/backup.md)
+- [설치](docs/install.md) · [배포와 웹 인스톨러](docs/book/src/deploy/deployment-ainoto.md) · [백업·복원](docs/backup.md)
 - [배포 QA](docs/qa.md) · [접근성 점검](docs/accessibility.md)
 
 ## 저장소 이력
