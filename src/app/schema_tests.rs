@@ -401,10 +401,20 @@ async fn approval_only_email_verification_is_cleared() {
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.unwrap();
         let mut ids = Vec::new();
-        for name in ["approved", "tokenless", "clicked", "resent", "social", "linked", "admin", "waiting"] {
+        for name in [
+            "approved",
+            "tokenless",
+            "clicked",
+            "resent",
+            "social",
+            "linked",
+            "other",
+            "admin",
+            "waiting",
+        ] {
             let email = format!("{name}@test.dev");
             let id = ev::register_user(&pool, &email, "h", name).await.unwrap();
-            if !["tokenless", "social", "linked", "admin"].contains(&name) {
+            if !["tokenless", "social", "linked", "other", "admin"].contains(&name) {
                 let first = ev::issue_verify_token(&pool, id).await.unwrap();
                 match name {
                     "clicked" => assert!(ev::verify_email(&pool, &first).await.unwrap()),
@@ -427,11 +437,19 @@ async fn approval_only_email_verification_is_cleared() {
                 .await
                 .unwrap();
             }
-            if name == "linked" {
+            if name == "linked" || name == "other" {
                 crate::framework::dialect::query(
-                    "INSERT INTO social_accounts (user_id, provider, provider_user_id) VALUES (?, 'google', 'g1')",
+                    "INSERT INTO social_accounts \
+                     (user_id, provider, provider_user_id, provider_email) \
+                     VALUES (?, 'google', ?, ?)",
                 )
                 .bind(id)
+                .bind(name)
+                .bind(if name == "linked" {
+                    email.as_str()
+                } else {
+                    "mine@test.dev"
+                })
                 .execute(&pool)
                 .await
                 .unwrap();
@@ -439,7 +457,11 @@ async fn approval_only_email_verification_is_cleared() {
             ids.push((name, id));
         }
         // 이 마이그레이션이 적용되기 전으로 되돌렸다가 다시 적용한다
-        let before = MIGRATOR.iter().map(|m| m.version).filter(|v| *v < VERSION).max();
+        let before = MIGRATOR
+            .iter()
+            .map(|m| m.version)
+            .filter(|v| *v < VERSION)
+            .max();
         MIGRATOR.undo(&pool, before.unwrap()).await.unwrap();
         MIGRATOR.run(&pool).await.unwrap();
         for (name, id) in ids {
@@ -452,7 +474,7 @@ async fn approval_only_email_verification_is_cleared() {
                 .await
                 .unwrap();
             let expected = match name {
-                "approved" | "tokenless" => ("active", false),
+                "approved" | "tokenless" | "other" => ("active", false),
                 "waiting" => ("pending", false),
                 _ => ("active", true),
             };
