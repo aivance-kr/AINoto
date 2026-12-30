@@ -401,10 +401,10 @@ async fn approval_only_email_verification_is_cleared() {
     with_schema(|pool| async move {
         MIGRATOR.run(&pool).await.unwrap();
         let mut ids = Vec::new();
-        for name in ["approved", "clicked", "resent", "social", "waiting"] {
+        for name in ["approved", "tokenless", "clicked", "resent", "social", "linked", "admin", "waiting"] {
             let email = format!("{name}@test.dev");
             let id = ev::register_user(&pool, &email, "h", name).await.unwrap();
-            if name != "social" {
+            if !["tokenless", "social", "linked", "admin"].contains(&name) {
                 let first = ev::issue_verify_token(&pool, id).await.unwrap();
                 match name {
                     "clicked" => assert!(ev::verify_email(&pool, &first).await.unwrap()),
@@ -415,9 +415,21 @@ async fn approval_only_email_verification_is_cleared() {
                     _ => {}
                 }
             }
-            if name == "approved" || name == "social" {
+            if !["clicked", "resent", "waiting"].contains(&name) {
                 crate::framework::dialect::query(
-                    "UPDATE users SET status = 'active', email_verified_at = created_at WHERE id = ?",
+                    "UPDATE users SET status = 'active', email_verified_at = created_at, \
+                     password_hash = ?, role = ? WHERE id = ?",
+                )
+                .bind(if name == "social" { "" } else { "h" })
+                .bind(if name == "admin" { "admin" } else { "member" })
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+            if name == "linked" {
+                crate::framework::dialect::query(
+                    "INSERT INTO social_accounts (user_id, provider, provider_user_id) VALUES (?, 'google', 'g1')",
                 )
                 .bind(id)
                 .execute(&pool)
@@ -440,7 +452,7 @@ async fn approval_only_email_verification_is_cleared() {
                 .await
                 .unwrap();
             let expected = match name {
-                "approved" => ("active", false),
+                "approved" | "tokenless" => ("active", false),
                 "waiting" => ("pending", false),
                 _ => ("active", true),
             };

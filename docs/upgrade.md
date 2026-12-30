@@ -159,10 +159,14 @@ JOIN social_accounts s ON s.user_id = u.id
 WHERE EXISTS (
   SELECT 1 FROM email_tokens t
   WHERE t.user_id = u.id AND t.kind = 'verify' AND t.used_at IS NULL
+)
+OR (
+  u.password_hash <> ''
+  AND NOT EXISTS (SELECT 1 FROM email_tokens t WHERE t.user_id = u.id AND t.kind = 'verify')
 );
 ```
 
-본인이 직접 연결했을 수도 있으니 결과만으로 문제라고 볼 수는 없다. 본인이 가입한 계정이 아니라고 하면 그 이메일로 비밀번호 찾기를 해 새 비밀번호를 정하게 한다. 먼저 가입한 사람이 알던 비밀번호는 더 쓸 수 없다.
+본인이 직접 연결했거나 소셜로 가입한 뒤 비밀번호를 정했을 수도 있으니 결과만으로 문제라고 볼 수는 없다. 본인이 가입한 계정이 아니라고 하면 그 이메일로 비밀번호 찾기를 해 새 비밀번호를 정하게 한다. 먼저 가입한 사람이 알던 비밀번호는 더 쓸 수 없다.
 
 ### v0.1.1 → v0.2.0
 
