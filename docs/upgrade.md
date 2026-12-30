@@ -5,6 +5,7 @@
 - 새 버전은 **실행 파일 하나를 바꾸고 재시작**하면 끝난다. 화면·정적 파일·마이그레이션은 실행 파일에 들어 있다.
 - `AUTO_MIGRATE=true` 면 기동할 때 새 마이그레이션이 적용된다(미설정이면 운영에서만 켜진다). 적용이 끝나야 요청을 받는다.
 - 이전 실행 파일은 DB 에 자기가 모르는 마이그레이션이 있으면 `AUTO_MIGRATE=true` 로는 **기동을 거부**한다. 그래서 파일만 되돌리면 안 되고 아래 절차를 따른다.
+- 올리기 전에 [버전별 안내](#버전별-안내)에서 지금 버전부터 새 버전까지의 구간을 모두 읽는다.
 
 ## 운영 서버 (noto.aivance.kr, systemd)
 
@@ -105,6 +106,69 @@ sudo docker compose run --rm ainoto ainoto migrate:rollback
 sudo docker tag ainoto:previous ainoto:local
 sudo docker compose up -d --no-build
 ```
+
+## 소스로 실행
+
+클론한 폴더에서 `cargo spark` 로 띄운 설치다. `.env` 는 그대로 쓴다.
+
+### 업그레이드
+
+1. `/admin/backups` 에서 백업을 만들고 서버를 멈춘다(Ctrl+C).
+2. 새 버전을 받아 마이그레이션을 적용하고 띄운다.
+
+   ```bash
+   git fetch --tags origin
+   git checkout v0.2.0
+   cargo spark migrate
+   cargo spark serve
+   ```
+
+`cargo spark` 는 MySQL·MariaDB 용이다. SQLite 는 `cargo spark-sqlite`, PostgreSQL 은 `cargo run --no-default-features --features postgres --` 로 바꿔 실행한다.
+
+### 롤백
+
+그 사이 마이그레이션이 모두 호환이면 서버를 멈추고 이전 태그로 되돌린다. 이때 `migrate` 는 실행하지 않는다.
+
+```bash
+git checkout v0.1.1
+AUTO_MIGRATE=false cargo spark serve
+```
+
+비호환이 있으면 이전 태그로 가기 **전에** 새 버전에서 `cargo spark migrate:rollback` 을 추가된 개수만큼 실행한다.
+
+## 버전별 안내
+
+구간마다 조치할 것, 달라지는 동작, 마이그레이션을 적는다. 여러 버전을 건너뛰면 오래된 구간부터 차례로 확인하고, 올리는 것은 한 번에 해도 된다.
+
+### v0.1.1 → v0.2.0
+
+**조치할 것**
+
+| 대상 | 할 일 |
+|------|------|
+| 소스로 빌드하는 모든 설치 | Rust 1.94 이상이 필요하다(이전 1.89). `rustup update stable` |
+| `APP_ENV` 가 `production` 도 개발용 값(`development`·`dev`·`local`·`test`)도 아닌 설치(예: `staging`, 미설정) | 이제 운영과 같은 `JWT_SECRET` 검사를 받는다. 예시 값이거나 32바이트보다 짧으면 기동을 거부한다. `openssl rand -base64 48` 로 만든 값으로 바꾼다 |
+| 인라인 스크립트나 외부 스크립트를 쓰는 테마·페이지 | 새 기본 CSP 가 막는다. 스크립트를 사이트 안의 파일로 옮기거나 `.env` 의 `SECURITY_CSP` 에 직접 정한 정책을 넣는다 |
+| `/api/v1/boards` 를 호출하는 프로그램 | 읽기 API 를 없앴다. 404 를 돌려준다 |
+
+**달라지는 동작**
+
+- 로그인한 회원과 운영자는 한 번 로그아웃된다.
+- 2단계 인증을 켠 운영자는 사이트 로그인(`/login`)에서도 코드를 입력한다. 한 번 쓴 코드는 다시 쓸 수 없다.
+- 이미지·음성·영상 업로드는 파일 내용도 검사한다. 확장자만 바꾼 파일은 거부된다.
+
+**새 설정(선택)**: `SECURITY_CONTACT`, `AIVOCA_SITE_SECRET`. 비워 두면 꺼진다.
+
+**마이그레이션**: 2건, 모두 호환. 실행 파일만 되돌리는 롤백이 된다.
+
+- `20261220100000_add_admin_totp_last_used_step`: 2단계 인증 코드 재사용 방지용 컬럼 추가
+- `20261222100000_create_chat`: 채팅용 표 추가. 내장 채팅은 릴리즈 전에 빠져 지금은 쓰지 않는다. 표를 직접 지우지 않는다
+
+**확인한 것**(2026-12-30, 로컬 MySQL): v0.1.1 로 만든 DB 에 새 실행 파일로 마이그레이션을 적용해 기동했고, 그 DB 에서 v0.1.1 도 다시 기동했다.
+
+### v0.1.0 → v0.1.1
+
+조치할 것과 마이그레이션이 없다. `v0.1.0` 은 비공개 저장소에 의존해 새로 빌드할 수 없으므로 바로 최신 버전으로 올린다.
 
 ## 마이그레이션 호환성 규칙
 
