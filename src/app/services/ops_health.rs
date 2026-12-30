@@ -244,7 +244,8 @@ mod tests {
     fn disk_space_reads_current_dir() {
         let (free, total) = disk_space(".").unwrap();
         assert!(total > 0 && free <= total, "{free} / {total}");
-        assert!(disk_space("no-such-dir-for-test").is_err());
+        // 윈도우는 없는 경로도 그 경로가 속할 볼륨으로 조회한다
+        assert_eq!(disk_space("no-such-dir-for-test").is_err(), cfg!(unix));
     }
 
     #[test]

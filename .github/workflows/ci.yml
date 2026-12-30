@@ -214,6 +214,8 @@ jobs:
           cargo --version
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - name: cargo check
         run: cargo check --locked --all-targets --no-default-features --features sqlite
@@ -222,8 +224,12 @@ jobs:
       - name: Platform tests
         run: cargo test --locked --no-default-features --features sqlite --bin ainoto -- allowed_file_paths drive_letter_path disk_space_reads
 
+      # 왕복을 줄이려고 위 테스트가 실패해도 스모크까지 돌린다(잡은 실패로 끝난다)
       - name: Build ainoto, ainoto-install, ainoto-restore
+        id: build
+        if: ${{ !cancelled() }}
         run: cargo build --locked --no-default-features --features sqlite --bins
 
       - name: Smoke (installer → serve → /readyz → graceful stop)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python scripts/desk-smoke.py target/debug
