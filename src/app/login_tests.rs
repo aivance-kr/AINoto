@@ -402,12 +402,15 @@ pub(super) async fn add_user(pool: &DbPool, email: &str, status: &str) -> i64 {
     .await
     .unwrap();
     if status != "pending" {
-        crate::framework::dialect::query("UPDATE users SET status = ? WHERE id = ?")
-            .bind(status)
-            .bind(id)
-            .execute(pool)
-            .await
-            .unwrap();
+        // 실제로 활성이 되는 경로(인증 메일)와 같게 이메일 인증 시각도 채운다
+        crate::framework::dialect::query(
+            "UPDATE users SET status = ?, email_verified_at = created_at WHERE id = ?",
+        )
+        .bind(status)
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
     }
     id
 }

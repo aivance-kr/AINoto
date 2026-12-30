@@ -8,6 +8,7 @@ use super::social_profile::SocialProfile;
 use crate::app::services::db_compat::for_update;
 use crate::framework::db::{Db, DbPool};
 use crate::framework::dialect::{eq_ci, insert_id, query, query_as, query_scalar, UTC_NOW};
+use chrono::{DateTime, Utc};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginOutcome {
@@ -109,14 +110,14 @@ async fn link_existing(
     profile: &SocialProfile,
 ) -> Result<Attempt, sqlx::Error> {
     let mut tx = crate::framework::dialect::begin_write(pool).await?;
-    let row: Option<(String, String, String)> = query_as(concat!(
-        "SELECT email, role, status FROM users WHERE id = ?",
+    let row: Option<(String, String, String, Option<DateTime<Utc>>)> = query_as(concat!(
+        "SELECT email, role, status, email_verified_at FROM users WHERE id = ?",
         for_update!()
     ))
     .bind(uid)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((stored_email, role, status)) = row else {
+    let Some((stored_email, role, status, verified_at)) = row else {
         // 판정 사이에 사라졌다 → 처음부터 다시
         tx.rollback().await?;
         return Ok(Attempt::Retry);
@@ -133,6 +134,16 @@ async fn link_existing(
     }
     if role != "member" || (status != "active" && status != "pending") {
         tx.rollback().await?;
+        return Ok(Attempt::Done(LoginOutcome::Rejected));
+    }
+    // 운영자 승인만 받은 계정은 이메일 주인이 만든 것인지 알 수 없다. 자동 연동하면 남의 이메일로
+    // 먼저 가입한 사람이 주인의 계정에 함께 들어올 수 있으므로 거부한다(로그인 후 직접 연동은 가능).
+    if status == "active" && verified_at.is_none() {
+        tx.rollback().await?;
+        tracing::warn!(
+            provider = p.slug(),
+            "소셜 로그인 거부: 이메일 인증이 안 된 기존 계정"
+        );
         return Ok(Attempt::Done(LoginOutcome::Rejected));
     }
     if status == "pending" {

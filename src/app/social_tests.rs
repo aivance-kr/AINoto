@@ -139,6 +139,26 @@ async fn same_email_active_member_gets_linked() {
     .await;
 }
 
+/// 이메일 소유가 확인되지 않은 활성 계정(운영자 승인만 받음)에는 자동 연동하지 않는다.
+/// 남의 이메일로 먼저 가입해 둔 계정에 실제 주인이 연결되는 것을 막는다.
+#[tokio::test]
+async fn same_email_unverified_active_member_is_not_linked() {
+    with_app(|_c, pool| async move {
+        let uid = add_user(&pool, "victim@x.com", "active").await;
+        crate::framework::dialect::query("UPDATE users SET email_verified_at = NULL WHERE id = ?")
+            .bind(uid)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let o = resolve_login(&pool, Provider::Google, &profile("g-v", "victim@x.com"))
+            .await
+            .unwrap();
+        assert!(matches!(o, LoginOutcome::Rejected));
+        assert!(linked_providers(&pool, uid).await.unwrap().is_empty());
+    })
+    .await;
+}
+
 /// pending 선점 계정은 연동과 함께 활성화되고 비밀번호·인증 토큰이 무효화된다
 #[tokio::test]
 async fn pending_account_is_activated_and_password_cleared() {

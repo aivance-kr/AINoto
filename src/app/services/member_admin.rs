@@ -5,6 +5,7 @@ use crate::app::services::account::withdraw_user_tx;
 use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::board_url::{escape_like, ListQuery};
 use crate::app::services::db_compat::for_update;
+use crate::app::services::mailer;
 use crate::framework::db::Db;
 use crate::framework::db::DbPool;
 use crate::framework::dialect::UTC_NOW;
@@ -148,7 +149,8 @@ async fn lock_target(
 }
 
 /// 닉네임·역할·상태를 수정한다. 값 검증(`role`∈member|admin, `status`∈pending|active)은 호출자 몫.
-/// 대기→활성 전환 시 이메일 인증 시각이 비어 있으면 지금으로 채운다.
+/// 대기→활성 전환 시 이메일 인증 시각이 비어 있으면 지금으로 채운다. 메일이 없는 설치의 승인은
+/// 이메일 소유를 확인한 것이 아니므로 비워 둔다(소셜 로그인이 그 계정에 자동 연동하지 않게 한다).
 pub async fn update(
     pool: &DbPool,
     user_id: i64,
@@ -168,15 +170,16 @@ pub async fn update(
     {
         return Ok(Outcome::LastAdmin);
     }
+    let verifies_email = cur_status == "pending" && status == "active" && !mailer::is_offline();
     crate::framework::dialect::query(
         sqlx::AssertSqlSafe(format!("UPDATE users SET nickname = ?, role = ?, status = ?, \
-         email_verified_at = CASE WHEN ? = 'active' THEN COALESCE(email_verified_at, {UTC_NOW}) ELSE email_verified_at END \
+         email_verified_at = CASE WHEN ? = 1 THEN COALESCE(email_verified_at, {UTC_NOW}) ELSE email_verified_at END \
          WHERE id = ?")),
     )
     .bind(nickname)
     .bind(role)
     .bind(status)
-    .bind(status)
+    .bind(i32::from(verifies_email))
     .bind(user_id)
     .execute(&mut *tx)
     .await?;
