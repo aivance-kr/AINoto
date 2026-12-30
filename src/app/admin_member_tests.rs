@@ -446,24 +446,20 @@ async fn reset_tokens(pool: &DbPool) -> i64 {
     .unwrap()
 }
 
-/// 메일이 없을 때의 승인은 이메일 확인이 아니다. 승인 뒤 다시 수정해도 인증된 것으로 바뀌지 않는다.
+/// 운영자 승인은 이메일 소유를 확인한 것이 아니다. 메일 설정과 상관없이 인증 시각을 남기지 않는다.
 #[tokio::test]
-async fn offline_approval_activates_without_marking_email_verified() {
+async fn approval_activates_without_marking_email_verified() {
     with_app_exclusive(|mut c, pool| async move {
-        let offline = mailer::OfflineGuard::new();
         setup_admin(&mut c, &pool).await;
-        let id = add_user(&pool, "p@test.dev", "pending").await;
         let fields = [
             ("nickname", "승인"),
             ("role", "member"),
             ("status", "active"),
         ];
         let verified = "SELECT COUNT(*) FROM users WHERE id = ? AND email_verified_at IS NOT NULL";
-        let mut offline = Some(offline);
-        for online in [false, true] {
-            if online {
-                offline.take(); // 나중에 메일을 설정한 상태
-            }
+        for offline in [false, true] {
+            let _guard = offline.then(mailer::OfflineGuard::new);
+            let id = add_user(&pool, &format!("p-{offline}@test.dev"), "pending").await;
             c.post(&format!("/admin/members/{id}"), &fields).await;
             assert_eq!(col(&pool, id, "status").await, "active");
             let n: i64 = crate::framework::dialect::query_scalar(verified)
@@ -471,7 +467,7 @@ async fn offline_approval_activates_without_marking_email_verified() {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-            assert_eq!(n, 0, "online={online}");
+            assert_eq!(n, 0, "offline={offline}");
         }
     })
     .await;
