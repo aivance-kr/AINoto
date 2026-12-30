@@ -441,8 +441,10 @@ pub fn inspect(zip_path: &Path) -> R<Manifest> {
 }
 
 /// `files/<경로>` 가 허용된 디렉터리 안인지 확인한다. `..`·절대경로·빈 구간은 거부한다.
+/// 윈도우에서는 `\` 도 구분자이고 `:` 는 드라이브·대체 스트림을 뜻하므로 함께 거부한다.
 fn allowed_file(rel: &str) -> bool {
     !rel.starts_with('/')
+        && !(cfg!(windows) && rel.contains(['\\', ':']))
         && rel
             .split('/')
             .all(|s| !s.is_empty() && s != ".." && s != ".")
@@ -849,5 +851,13 @@ mod tests {
         assert!(!allowed_file("storage/backups/x.zip"));
         assert!(!allowed_file("storage/images//a.png"));
         assert!(!allowed_file("storage/imagesX/a.png"));
+        // 윈도우에서만 구분자·드라이브·대체 스트림으로 해석된다
+        for rel in [
+            "storage/images/..\\..\\..\\.env",
+            "storage/images/C:\\x.png",
+            "storage/images/a.png:x",
+        ] {
+            assert_eq!(allowed_file(rel), !cfg!(windows), "{rel}");
+        }
     }
 }
