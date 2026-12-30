@@ -122,7 +122,7 @@ def install(bin_dir, data, children):
         {
             "code": code,
             "app_name": "스모크",
-            "app_env": "production",
+            "app_env": "desktop",
             "base_url": f"http://127.0.0.1:{port}",
             "app_host": "127.0.0.1",
             "app_port": str(port),
@@ -131,12 +131,8 @@ def install(bin_dir, data, children):
             "admin_email": "admin@example.com",
             "admin_password": password,
             "admin_password_confirm": password,
-            # 운영 환경은 메일 설정이 필수다. 메일은 보내지 않으므로 닫힌 포트를 넣는다
-            "mail_driver": "smtp",
-            "smtp_host": "127.0.0.1",
-            "smtp_port": "1",
-            "smtp_tls": "none",
-            "mail_from": "noreply@example.com",
+            # 데스크톱 프로필은 메일 없이 설치·기동할 수 있어야 한다
+            "mail_driver": "",
         },
     )
     if status != 200:
@@ -162,6 +158,10 @@ def serve(bin_dir, data, children):
     if status != 200:
         raise SystemExit(f"/admin/login 응답 {status}")
     print("OK 서버: /admin/login 200")
+    status, html = http(f"{base}/register")
+    if status != 200 or "운영자가 승인" not in html:
+        raise SystemExit(f"/register 에 운영자 승인 안내가 없음({status})")
+    print("OK 서버: 메일 없이 가입 신청 화면 표시")
     app.stop()
     app.wait_exit()
     if "서버 종료 완료" not in app.output():
