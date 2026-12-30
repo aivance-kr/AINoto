@@ -27,11 +27,15 @@
     <label><input type="checkbox" name="trust_proxy" value="1"{% if old.trust_proxy %} checked{% endif %}> 리버스 프록시(Apache·Nginx) 뒤에서 실행</label>
   </fieldset>
   <fieldset><legend>데이터베이스</legend>
+    {% if db_is_file %}
+    {{ field("db_path", "DB 파일 경로") }}
+    {% else %}
     {{ field("db_host", "호스트") }}
     {{ field("db_port", "포트", "number") }}
     {{ field("db_name", "DB 이름") }}
     {{ field("db_user", "사용자") }}
     {{ field("db_password", "비밀번호", "password") }}
+    {% endif %}
   </fieldset>
   <fieldset><legend>운영자 계정</legend>
     {{ field("admin_email", "이메일", "email") }}

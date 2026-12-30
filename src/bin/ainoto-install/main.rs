@@ -22,10 +22,14 @@ use axum::{
     routing::get,
     Router,
 };
-use framework::db::{Db, DbPool};
+#[cfg(not(feature = "sqlite"))]
+use framework::db::Db;
+use framework::db::DbPool;
 use minijinja::{context, Environment};
 use setup::{Form, Setup};
-use sqlx::{migrate::Migrator, pool::PoolOptions};
+use sqlx::migrate::Migrator;
+#[cfg(not(feature = "sqlite"))]
+use sqlx::pool::PoolOptions;
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -38,11 +42,17 @@ use tokio::sync::{Mutex, Notify};
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 #[cfg(feature = "postgres")]
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations-postgres");
+#[cfg(feature = "sqlite")]
+static MIGRATOR: Migrator = sqlx::migrate!("./migrations-sqlite");
 
 #[cfg(feature = "mysql")]
 const DEFAULT_DB_PORT: &str = "3306";
 #[cfg(feature = "postgres")]
 const DEFAULT_DB_PORT: &str = "5432";
+/// SQLite 는 서버가 없어 포트 대신 파일 경로를 받는다.
+#[cfg(feature = "sqlite")]
+const DEFAULT_DB_PORT: &str = "";
+const DB_IS_FILE: bool = cfg!(feature = "sqlite");
 
 struct Installer {
     code: String,
@@ -76,12 +86,16 @@ fn form_page(status: StatusCode, mut old: Form, errors: &[String]) -> Response {
     respond(
         status,
         "form.html",
-        context! { old, errors, db_port => DEFAULT_DB_PORT },
+        context! { old, errors, db_port => DEFAULT_DB_PORT, db_is_file => DB_IS_FILE },
     )
 }
 
 async fn intro() -> Response {
-    respond(StatusCode::OK, "intro.html", context! {})
+    respond(
+        StatusCode::OK,
+        "intro.html",
+        context! { db_is_file => DB_IS_FILE },
+    )
 }
 
 async fn show_form() -> Response {
@@ -94,6 +108,7 @@ async fn show_form() -> Response {
         ("db_host", "127.0.0.1"),
         ("db_port", DEFAULT_DB_PORT),
         ("db_name", "ainoto"),
+        ("db_path", "storage/ainoto.db"),
         ("mail_driver", "brevo"),
         ("smtp_port", "587"),
         ("smtp_tls", "starttls"),
@@ -143,12 +158,18 @@ async fn apply(env_path: &Path, setup: &Setup) -> Result<(), String> {
         .and_then(|_| std::fs::remove_file(&probe))
         .map_err(|e| format!("이 디렉터리에 파일을 쓸 수 없습니다: {e}"))?;
 
+    #[cfg(not(feature = "sqlite"))]
     let db: DbPool = PoolOptions::<Db>::new()
         .max_connections(2)
         .acquire_timeout(Duration::from_secs(10))
         .connect(&setup.database_url)
         .await
         .map_err(|e| format!("DB 연결 실패(DB 를 먼저 만들었는지 확인하세요): {e}"))?;
+    // 파일과 상위 폴더를 소유자 전용 권한으로 만들어 준다
+    #[cfg(feature = "sqlite")]
+    let db: DbPool = framework::db::connect(&setup.database_url, 2)
+        .await
+        .map_err(|e| format!("DB 파일을 열 수 없습니다: {e}"))?;
     MIGRATOR
         .run(&db)
         .await
