@@ -194,3 +194,36 @@ jobs:
             [ -n "${CI_RUNNER_CONTAINER:-}" ] && docker network disconnect -f "$NET" "$CI_RUNNER_CONTAINER" || true
             docker network rm "$NET" || true
           fi
+
+  # AINoto Desk 0단계 (이슈 #98): 윈도우에서 컴파일되고 실제로 뜨는지 확인한다. DB 는 SQLite 만 지원한다.
+  windows:
+    name: windows (sqlite · build · smoke)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # 디버그 빌드는 화면 파일을 작업 디렉터리에서 읽는다. 이 값을 끄면 배포본처럼 바이너리에 내장된 것을 쓴다
+      CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo check
+        run: cargo check --locked --all-targets --no-default-features --features sqlite
+
+      # 플랫폼마다 결과가 다른 코드의 테스트만 돌린다
+      - name: Platform tests
+        run: cargo test --locked --no-default-features --features sqlite --bin ainoto -- allowed_file_paths drive_letter_path disk_space_reads
+
+      - name: Build ainoto, ainoto-install, ainoto-restore
+        run: cargo build --locked --no-default-features --features sqlite --bins
+
+      - name: Smoke (installer → serve → /readyz → graceful stop)
+        run: python scripts/desk-smoke.py target/debug
