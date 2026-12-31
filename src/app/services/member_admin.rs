@@ -110,7 +110,7 @@ pub enum Outcome {
     Withdrawn,
     /// 마지막 활성 운영자의 강등·비활성·탈퇴
     LastAdmin,
-    /// 운영자 강등인데 수행하는 운영자의 비밀번호를 확인하지 않았다
+    /// 역할이 바뀌는데 수행하는 운영자의 비밀번호를 확인하지 않았다
     NeedsPassword,
 }
 
@@ -152,8 +152,9 @@ async fn lock_target(
 /// 닉네임·역할·상태를 수정한다. 값 검증(`role`∈member|admin, `status`∈pending|active)은 호출자 몫.
 /// 운영자 승인은 이메일 소유를 확인한 것이 아니므로 이메일 인증 시각은 건드리지 않는다. 채우면 남의
 /// 이메일로 가입해 승인받은 계정에 실제 주인의 소셜 로그인이 자동 연동된다(#103).
-/// 역할이 바뀌면 남은 재설정 링크를 같은 트랜잭션에서 무효화한다. 운영자 강등은 강등 직후 재설정 링크로
-/// 계정을 넘겨받는 통로가 되므로, 호출자가 비밀번호를 다시 확인한 경우(`password_confirmed`)에만 한다(#109).
+/// 역할이 바뀌면 남은 재설정 링크를 같은 트랜잭션에서 무효화한다. 강등 직후 재설정 링크로 계정을
+/// 넘겨받지 못하게, 역할 변경은 호출자가 비밀번호를 다시 확인한 경우(`password_confirmed`)에만 한다. 승격도
+/// 막아야 세션만 훔친 사람이 자기 계정을 운영자로 올려 그 비밀번호로 확인을 통과하지 못한다(#109).
 pub async fn update(
     pool: &DbPool,
     user_id: i64,
@@ -174,7 +175,7 @@ pub async fn update(
     {
         return Ok(Outcome::LastAdmin);
     }
-    if cur_role == "admin" && role != "admin" && !password_confirmed {
+    if cur_role != role && !password_confirmed {
         return Ok(Outcome::NeedsPassword);
     }
     crate::framework::dialect::query(

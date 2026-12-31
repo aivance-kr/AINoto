@@ -36,7 +36,7 @@ async fn load(ctx: &Ctx, id: i64) -> Result<(String, String, String, String), Ap
 }
 
 /// 현재 비밀번호 검증. 시도 횟수를 제한하고(fail-closed) 실패 시 flash 후 `Ok(false)`.
-/// 운영자 강등 확인(`admin_member::update`)도 같은 계정·같은 카운터로 쓴다.
+/// 운영자의 역할 변경 확인(`admin_member::update`)도 같은 계정·같은 카운터로 쓴다.
 pub(crate) async fn check_current_password(
     ctx: &Ctx,
     id: i64,

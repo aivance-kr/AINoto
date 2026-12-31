@@ -166,6 +166,7 @@ async fn update_nickname_role_status() {
                     ("nickname", " 바뀐이름 "),
                     ("role", "admin"),
                     ("status", "active"),
+                    ("current_password", PW),
                 ],
             )
             .await;
@@ -448,7 +449,12 @@ async fn role_change_invalidates_outstanding_reset_link() {
         for (role, usable) in [("member", true), ("admin", false)] {
             c.post(
                 &path,
-                &[("nickname", "새이름"), ("role", role), ("status", "active")],
+                &[
+                    ("nickname", "새이름"),
+                    ("role", role),
+                    ("status", "active"),
+                    ("current_password", PW),
+                ],
             )
             .await;
             assert_eq!(col(&pool, id, "role").await, role);
@@ -501,6 +507,31 @@ async fn demoting_an_admin_needs_the_actors_password() {
     .await;
 }
 
+/// 승격에도 비밀번호를 받는다. 아니면 세션만 훔친 사람이 자기 회원 계정을 운영자로 올린 뒤 그 계정의
+/// 비밀번호로 강등 확인을 통과한다(이슈 #109).
+#[tokio::test]
+async fn promoting_a_member_needs_the_actors_password() {
+    with_app(|mut c, pool| async move {
+        setup_admin(&mut c, &pool).await;
+        let id = add_user(&pool, "m@test.dev", "active").await;
+        let path = format!("/admin/members/{id}");
+        let edit = format!("{path}/edit");
+        assert!(c.get(&edit).await.body.contains("current_password"));
+        let body = [
+            ("nickname", "회원님"),
+            ("role", "admin"),
+            ("status", "active"),
+        ];
+        assert_eq!(c.post(&path, &body).await.location(), Some(edit.as_str()));
+        assert_eq!(col(&pool, id, "role").await, "member");
+        let mut right = body.to_vec();
+        right.push(("current_password", PW));
+        assert_eq!(c.post(&path, &right).await.location(), Some(path.as_str()));
+        assert_eq!(col(&pool, id, "role").await, "admin");
+    })
+    .await;
+}
+
 /// 컨트롤러의 확인을 지나친 뒤 역할이 바뀌어도 서비스가 잠근 행으로 다시 판정한다(이슈 #109).
 #[tokio::test]
 async fn services_recheck_role_inside_the_transaction() {
@@ -520,6 +551,9 @@ async fn services_recheck_role_inside_the_transaction() {
         let demote = member_admin::update(&pool, admin, "다른이", "member", "active", false).await;
         assert_eq!(demote.unwrap(), member_admin::Outcome::NeedsPassword);
         assert_eq!(col(&pool, admin, "role").await, "admin");
+        let promote = member_admin::update(&pool, member, "회원님", "admin", "active", false).await;
+        assert_eq!(promote.unwrap(), member_admin::Outcome::NeedsPassword);
+        assert_eq!(col(&pool, member, "role").await, "member");
     })
     .await;
 }

@@ -181,9 +181,9 @@ pub async fn update(ctx: Ctx) -> AppResult {
         )
         .await;
     }
-    // 운영자 강등은 수행하는 운영자의 비밀번호를 다시 확인한다(#109)
-    let demotes = u.role == "admin" && role != "admin";
-    if demotes {
+    // 역할 변경(승격·강등)은 수행하는 운영자의 비밀번호를 다시 확인한다(#109)
+    let changes_role = u.role != role;
+    if changes_role {
         let actor = match actor_id(&ctx).await {
             Some(id) => User::find(&ctx.db, id).await?,
             None => None,
@@ -193,7 +193,7 @@ pub async fn update(ctx: Ctx) -> AppResult {
             return ctx.redirect(&edit_url);
         }
     }
-    match member_admin::update(&ctx.db, u.id, &nickname, &role, &status, demotes).await? {
+    match member_admin::update(&ctx.db, u.id, &nickname, &role, &status, changes_role).await? {
         Outcome::Done => {
             if is_self && loses_admin {
                 // 운영자 세션은 AdminFilter 가 다음 요청에서 끊는다. 사이트 첫 화면으로 보낸다
@@ -220,12 +220,12 @@ pub async fn update(ctx: Ctx) -> AppResult {
             )
             .await
         }
-        // 화면을 연 뒤 대상이 운영자로 바뀐 경우. 수정 화면을 다시 열면 비밀번호 칸이 나온다
+        // 대상을 읽은 뒤 다른 운영자가 역할을 바꾼 경우. 비밀번호를 확인하지 않았으므로 다시 입력받는다
         Outcome::NeedsPassword => {
             flash_redirect(
                 &ctx,
                 "error",
-                "운영자 역할을 해제하려면 현재 비밀번호를 입력해야 합니다.",
+                "역할을 바꾸려면 현재 비밀번호를 입력해야 합니다.",
                 &edit_url,
             )
             .await
