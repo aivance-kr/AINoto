@@ -16,11 +16,12 @@
 {% if errors %}<ul class="errors">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
 <form method="post" action="/setup" autocomplete="off">
   <fieldset><legend>확인</legend>
-    {{ field("code", "설치 코드", hint="인스톨러를 실행한 콘솔에 출력되어 있습니다") }}
+    {{ field("code", "설치 코드", hint="AINoto Desk 창에 표시되어 있습니다" if desktop else "인스톨러를 실행한 콘솔에 출력되어 있습니다") }}
   </fieldset>
   <fieldset><legend>사이트</legend>
     {{ field("app_name", "사이트명") }}
-    {{ field("base_url", "서비스 주소", hint="예: https://board.example.com (메일 링크에 사용)") }}
+    {{ field("base_url", "서비스 주소", hint="이 PC 에서 게시판을 여는 주소입니다. 그대로 두면 됩니다" if desktop else "예: https://board.example.com (메일 링크에 사용)") }}
+    {% if not desktop %}
     {{ select("app_env", "실행 환경", [["production", "운영"], ["desktop", "데스크톱(내 PC·사내망 전용)"], ["development", "개발"]]) }}
     <p><small>데스크톱은 메일 없이 쓸 수 있고 가입은 운영자가 승인합니다. http 주소만 쓰며 인터넷 공개는 지원하지 않습니다.</small></p>
     {% if container %}
@@ -31,7 +32,9 @@
     {{ field("app_port", "수신 포트", "number") }}
     {% endif %}
     <label><input type="checkbox" name="trust_proxy" value="1"{% if old.trust_proxy %} checked{% endif %}> 리버스 프록시(Apache·Nginx) 뒤에서 실행</label>
+    {% endif %}
   </fieldset>
+  {% if not desktop %}
   <fieldset><legend>데이터베이스</legend>
     {% if db_is_file %}
     {{ field("db_path", "DB 파일 경로") }}
@@ -43,6 +46,7 @@
     {{ field("db_password", "비밀번호", "password") }}
     {% endif %}
   </fieldset>
+  {% endif %}
   <fieldset><legend>기본 게시판</legend>
     {{ field("board_name", "게시판 이름", hint="주소는 /b/free 입니다. 이름·주소·권한은 운영자 화면에서 바꿀 수 있습니다. 이미 게시판이 있으면 만들지 않습니다") }}
   </fieldset>
