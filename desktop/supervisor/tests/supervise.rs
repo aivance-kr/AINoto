@@ -5,6 +5,7 @@ use desk_supervisor::{backup, Config, Program, State, Status, Supervisor, Timing
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -14,9 +15,18 @@ fn fake_server() -> PathBuf {
     env!("CARGO_BIN_EXE_fake_server").into()
 }
 
+/// OS 가 나가는 연결에 나눠 주는 범위(리눅스 32768~, 윈도우·macOS 49152~) 밖에서 고른다.
+/// 윈도우는 그 범위를 차례로 나눠 줘서, Desk 가 권한 바로 다음 포트를 다른 연결이 먼저 가져갈 수 있다.
 fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap().port()
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    (0..1000)
+        .map(|_| {
+            // 다음 포트를 권하는 테스트끼리 겹치지 않게 10 씩 띄운다
+            let step = NEXT.fetch_add(1, Ordering::Relaxed);
+            20000 + ((std::process::id() + step) % 1000 * 10) as u16
+        })
+        .find(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok())
+        .expect("빈 포트가 없음")
 }
 
 /// 테스트를 하나씩 돌린다. macOS 는 소켓을 만든 뒤에야 상속을 막을 수 있어, 동시에 돌리면
