@@ -5,6 +5,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      desk_package:
+        description: Desk 설치 파일도 만들어 시험한다 (약 10분)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -244,10 +249,44 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python desktop/scripts/collect-sidecars.py --debug
 
-  # AINoto Desk 트레이 앱 (이슈 #105). 서버와 워크스페이스가 달라 따로 돌린다.
+  # Desk 앱 작업을 돌릴지 정한다. 합칠 브랜치와 비교해 Desk 가 쓰는 파일이 바뀌었는지 본다.
+  changes:
+    name: changes
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      desk: ${{ steps.diff.outputs.desk }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Desk files changed
+        id: diff
+        env:
+          BASE: ${{ github.base_ref || (github.ref_name == 'dev' && 'main' || 'dev') }}
+          FORCE: ${{ inputs.desk_package || github.ref_name == 'main' }}
+        # Cargo.toml: desktop/app/build.rs 가 서버 버전을 읽는다
+        run: |
+          desk=true
+          if [ "$FORCE" != true ]; then
+            status=0
+            git diff --quiet "origin/$BASE...HEAD" -- desktop .cargo Cargo.toml .github/workflows/ci.yml || status=$?
+            case $status in
+              0) desk=false ;;
+              1) ;;
+              *) exit "$status" ;;
+            esac
+          fi
+          echo "desk=$desk" | tee -a "$GITHUB_OUTPUT"
+
+  # AINoto Desk 트레이 앱 (이슈 #105). 서버와 워크스페이스가 달라 따로, 관련 파일이 바뀐 때만 돌린다.
+  # 서버 코드가 윈도우에서 도는지는 위의 windows 작업이 늘 확인한다.
   desk:
     name: windows (desk · clippy · test · smoke)
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: changes
+    if: needs.changes.outputs.desk == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -288,7 +327,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python scripts/app-smoke.py target/debug/ainoto-desk.exe
 
-  # 설치 파일은 배포용 빌드라 오래 걸려 수동 실행 때만 만든다. 릴리즈할 때는 desk-release.yml 이 만든다.
+  # 설치 파일은 배포용 빌드라 오래 걸려 수동 실행에서 고른 때만 만든다. 릴리즈할 때는 desk-release.yml 이 만든다.
   desk-package:
-    if: github.event_name == 'workflow_dispatch'
+    if: inputs.desk_package
     uses: ./.github/workflows/desk-package.yml
