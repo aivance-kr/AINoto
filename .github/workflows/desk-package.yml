@@ -42,6 +42,8 @@ jobs:
         run: python desktop/scripts/collect-sidecars.py
 
       - name: Build installer
+        # PowerShell 로 실행하면 `--` 가 사라져 cargo 에 인자를 넘기지 못한다
+        shell: bash
         working-directory: desktop/app
         run: tauri build --config tauri.sidecar.conf.json -- --locked
 
