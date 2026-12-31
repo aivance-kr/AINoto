@@ -2,7 +2,7 @@
 
 use crate::settings::{self, Change, Paths, View};
 use crate::{health, logs, logs::Logs, net, policy::RestartPolicy, power, process::Process};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -20,6 +20,8 @@ pub enum State {
     Starting,
     On,
     Stopping,
+    /// 백업을 되돌리는 중. 끝날 때까지 켜거나 끌 수 없다
+    Restoring,
     Error,
 }
 
@@ -36,6 +38,8 @@ pub struct Status {
     pub setup_code: Option<String>,
     /// 방금 설치를 마치고 켰다. 운영자 로그인을 안내한다
     pub just_installed: bool,
+    /// 방금 되돌린 백업의 파일 이름. 끄면 지운다
+    pub restored: Option<String>,
     /// 포트가 사용 중이라 켜지 못했을 때 대신 쓸 수 있는 포트
     pub suggested_port: Option<u16>,
     /// 절전을 막고 있다
@@ -71,6 +75,7 @@ pub struct Config {
     pub paths: Paths,
     pub server: Program,
     pub installer: Program,
+    pub restore: Program,
     /// pid 를 마지막 인자로 받아 `send_ctrl_c` 를 부르는 프로그램(윈도우만 사용)
     pub stop_helper: Program,
     pub timing: Timing,
@@ -80,6 +85,7 @@ enum Command {
     Start,
     Stop,
     Change(Change, Sender<Result<(), String>>),
+    Restore(PathBuf, Sender<Result<(), String>>),
     Shutdown,
 }
 
@@ -106,6 +112,7 @@ impl Supervisor {
             policy: RestartPolicy::default(),
             phase: Phase::Idle,
             just_installed: false,
+            restored: None,
             keep_awake: false,
             awake: false,
         };
@@ -138,6 +145,15 @@ impl Supervisor {
             .unwrap_or_else(|_| Err("Desk 를 끝내는 중이라 바꾸지 못했습니다.".into()))
     }
 
+    /// 서버를 끄고 백업 ZIP 을 되돌린 뒤 대조하고 다시 켠다. 시작하면 돌아오고, 결과는 상태로 알린다.
+    pub fn restore(&self, zip: PathBuf) -> Result<(), String> {
+        let (reply, result) = mpsc::channel();
+        let _ = self.commands.send(Command::Restore(zip, reply));
+        result
+            .recv()
+            .unwrap_or_else(|_| Err("Desk 를 끝내는 중이라 복원하지 못했습니다.".into()))
+    }
+
     /// 지금 설정과 이 PC 의 주소. 파일과 어댑터를 읽으므로 화면 스레드에서 부르지 않는다.
     pub fn settings(&self) -> Result<View, String> {
         settings::view(&self.paths, net::addresses())
@@ -145,6 +161,10 @@ impl Supervisor {
 
     pub fn status(&self) -> Status {
         lock(&self.status).clone()
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.paths.data_dir
     }
 
     pub fn logs(&self) -> &Logs {
@@ -183,10 +203,37 @@ enum Phase {
         started: Instant,
         last_ready: Option<Instant>,
     },
+    Restoring {
+        process: Process,
+        step: RestoreStep,
+        zip: String,
+    },
     /// 비정상 종료 뒤 다시 시작하기를 기다린다
     Waiting {
         until: Instant,
     },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RestoreStep {
+    Apply,
+    Verify,
+}
+
+impl RestoreStep {
+    fn option(self) -> &'static str {
+        match self {
+            Self::Apply => "--yes",
+            Self::Verify => "--verify",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Apply => "백업 되돌리기",
+            Self::Verify => "백업과 대조",
+        }
+    }
 }
 
 struct Worker {
@@ -197,6 +244,7 @@ struct Worker {
     policy: RestartPolicy,
     phase: Phase,
     just_installed: bool,
+    restored: Option<String>,
     /// 설정값
     keep_awake: bool,
     /// 지금 실제로 막고 있는지
@@ -209,7 +257,10 @@ impl Worker {
         loop {
             match inbox.recv_timeout(self.config.timing.poll) {
                 Ok(Command::Start) => {
-                    if !matches!(self.phase, Phase::Running { .. } | Phase::Installing { .. }) {
+                    if !matches!(
+                        self.phase,
+                        Phase::Running { .. } | Phase::Installing { .. } | Phase::Restoring { .. }
+                    ) {
                         self.policy.reset();
                         if settings::is_installed(&self.config.paths.data_dir) {
                             self.launch();
@@ -218,6 +269,8 @@ impl Worker {
                         }
                     }
                 }
+                // 되돌리는 도중에 끊으면 파일이 반만 바뀔 수 있다
+                Ok(Command::Stop) if matches!(self.phase, Phase::Restoring { .. }) => {}
                 Ok(Command::Stop) => self.halt(),
                 Ok(Command::Change(change, reply)) => {
                     let result = self.change(change);
@@ -226,7 +279,15 @@ impl Worker {
                         self.restart();
                     }
                 }
+                Ok(Command::Restore(zip, reply)) => {
+                    let checked = self.check_restore(&zip);
+                    let _ = reply.send(checked.clone().map(|_| ()));
+                    if let Ok(zip) = checked {
+                        self.restore(zip);
+                    }
+                }
                 Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected) => {
+                    self.finish_restore();
                     self.halt();
                     return;
                 }
@@ -273,6 +334,96 @@ impl Worker {
         self.launch();
     }
 
+    /// 서버와 데이터를 건드리기 전에 거절할 것을 거른다. 넘겨줄 수 있는 경로를 돌려준다.
+    fn check_restore(&self, zip: &Path) -> Result<String, String> {
+        if matches!(self.phase, Phase::Restoring { .. }) {
+            return Err("이미 백업을 되돌리고 있습니다.".into());
+        }
+        if matches!(self.phase, Phase::Installing { .. })
+            || !settings::is_installed(&self.config.paths.data_dir)
+        {
+            return Err("설치를 마친 뒤에 복원할 수 있습니다.".into());
+        }
+        if !zip.is_file() {
+            return Err(format!("백업 파일을 찾을 수 없습니다: {}", zip.display()));
+        }
+        zip.to_str()
+            .map(String::from)
+            .ok_or_else(|| "백업 파일의 경로에 읽을 수 없는 글자가 있습니다.".into())
+    }
+
+    fn restore(&mut self, zip: String) {
+        self.logs.note(&format!("복원 시작: {zip}"));
+        self.just_installed = false;
+        self.restored = None;
+        self.policy.reset();
+        self.publish_restoring("게시판 서버를 끄고 있습니다.");
+        if !self.stop_process() {
+            return self.fail_restore("서버 끄기", "끝났는지 확인하지 못함");
+        }
+        self.run_restore(RestoreStep::Apply, zip);
+    }
+
+    fn run_restore(&mut self, step: RestoreStep, zip: String) {
+        self.publish_restoring(match step {
+            RestoreStep::Apply => "백업을 되돌리고 있습니다. PC 를 끄지 마세요.",
+            RestoreStep::Verify => "되돌린 내용이 백업과 같은지 대조하고 있습니다.",
+        });
+        let mut program = self.config.restore.clone();
+        program.args.extend([zip.clone(), step.option().into()]);
+        let data_dir = &self.config.paths.data_dir;
+        match Process::spawn(&program, data_dir, &[], &self.logs, |_| {}) {
+            Ok(process) => self.phase = Phase::Restoring { process, step, zip },
+            Err(e) => self.fail_restore(step.name(), &e.to_string()),
+        }
+    }
+
+    /// 복원 프로그램이 한 단계를 끝낸 뒤. 이상이 없을 때만 다음으로 간다.
+    fn restore_ended(&mut self, failure: Option<String>) {
+        let Phase::Restoring { step, zip, .. } = std::mem::replace(&mut self.phase, Phase::Idle)
+        else {
+            return;
+        };
+        if let Some(reason) = failure {
+            return self.fail_restore(step.name(), &reason);
+        }
+        self.logs.note(&format!("{} 완료", step.name()));
+        if step == RestoreStep::Apply {
+            return self.run_restore(RestoreStep::Verify, zip);
+        }
+        let name = Path::new(&zip).file_name().unwrap_or_default();
+        self.restored = Some(name.to_string_lossy().into_owned());
+        self.launch();
+    }
+
+    /// 데이터가 어디까지 바뀌었는지 알 수 없으므로 서버를 켜지 않는다.
+    fn fail_restore(&mut self, step: &str, reason: &str) {
+        self.logs.note(&format!("복원 실패 - {step}: {reason}"));
+        let message = format!(
+            "복원하지 못했습니다. 실패한 단계: {step}. 게시판은 꺼 두었습니다. 로그에서 까닭을 확인하세요: {}",
+            self.logs.dir().display()
+        );
+        self.publish(self.status(State::Error, false, message));
+    }
+
+    /// Desk 를 끝낼 때, 되돌리던 것이 있으면 그 단계가 끝나기를 기다린다.
+    fn finish_restore(&mut self) {
+        if let Phase::Restoring { process, step, .. } = &mut self.phase {
+            let result = match process.wait() {
+                Ok(status) => status.to_string(),
+                Err(e) => e.to_string(),
+            };
+            let name = step.name();
+            self.logs
+                .note(&format!("Desk 를 끝내느라 {name} 단계까지만 함 ({result})"));
+            self.phase = Phase::Idle;
+        }
+    }
+
+    fn publish_restoring(&mut self, message: &str) {
+        self.publish(self.status(State::Restoring, true, message.into()));
+    }
+
     fn load_keep_awake(&mut self) {
         // 읽지 못하는 까닭은 서버를 켤 때 알린다
         self.keep_awake = settings::load(&self.config.paths).is_ok_and(|desk| desk.keep_awake);
@@ -280,7 +431,10 @@ impl Worker {
 
     /// 절전 방지는 부른 스레드에 묶이므로 작업 스레드에서만 부른다.
     fn sync_awake(&mut self) {
-        let running = matches!(self.phase, Phase::Running { .. } | Phase::Waiting { .. });
+        let running = matches!(
+            self.phase,
+            Phase::Running { .. } | Phase::Waiting { .. } | Phase::Restoring { .. }
+        );
         let awake = self.keep_awake && running;
         if self.awake != awake {
             power::keep_awake(awake);
@@ -453,6 +607,12 @@ impl Worker {
                 }
                 self.publish(next);
             }
+            Phase::Restoring { process, .. } => match process.exited() {
+                Ok(None) => {}
+                Ok(Some(status)) if status.success() => self.restore_ended(None),
+                Ok(Some(status)) => self.restore_ended(Some(status.to_string())),
+                Err(e) => self.restore_ended(Some(e.to_string())),
+            },
             Phase::Waiting { until } => {
                 if Instant::now() >= *until {
                     self.launch();
@@ -519,6 +679,7 @@ impl Worker {
         }
         self.stop_process();
         self.just_installed = false;
+        self.restored = None;
         self.publish(idle_status(&self.config.paths));
     }
 
@@ -530,20 +691,23 @@ impl Worker {
         self.publish(stopping);
     }
 
-    /// 자식이 있으면 끝내고 기다린다.
-    fn stop_process(&mut self) {
+    /// 자식이 있으면 끝내고 기다린다. 끝난 것을 확인하지 못했으면 `false`.
+    fn stop_process(&mut self) -> bool {
         let (process, name) = match std::mem::replace(&mut self.phase, Phase::Idle) {
             Phase::Running { process, .. } => (process, "서버"),
             Phase::Installing { process, .. } => (process, "설치 프로그램"),
-            Phase::Idle | Phase::Waiting { .. } => return,
+            Phase::Restoring { process, .. } => (process, "복원 프로그램"),
+            Phase::Idle | Phase::Waiting { .. } => return true,
         };
-        match process.stop(self.config.timing.stop, &self.config.stop_helper) {
+        let stopped = process.stop(self.config.timing.stop, &self.config.stop_helper);
+        match &stopped {
             Ok(true) => self.logs.note(&format!("{name} 정상 종료")),
             Ok(false) => self
                 .logs
                 .note(&format!("정상 종료 신호가 듣지 않아 {name} 강제 종료함")),
             Err(e) => self.logs.note(&format!("{name} 종료 확인 실패: {e}")),
         }
+        stopped.is_ok()
     }
 
     fn fail(&mut self, message: String) {
@@ -557,6 +721,7 @@ impl Worker {
             active,
             message,
             just_installed: self.just_installed,
+            restored: self.restored.clone(),
             awake: self.awake,
             ..idle_status(&self.config.paths)
         }
@@ -588,6 +753,7 @@ fn idle_status(paths: &Paths) -> Status {
         installed,
         setup_code: None,
         just_installed: false,
+        restored: None,
         suggested_port: None,
         awake: false,
     }

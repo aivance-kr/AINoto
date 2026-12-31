@@ -1,7 +1,7 @@
 //! 실제 자식 프로세스(가짜 서버)로 감독 전체를 확인한다.
 
 use desk_supervisor::settings::{Change, Paths};
-use desk_supervisor::{Config, Program, State, Status, Supervisor, Timing};
+use desk_supervisor::{backup, Config, Program, State, Status, Supervisor, Timing};
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
@@ -79,6 +79,7 @@ fn fake_desk(
             paths: Paths::new(home.path(), None),
             server: program(mode),
             installer: program(installer),
+            restore: program("restore"),
             stop_helper: program("ctrl-c"),
             timing: Timing {
                 poll: Duration::from_millis(50),
@@ -391,6 +392,124 @@ fn sleep_is_held_off_only_while_the_server_runs() {
     desk.wait("다시 켰을 때 절전을 막지 않음", |s| s.awake);
 }
 
+/// 가짜 복원 프로그램은 파일의 내용대로 움직인다.
+fn zip(desk: &Desk, kind: &str) -> PathBuf {
+    let path = desk.home.path().join("백 업.zip");
+    std::fs::write(&path, kind).unwrap();
+    path
+}
+
+#[test]
+fn restore_stops_the_server_then_restores_verifies_and_starts_again() {
+    let desk = desk("serve", WAIT, WAIT);
+    let first = desk.start().pid;
+    desk.supervisor.restore(zip(&desk, "ok")).unwrap();
+    let on = desk.wait("복원 뒤 켜지지 않음", |s| {
+        s.state == State::On && s.pid != first
+    });
+    assert_eq!(on.restored.as_deref(), Some("백 업.zip"));
+    let log = desk.log();
+    let order = [
+        "서버 정상 종료",
+        "restored --yes",
+        "restored --verify",
+        "서버 시작",
+    ];
+    let mut rest = log.as_str();
+    for step in order {
+        let at = rest.find(step).unwrap_or_else(|| panic!("{step}: {log}"));
+        rest = &rest[at + step.len()..];
+    }
+    use State::*;
+    let mut seen = desk.seen.lock().unwrap().clone();
+    seen.dedup();
+    assert_eq!(seen, [Starting, On, Restoring, Starting, On]);
+    // 끄면 결과 안내도 지운다
+    desk.supervisor.stop();
+    desk.wait("안내가 남음", |s| {
+        s.state == Off && s.restored.is_none()
+    });
+}
+
+#[test]
+fn nothing_starts_or_stops_the_server_during_a_restore() {
+    let desk = desk("serve", WAIT, WAIT);
+    // 자동 재시작을 기다리는 중이어도 복원이 끼어들면 켜지지 않는다
+    kill(desk.start().pid.unwrap());
+    desk.wait("재시작을 기다리지 않음", |s| {
+        s.state == State::Starting
+    });
+    desk.supervisor.restore(zip(&desk, "slow")).unwrap();
+    desk.supervisor.start();
+    desk.supervisor.stop();
+    let again = desk.supervisor.restore(zip(&desk, "slow"));
+    assert!(again.is_err());
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(3) {
+        let status = desk.supervisor.status();
+        assert_eq!(status.state, State::Restoring);
+        assert!(status.active);
+        assert!(!listening(desk.port));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::fs::write(desk.home.path().join("data/go"), "").unwrap();
+    desk.wait("복원 뒤 켜지지 않음", |s| s.state == State::On);
+}
+
+#[test]
+fn failed_restore_names_the_step_and_the_log_and_stays_off() {
+    let desk = desk("serve", WAIT, WAIT);
+    let logs = desk.home.path().join("data").join("logs");
+    for (kind, step) in [("bad", "되돌리기"), ("differs", "대조")] {
+        desk.start();
+        desk.supervisor.restore(zip(&desk, kind)).unwrap();
+        let failed = desk.wait("실패하지 않음", |s| s.state == State::Error);
+        assert!(!failed.active && failed.restored.is_none());
+        assert!(failed.message.contains(step), "{}", failed.message);
+        assert!(
+            failed.message.contains(&logs.display().to_string()),
+            "{}",
+            failed.message
+        );
+        assert!(!listening(desk.port));
+    }
+    assert!(!desk.log().contains("restored --verify"));
+}
+
+#[test]
+fn restore_is_refused_before_anything_is_touched() {
+    let running = desk("serve", WAIT, WAIT);
+    let pid = running.start().pid;
+    let missing = running.home.path().join("없음.zip");
+    assert!(running.supervisor.restore(missing).is_err());
+    let status = running.supervisor.status();
+    assert_eq!((status.state, status.pid), (State::On, pid));
+    drop(running);
+
+    let desk = new_desk("install", WAIT);
+    let file = zip(&desk, "ok");
+    assert!(desk.supervisor.restore(file.clone()).is_err());
+    assert_eq!(desk.supervisor.status().state, State::NotInstalled);
+    desk.start_install();
+    assert!(desk.supervisor.restore(file).is_err());
+    assert_eq!(desk.supervisor.status().state, State::Installing);
+}
+
+#[test]
+fn shutdown_lets_a_running_restore_finish() {
+    let desk = desk("serve", WAIT, WAIT);
+    desk.supervisor.restore(zip(&desk, "slow")).unwrap();
+    let go = desk.home.path().join("data/go");
+    std::thread::scope(|scope| {
+        let quit = scope.spawn(|| desk.supervisor.shutdown());
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!quit.is_finished());
+        std::fs::write(go, "").unwrap();
+    });
+    assert!(desk.log().contains("restored --yes"), "{}", desk.log());
+    assert!(!listening(desk.port));
+}
+
 const LOCAL: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
 fn send(port: u16, request: &[u8]) -> String {
@@ -456,16 +575,7 @@ fn real_first_run_reaches_the_operator_login() {
 
     // 브라우저가 미리 열어 둔 연결이 있어도 끝나야 한다
     let _idle = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    // 화면에 보이는 값만 보낸다
-    let body = format!(
-        "code={code}&app_name=Desk&base_url=http://127.0.0.1:{port}&board_name=Talk\
-         &admin_email=admin%40example.com&admin_password=password1\
-         &admin_password_confirm=password1&mail_driver="
-    );
-    let done = http(port, "POST", "/setup", &body);
-    assert!(done.starts_with("HTTP/1.1 200"), "{done}");
-
-    let on = desk.wait("켜지지 않음", |s| s.state == State::On);
+    let on = submit_setup(&desk, &code);
     assert!(on.just_installed);
     let login = http(port, "GET", "/admin/login", "");
     assert!(login.starts_with("HTTP/1.1 200"), "{login}");
@@ -474,6 +584,149 @@ fn real_first_run_reaches_the_operator_login() {
     assert!(!desk.log().contains(&code), "설치 코드가 로그에 남음");
     desk.supervisor.shutdown();
     assert!(!listening(port));
+}
+
+/// 설치 화면에 보이는 값만 보내고 서버가 켜지기를 기다린다.
+fn submit_setup(desk: &Desk, code: &str) -> Status {
+    let port = desk.port;
+    let body = format!(
+        "code={code}&app_name=Desk&base_url=http://127.0.0.1:{port}&board_name=Talk\
+         &admin_email=admin%40example.com&admin_password=password1\
+         &admin_password_confirm=password1&mail_driver="
+    );
+    let done = http(port, "POST", "/setup", &body);
+    assert!(done.starts_with("HTTP/1.1 200"), "{done}");
+    desk.wait("켜지지 않음", |s| s.state == State::On)
+}
+
+/// 쿠키를 지키는 브라우저 흉내
+struct Browser {
+    port: u16,
+    cookies: std::collections::BTreeMap<String, String>,
+}
+
+impl Browser {
+    fn request(&mut self, head: &str, body: &str) -> String {
+        let cookies: Vec<_> = self
+            .cookies
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        let request = format!(
+            "{head}\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nCookie: {}\r\nContent-Length: {}\r\n\r\n{body}",
+            self.port,
+            cookies.join("; "),
+            body.len()
+        );
+        let response = send(self.port, request.as_bytes());
+        let headers = response.split("\r\n\r\n").next().unwrap();
+        for line in headers.lines() {
+            let Some((name, value)) = line.split_once(": ") else {
+                continue;
+            };
+            if name.eq_ignore_ascii_case("set-cookie") {
+                let pair = value.split(';').next().unwrap();
+                let (k, v) = pair.split_once('=').unwrap();
+                self.cookies.insert(k.into(), v.into());
+            }
+        }
+        response
+    }
+
+    fn get(&mut self, path: &str) -> String {
+        self.request(&format!("GET {path} HTTP/1.1"), "")
+    }
+
+    /// `page` 의 폼에 있는 CSRF 토큰을 넣어 보내고 옮겨 갈 주소를 돌려준다.
+    fn post(&mut self, page: &str, path: &str, fields: &[(&str, &str)]) -> String {
+        let form = self.get(page);
+        let (_, rest) = form
+            .split_once("name=\"_csrf_token\" value=\"")
+            .unwrap_or_else(|| panic!("{page} 에 토큰이 없음: {form}"));
+        let token = rest.split('"').next().unwrap();
+        let mut body = String::new();
+        for (name, value) in fields.iter().chain([&("_csrf_token", token)]) {
+            body += &format!(
+                "--desk\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            );
+        }
+        body += "--desk--\r\n";
+        let head =
+            format!("POST {path} HTTP/1.1\r\nContent-Type: multipart/form-data; boundary=desk");
+        let response = self.request(&head, &body);
+        response
+            .lines()
+            .find_map(|l| {
+                let (name, value) = l.split_once(": ")?;
+                name.eq_ignore_ascii_case("location")
+                    .then(|| value.to_string())
+            })
+            .unwrap_or_else(|| panic!("{path}: {response}"))
+    }
+}
+
+/// 글 작성 → 백업 → 글 삭제 → 복원 → 글 복구. 한글과 공백이 있는 경로에서 한다.
+#[test]
+#[ignore = "인스톨러·서버·복원 실행 파일이 필요하다"]
+fn real_backup_brings_back_a_deleted_post() {
+    let turn = turn();
+    let home = tempfile::Builder::new()
+        .prefix("홍 길동-")
+        .tempdir()
+        .unwrap();
+    let port = free_port();
+    write_port(&home, port);
+    let desk = real_desk(turn, home, port, None);
+    let code = desk.start_install().setup_code.unwrap();
+    submit_setup(&desk, &code);
+
+    let mut browser = Browser {
+        port,
+        cookies: Default::default(),
+    };
+    let login = [("email", "admin@example.com"), ("password", "password1")];
+    // 운영자 화면과 게시판은 따로 로그인한다
+    for page in ["/admin/login", "/login"] {
+        browser.post(page, page, &login);
+    }
+    let write = "/b/free/write";
+    let fields = [("title", "desk-restore-post"), ("content", "hello")];
+    browser.post(write, write, &fields);
+    // 새로 설치한 게시판의 첫 글이다
+    let post = "/b/free/1";
+    let shown = |page: &str| page.starts_with("HTTP/1.1 200") && page.contains("desk-restore-post");
+    assert!(shown(&browser.get(post)), "{post}");
+
+    browser.post("/admin/backups", "/admin/backups", &[]);
+    let data = desk.supervisor.data_dir().to_path_buf();
+    let start = Instant::now();
+    let latest = loop {
+        if let Some(zip) = backup::latest(&data) {
+            break zip;
+        }
+        assert!(start.elapsed() < WAIT, "백업이 없음: {}", desk.log());
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let usb = desk.home.path().join("외장 디스크.zip");
+    backup::copy(&latest, &usb).unwrap();
+
+    browser.post(post, &format!("{post}/delete"), &[]);
+    assert!(!shown(&browser.get(post)));
+
+    // 손상된 파일로는 실패한 단계를 알리고, 다시 켜면 데이터는 그대로다
+    desk.supervisor.restore(zip(&desk, "broken")).unwrap();
+    let failed = desk.wait("실패하지 않음", |s| s.state == State::Error);
+    assert!(failed.message.contains("되돌리기"), "{}", failed.message);
+    assert!(!listening(port));
+    desk.start();
+    assert!(!shown(&browser.get(post)));
+
+    desk.supervisor.restore(usb).unwrap();
+    desk.wait("복원 뒤 켜지지 않음", |s| {
+        s.state == State::On && s.restored.is_some()
+    });
+    assert!(shown(&browser.get(post)), "{}", desk.log());
+    assert!(desk.log().contains("백업과 일치"), "{}", desk.log());
 }
 
 /// 진짜 실행 파일을 쓰는 Desk. 위치는 `scripts/desk-smoke.py` 가 환경변수로 알려 준다.
@@ -493,6 +746,7 @@ fn real_desk(
             paths: Paths::new(home.path(), data_dir),
             server: bin("ainoto"),
             installer: bin("ainoto-install"),
+            restore: bin("ainoto-restore"),
             stop_helper: Program {
                 path: fake_server(),
                 args: vec!["ctrl-c".into()],

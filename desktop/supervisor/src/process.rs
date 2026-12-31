@@ -63,6 +63,11 @@ impl Process {
         self.child.try_wait()
     }
 
+    /// 스스로 끝날 때까지 기다린다.
+    pub fn wait(&mut self) -> io::Result<ExitStatus> {
+        self.child.wait()
+    }
+
     /// 정상 종료를 요청하고 기다린다. `limit` 을 넘겨 강제 종료했으면 `false`.
     pub fn stop(mut self, limit: Duration, helper: &Program) -> io::Result<bool> {
         let deadline = Instant::now() + limit;
