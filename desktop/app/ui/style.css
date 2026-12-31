@@ -26,7 +26,7 @@ p { margin: 0; }
 #state { display: flex; align-items: center; gap: 12px; margin-top: 4px; font-size: 28px; font-weight: 700; }
 #dot { width: 14px; height: 14px; border-radius: 50%; background: #8a8799; }
 [data-state="on"] #dot { background: #1f9d55; }
-[data-state="installing"] #dot, [data-state="starting"] #dot, [data-state="stopping"] #dot { background: #d98a00; }
+[data-state="installing"] #dot, [data-state="starting"] #dot, [data-state="stopping"] #dot, [data-state="restoring"] #dot { background: #d98a00; }
 [data-state="error"] #dot { background: #d0342c; }
 #detail { min-height: 24px; color: var(--muted); }
 #setup ol { margin: 12px 0 16px; padding-left: 20px; }
@@ -45,6 +45,7 @@ button {
   cursor: pointer;
 }
 button:hover { background: var(--panel); }
+button:disabled { opacity: .5; cursor: default; }
 button.primary { border-color: var(--brand); background: var(--brand); color: #fff; }
 button.primary:hover { background: #4a2ed6; }
 button:focus-visible, input:focus-visible, select:focus-visible, #log:focus-visible { outline: 3px solid #8b6eff; outline-offset: 2px; }
@@ -54,11 +55,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, #log:focus-visi
 #share { display: flex; flex-wrap: wrap; gap: 16px; }
 #share > :last-child { flex: 1; min-width: 180px; }
 #qr svg { display: block; width: 148px; height: 148px; border-radius: 4px; }
+#backup .hint { margin-top: 8px; }
+#copied { overflow-wrap: anywhere; }
 #url { font-size: 17px; user-select: all; }
-#settings { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+#settings, #backup { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .check { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .check input { width: 18px; height: 18px; accent-color: var(--brand); }
-#settings .hint { margin-bottom: 8px; }
+#settings .hint, #backup .hint { margin-bottom: 8px; }
 #port, #address { min-height: 40px; max-width: 100%; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
 #port { width: 110px; }
 #error { margin-top: 12px; color: var(--danger); }

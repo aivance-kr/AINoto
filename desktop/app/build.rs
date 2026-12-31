@@ -12,6 +12,10 @@ fn main() {
         "change",
         "use_port",
         "set_auto_start",
+        "open_backups",
+        "open_backup_dir",
+        "copy_backup",
+        "restore_backup",
     ];
     let manifest = tauri_build::AppManifest::new().commands(commands);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))

@@ -1,5 +1,5 @@
 //! 감독 테스트용 가짜 서버. 배포물에 넣지 않는다.
-//! serve | crash | stubborn | install | install-stuck | silent | host <home> | ctrl-c <pid>
+//! serve | crash | stubborn | install | install-stuck | restore <zip> <옵션> | silent | host <home> | ctrl-c <pid>
 
 use desk_supervisor::{settings::Paths, Config, Program, State, Supervisor, Timing};
 use std::io::{Read, Write};
@@ -20,6 +20,7 @@ fn main() {
         }
         "install" => install(&args[1..], true),
         "install-stuck" => install(&args[1..], false),
+        "restore" => restore(&args[1], &args[2]),
         "silent" => std::thread::sleep(Duration::from_secs(60)),
         "host" => host(&args[1]),
         "ctrl-c" => desk_supervisor::send_ctrl_c(args[1].parse().unwrap()).unwrap(),
@@ -68,6 +69,28 @@ fn install(args: &[String], exit: bool) {
     }
 }
 
+/// 백업 파일의 내용대로 움직인다. `bad` 는 복원, `differs` 는 대조에 실패하고 `slow` 는 `go` 파일을 기다린다.
+fn restore(zip: &str, option: &str) {
+    println!("restore {option}");
+    let port = std::fs::read_to_string(".env").unwrap();
+    let port = port.trim().strip_prefix("APP_PORT=").unwrap();
+    if std::net::TcpStream::connect(format!("127.0.0.1:{port}")).is_ok() {
+        eprintln!("서버가 켜져 있음");
+        std::process::exit(9);
+    }
+    let kind = std::fs::read_to_string(zip).unwrap();
+    while kind == "slow" && !std::path::Path::new("go").exists() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if matches!(
+        (kind.as_str(), option),
+        ("bad", "--yes") | ("differs", "--verify")
+    ) {
+        std::process::exit(1);
+    }
+    println!("restored {option}");
+}
+
 fn ignore_stop() {
     // SAFETY: 이 프로세스의 신호 처리만 바꾼다
     #[cfg(unix)]
@@ -91,6 +114,7 @@ fn host(home: &str) {
             paths: Paths::new(home.as_ref(), None),
             server: me("serve"),
             installer: me("install"),
+            restore: me("restore"),
             stop_helper: me("ctrl-c"),
             timing: Timing {
                 poll: Duration::from_millis(50),
