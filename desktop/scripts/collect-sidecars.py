@@ -1,4 +1,4 @@
-"""Desk 에 함께 넣을 서버 실행 파일 3종(SQLite 빌드)을 만들어 app/binaries/ 에 모은다.
+"""Desk 에 함께 넣을 서버 실행 파일 3종(SQLite 빌드)과 Rust 라이브러리의 라이선스 고지를 app/binaries/ 에 모은다.
 
     python desktop/scripts/collect-sidecars.py            # 배포용
     python desktop/scripts/collect-sidecars.py --debug    # 빠른 확인용
@@ -44,7 +44,8 @@ def main():
     for name, path in sorted(built.items()):
         dest = OUT / f"{name}-{target}{path.suffix}"
         shutil.copy2(path, dest)
-        print(dest.relative_to(ROOT).as_posix())
+        print(dest.relative_to(ROOT).as_posix(), flush=True)
+    subprocess.run([sys.executable, ROOT / "desktop/scripts/rust-licenses.py", OUT / "licenses"], check=True)
 
 
 if __name__ == "__main__":

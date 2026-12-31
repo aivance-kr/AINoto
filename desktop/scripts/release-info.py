@@ -34,6 +34,7 @@ NOTES = """\
 - AINoto·AINoto Desk: Apache-2.0
 - TinyMCE {tinymce}: GPL-3.0 조건으로 배포합니다. 소스는 아래 `tinymce-{tinymce}-source.tar.gz` 입니다.
 - 글꼴(Pretendard, Noto Serif KR, IBM Plex Mono): SIL OFL 1.1
+- Rust 라이브러리: 설치 폴더의 `licenses\\Rust-licenses.txt`
 """
 
 

@@ -15,4 +15,9 @@ TinyMCE (글쓰기 에디터)
 글꼴 Pretendard, Noto Serif KR, IBM Plex Mono
   SIL Open Font License 1.1 (LICENSE-Pretendard.txt, LICENSE-NotoSerifKR.txt, LICENSE-IBMPlexMono.txt)
 
+Rust 라이브러리
+  각 라이브러리의 이름·버전·라이선스와 전문은 Rust-licenses.txt 에 있습니다.
+  Rust 표준 라이브러리의 고지는 Rust-library-COPYRIGHT.html 에 있습니다.
+  소스: https://crates.io 와 https://github.com/aivance-kr/AILeno (aileno)
+
 위 파일은 설치 폴더의 licenses 폴더에 있습니다.

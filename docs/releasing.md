@@ -63,6 +63,7 @@
 - 버전은 `desktop/Cargo.toml` 의 `version` 이다. 함께 넣는 서버의 버전은 같은 커밋의 `Cargo.toml` 에서 읽는다.
 - **코드 서명을 붙이기 전에는 베타(`X.Y.Z-beta.N`)만 낸다.** 다른 버전은 워크플로가 거절한다. 베타는 pre-release 로 올라가 서버 릴리즈의 "Latest" 를 바꾸지 않는다.
 - TinyMCE 는 `ainoto.exe` 에 들어 있다. GPL 은 실행 파일을 받은 사람이 해당 소스도 받을 수 있게 하라고 요구하므로 같은 버전의 TinyMCE 소스를 릴리즈에 함께 올리고, GPL 전문과 고지를 설치 파일에 넣는다. TinyMCE 는 "GPL 2 이상"이고 Apache-2.0 은 GPL 3 과만 함께 쓸 수 있어 GPL 3 을 고른다.
+- Rust 라이브러리의 라이선스 고지는 빌드할 때 `desktop/scripts/rust-licenses.py` 가 만든다. 전문이 없거나 처음 보는 라이선스가 있으면 빌드가 실패한다. 조건을 확인하고 그 파일의 `KNOWN`·`SAME_AS` 나 `desktop/app/licenses/crates/<크레이트>.txt` 에 더한다.
 - Tauri CLI 버전은 `desk-package.yml` 에 고정한다. 올리면 제거할 때 데이터를 지우는 `desktop/app/windows/hooks.nsh` 의 변수 이름이 템플릿에 그대로 있는지 본다.
 
 절차:
