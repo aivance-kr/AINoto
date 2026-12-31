@@ -3,7 +3,8 @@
 {% block content %}
 <h1>백업</h1>
 <p>DB(데이터만, 스키마는 마이그레이션 기준)와 업로드 파일(<code>storage/images</code>·<code>attachments</code>·<code>plugins</code>·<code>themes</code>, <code>public/uploads</code>)을 ZIP 하나로 묶습니다. <code>.env</code>·세션·작업 큐는 포함하지 않습니다. 최근 {{ keep }}개만 보관하고 나머지는 새벽에 자동 삭제합니다.</p>
-<p><strong>복원은 이 화면에서 하지 않습니다.</strong> 서버를 멈춘 뒤 <code>ainoto-restore</code> 로 실행하세요(<code>docs/backup.md</code>). 백업 파일에는 비밀번호 해시 등 민감한 데이터가 들어 있으니 안전한 곳에만 보관하세요.</p>
+<p><strong>복원은 이 화면에서 하지 않습니다.</strong> 서버를 멈춘 뒤 <code>ainoto-restore</code> 로 실행하세요(<code>docs/backup.md</code>). 윈도우 앱 AINoto Desk 를 쓰면 Desk 창의 "백업·복원"에서 되돌립니다. 백업 파일에는 비밀번호 해시 등 민감한 데이터가 들어 있으니 안전한 곳에만 보관하세요.</p>
+<p><code>.env</code> 는 백업과 다른 안전한 곳에 따로 보관하세요. 안에 든 2단계 인증 암호화 키(<code>TOTP_ENCRYPTION_KEY</code>)를 잃으면 2단계 인증을 복호화할 수 없습니다.</p>
 <form class="form" action="{{ base }}" method="POST">
     {{ csrf_field() | safe }}
     <button type="submit" class="btn">백업 만들기</button>
