@@ -36,6 +36,13 @@
         <small>역할을 운영자로 두고 상태를 활성으로 두면 이 항목은 필요 없습니다.</small>
     </div>
     {% endif %}
+    {% if m.role == "admin" %}
+    <div class="field">
+        <label for="current_password">내 현재 비밀번호</label>
+        <input id="current_password" type="password" name="current_password" autocomplete="current-password" maxlength="72" aria-describedby="current_password_help">
+        <small id="current_password_help">운영자를 회원으로 바꿀 때만 필요합니다. 지금 로그인한 본인의 비밀번호를 입력하세요.</small>
+    </div>
+    {% endif %}
     <button type="submit" class="btn">저장</button>
     <a class="btn btn-secondary" href="/admin/members/{{ m.id }}{{ list_query }}">취소</a>
 </form>

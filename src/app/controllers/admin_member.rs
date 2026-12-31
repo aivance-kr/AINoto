@@ -2,6 +2,7 @@
 //! 목록 → 상세 → 수정/강제 탈퇴 이동 시 검색어·필드·페이지(`list_query`)를 유지한다.
 
 use crate::app::controllers::board::{page_links, PageLink};
+use crate::app::controllers::me::check_current_password;
 use crate::app::models::user::User;
 use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::board_url::ListQuery;
@@ -112,8 +113,8 @@ pub async fn reset_link(ctx: Ctx) -> AppResult {
     }
     let u = load(&ctx).await?;
     let list_query = lq(&ctx).to_query();
-    // 다른 운영자의 계정을 넘겨받는 통로가 되지 않게 일반 회원만 허용한다
-    if u.role == "admin" || u.status != "active" {
+    // 다른 운영자의 계정을 넘겨받는 통로가 되지 않게 일반 회원만 허용한다(발급과 한 트랜잭션에서 확인)
+    let Some(raw) = password_reset::issue_member_reset_token(&ctx.db, u.id).await? else {
         return flash_redirect(
             &ctx,
             "error",
@@ -121,8 +122,7 @@ pub async fn reset_link(ctx: Ctx) -> AppResult {
             &format!("{BASE}/{}{list_query}", u.id),
         )
         .await;
-    }
-    let raw = password_reset::issue_reset_token(&ctx.db, u.id).await?;
+    };
     let link = password_reset::reset_link(&seo::site_base_url(), &raw);
     let mut resp = ctx.view(
         "admin/members/reset_link.html",
@@ -181,7 +181,19 @@ pub async fn update(ctx: Ctx) -> AppResult {
         )
         .await;
     }
-    match member_admin::update(&ctx.db, u.id, &nickname, &role, &status).await? {
+    // 운영자 강등은 수행하는 운영자의 비밀번호를 다시 확인한다(#109)
+    let demotes = u.role == "admin" && role != "admin";
+    if demotes {
+        let actor = match actor_id(&ctx).await {
+            Some(id) => User::find(&ctx.db, id).await?,
+            None => None,
+        }
+        .ok_or((StatusCode::UNAUTHORIZED, "로그인이 필요합니다."))?;
+        if !check_current_password(&ctx, actor.id, "current_password", actor.password_hash).await? {
+            return ctx.redirect(&edit_url);
+        }
+    }
+    match member_admin::update(&ctx.db, u.id, &nickname, &role, &status, demotes).await? {
         Outcome::Done => {
             if is_self && loses_admin {
                 // 운영자 세션은 AdminFilter 가 다음 요청에서 끊는다. 사이트 첫 화면으로 보낸다
@@ -204,6 +216,16 @@ pub async fn update(ctx: Ctx) -> AppResult {
                 &ctx,
                 "error",
                 "마지막 활성 운영자는 강등하거나 비활성화할 수 없습니다.",
+                &edit_url,
+            )
+            .await
+        }
+        // 화면을 연 뒤 대상이 운영자로 바뀐 경우. 수정 화면을 다시 열면 비밀번호 칸이 나온다
+        Outcome::NeedsPassword => {
+            flash_redirect(
+                &ctx,
+                "error",
+                "운영자 역할을 해제하려면 현재 비밀번호를 입력해야 합니다.",
                 &edit_url,
             )
             .await
@@ -280,7 +302,8 @@ pub async fn withdraw(ctx: Ctx) -> AppResult {
             )
             .await
         }
-        Outcome::LastAdmin => {
+        // 강제 탈퇴는 `NeedsPassword` 를 돌려주지 않는다
+        Outcome::LastAdmin | Outcome::NeedsPassword => {
             flash_redirect(
                 &ctx,
                 "error",
