@@ -5,6 +5,7 @@ use crate::app::services::account::withdraw_user_tx;
 use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::board_url::{escape_like, ListQuery};
 use crate::app::services::db_compat::for_update;
+use crate::app::services::password_reset::invalidate_reset_tokens;
 use crate::framework::db::Db;
 use crate::framework::db::DbPool;
 use chrono::{DateTime, Utc};
@@ -109,6 +110,8 @@ pub enum Outcome {
     Withdrawn,
     /// 마지막 활성 운영자의 강등·비활성·탈퇴
     LastAdmin,
+    /// 역할이 바뀌는데 수행하는 운영자의 비밀번호를 확인하지 않았다
+    NeedsPassword,
 }
 
 /// 대상이 활성 운영자이고 다른 활성 운영자가 없으면 `true`(잠금 포함).
@@ -149,12 +152,16 @@ async fn lock_target(
 /// 닉네임·역할·상태를 수정한다. 값 검증(`role`∈member|admin, `status`∈pending|active)은 호출자 몫.
 /// 운영자 승인은 이메일 소유를 확인한 것이 아니므로 이메일 인증 시각은 건드리지 않는다. 채우면 남의
 /// 이메일로 가입해 승인받은 계정에 실제 주인의 소셜 로그인이 자동 연동된다(#103).
+/// 역할이 바뀌면 남은 재설정 링크를 같은 트랜잭션에서 무효화한다. 강등 직후 재설정 링크로 계정을
+/// 넘겨받지 못하게, 역할 변경은 호출자가 비밀번호를 다시 확인한 경우(`password_confirmed`)에만 한다. 승격도
+/// 막아야 세션만 훔친 사람이 자기 계정을 운영자로 올려 그 비밀번호로 확인을 통과하지 못한다(#109).
 pub async fn update(
     pool: &DbPool,
     user_id: i64,
     nickname: &str,
     role: &str,
     status: &str,
+    password_confirmed: bool,
 ) -> Result<Outcome, sqlx::Error> {
     let mut tx = crate::framework::dialect::begin_write(pool).await?;
     let Some((cur_role, cur_status)) = lock_target(&mut tx, user_id).await? else {
@@ -168,6 +175,9 @@ pub async fn update(
     {
         return Ok(Outcome::LastAdmin);
     }
+    if cur_role != role && !password_confirmed {
+        return Ok(Outcome::NeedsPassword);
+    }
     crate::framework::dialect::query(
         "UPDATE users SET nickname = ?, role = ?, status = ? WHERE id = ?",
     )
@@ -177,6 +187,9 @@ pub async fn update(
     .bind(user_id)
     .execute(&mut *tx)
     .await?;
+    if cur_role != role {
+        invalidate_reset_tokens(&mut tx, user_id).await?;
+    }
     tx.commit().await?;
     Ok(Outcome::Done)
 }

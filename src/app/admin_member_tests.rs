@@ -1,7 +1,7 @@
 //! 운영자 회원 관리 통합 테스트 (이슈 #81). DB 필요: login_tests.rs 와 같은 환경.
 
 use crate::app::login_tests::{add_user, with_app, with_app_exclusive, Client};
-use crate::app::services::mailer;
+use crate::app::services::{mailer, member_admin, password_reset};
 use crate::framework::db::DbPool;
 
 const PW: &str = "password123";
@@ -166,6 +166,7 @@ async fn update_nickname_role_status() {
                     ("nickname", " 바뀐이름 "),
                     ("role", "admin"),
                     ("status", "active"),
+                    ("current_password", PW),
                 ],
             )
             .await;
@@ -207,6 +208,7 @@ async fn last_admin_cannot_be_demoted_or_deactivated_or_withdrawn() {
                         ("role", role),
                         ("status", status),
                         ("confirm_self", "1"),
+                        ("current_password", PW),
                     ],
                 )
                 .await;
@@ -261,6 +263,7 @@ async fn two_active_admins_allow_demoting_one() {
                 ("nickname", "오오"),
                 ("role", "member"),
                 ("status", "active"),
+                ("current_password", PW),
             ],
         )
         .await;
@@ -288,6 +291,7 @@ async fn self_demotion_needs_confirmation() {
         // 확인하면 강등되고 운영자 세션은 끊긴다
         let mut with_confirm = body.to_vec();
         with_confirm.push(("confirm_self", "1"));
+        with_confirm.push(("current_password", PW));
         c.post(&format!("/admin/members/{me}"), &with_confirm).await;
         assert_eq!(col(&pool, me, "role").await, "member");
         assert_eq!(c.get("/admin").await.location(), Some("/admin/login"));
@@ -368,14 +372,7 @@ async fn offline_reset_link_lets_member_set_new_password_once() {
             .await;
         assert_eq!(r.status, 200);
         assert_eq!(r.cache_control.as_deref(), Some("private, no-store"));
-        let token: String = r
-            .body
-            .split_once("/password/reset?token=")
-            .expect("재설정 링크")
-            .1
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || "-_".contains(*c))
-            .collect();
+        let token = link_token(&r.body);
 
         c.post("/logout", &[]).await;
         let fields = [
@@ -435,6 +432,140 @@ async fn reset_link_does_not_exist_when_mail_works_or_for_non_admins() {
         assert_eq!(reset_tokens(&pool).await, 0);
     })
     .await;
+}
+
+/// 역할이 바뀌면 남은 링크는 못 쓴다. 역할이 그대로인 수정은 링크를 건드리지 않는다(이슈 #109).
+#[tokio::test]
+async fn role_change_invalidates_outstanding_reset_link() {
+    with_app_exclusive(|mut c, pool| async move {
+        let _offline = mailer::OfflineGuard::new();
+        setup_admin(&mut c, &pool).await;
+        let id = add_user(&pool, "m@test.dev", "active").await;
+        let path = format!("/admin/members/{id}");
+        let r = c.post(&format!("{path}/reset-link"), &[]).await;
+        let token = link_token(&r.body);
+        let before = col(&pool, id, "password_hash").await;
+
+        for (role, usable) in [("member", true), ("admin", false)] {
+            c.post(
+                &path,
+                &[
+                    ("nickname", "새이름"),
+                    ("role", role),
+                    ("status", "active"),
+                    ("current_password", PW),
+                ],
+            )
+            .await;
+            assert_eq!(col(&pool, id, "role").await, role);
+            assert_eq!(
+                password_reset::token_usable(&pool, &token).await.unwrap(),
+                usable,
+                "role={role}"
+            );
+        }
+        let fields = [
+            ("token", token.as_str()),
+            ("password", "brand-new-pw1"),
+            ("password_confirm", "brand-new-pw1"),
+        ];
+        c.fresh().post("/password/reset", &fields).await;
+        assert_eq!(col(&pool, id, "password_hash").await, before);
+    })
+    .await;
+}
+
+/// 강등 직후 재설정 링크로 계정을 넘겨받지 못하게, 강등에는 본인 비밀번호를 다시 받는다(이슈 #109).
+#[tokio::test]
+async fn demoting_an_admin_needs_the_actors_password() {
+    with_app(|mut c, pool| async move {
+        setup_admin(&mut c, &pool).await;
+        let other = make_admin(&pool, "other@test.dev").await;
+        let path = format!("/admin/members/{other}");
+        assert!(c
+            .get(&format!("{path}/edit"))
+            .await
+            .body
+            .contains("current_password"));
+        let body = [
+            ("nickname", "다른이"),
+            ("role", "member"),
+            ("status", "active"),
+        ];
+        let edit = format!("{path}/edit");
+        assert_eq!(c.post(&path, &body).await.location(), Some(edit.as_str()));
+        assert_eq!(col(&pool, other, "role").await, "admin");
+        let mut wrong = body.to_vec();
+        wrong.push(("current_password", "wrong-password"));
+        assert_eq!(c.post(&path, &wrong).await.location(), Some(edit.as_str()));
+        assert_eq!(col(&pool, other, "role").await, "admin");
+        let mut right = body.to_vec();
+        right.push(("current_password", PW));
+        assert_eq!(c.post(&path, &right).await.location(), Some(path.as_str()));
+        assert_eq!(col(&pool, other, "role").await, "member");
+    })
+    .await;
+}
+
+/// 승격에도 비밀번호를 받는다. 아니면 세션만 훔친 사람이 자기 회원 계정을 운영자로 올린 뒤 그 계정의
+/// 비밀번호로 강등 확인을 통과한다(이슈 #109).
+#[tokio::test]
+async fn promoting_a_member_needs_the_actors_password() {
+    with_app(|mut c, pool| async move {
+        setup_admin(&mut c, &pool).await;
+        let id = add_user(&pool, "m@test.dev", "active").await;
+        let path = format!("/admin/members/{id}");
+        let edit = format!("{path}/edit");
+        assert!(c.get(&edit).await.body.contains("current_password"));
+        let body = [
+            ("nickname", "회원님"),
+            ("role", "admin"),
+            ("status", "active"),
+        ];
+        assert_eq!(c.post(&path, &body).await.location(), Some(edit.as_str()));
+        assert_eq!(col(&pool, id, "role").await, "member");
+        let mut right = body.to_vec();
+        right.push(("current_password", PW));
+        assert_eq!(c.post(&path, &right).await.location(), Some(path.as_str()));
+        assert_eq!(col(&pool, id, "role").await, "admin");
+    })
+    .await;
+}
+
+/// 컨트롤러의 확인을 지나친 뒤 역할이 바뀌어도 서비스가 잠근 행으로 다시 판정한다(이슈 #109).
+#[tokio::test]
+async fn services_recheck_role_inside_the_transaction() {
+    with_app(|_c, pool| async move {
+        make_admin(&pool, "root@test.dev").await;
+        let admin = make_admin(&pool, "other@test.dev").await;
+        let pending = add_user(&pool, "p@test.dev", "pending").await;
+        let member = add_user(&pool, "m@test.dev", "active").await;
+        for id in [admin, pending, 99_999] {
+            let t = password_reset::issue_member_reset_token(&pool, id).await;
+            assert_eq!(t.unwrap(), None);
+        }
+        assert_eq!(reset_tokens(&pool).await, 0);
+        let t = password_reset::issue_member_reset_token(&pool, member).await;
+        assert!(t.unwrap().is_some());
+
+        let demote = member_admin::update(&pool, admin, "다른이", "member", "active", false).await;
+        assert_eq!(demote.unwrap(), member_admin::Outcome::NeedsPassword);
+        assert_eq!(col(&pool, admin, "role").await, "admin");
+        let promote = member_admin::update(&pool, member, "회원님", "admin", "active", false).await;
+        assert_eq!(promote.unwrap(), member_admin::Outcome::NeedsPassword);
+        assert_eq!(col(&pool, member, "role").await, "member");
+    })
+    .await;
+}
+
+/// 재설정 링크 본문에서 토큰 원문을 꺼낸다.
+fn link_token(body: &str) -> String {
+    body.split_once("/password/reset?token=")
+        .expect("재설정 링크")
+        .1
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || "-_".contains(*c))
+        .collect()
 }
 
 async fn reset_tokens(pool: &DbPool) -> i64 {
