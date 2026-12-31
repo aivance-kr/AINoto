@@ -18,6 +18,10 @@
     "allow-open-backups",
     "allow-open-backup-dir",
     "allow-copy-backup",
-    "allow-restore-backup"
+    "allow-restore-backup",
+    "allow-about",
+    "allow-open-licenses",
+    "allow-newer-release",
+    "allow-open-release"
   ]
 }

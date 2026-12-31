@@ -2,3 +2,8 @@
 spark = "run --"
 # SQLite 빌드로 같은 명령을 실행한다.
 spark-sqlite = "run --no-default-features --features sqlite --"
+
+# 윈도우 실행 파일이 VC++ 재배포 패키지 없이 돌게 한다. desktop/ 빌드에도 적용된다.
+# RUSTFLAGS 환경 변수를 주면 이 값은 무시된다.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

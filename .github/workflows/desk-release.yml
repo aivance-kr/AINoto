@@ -1,0 +1,55 @@
+name: Desk release
+
+# desk-v* 태그를 밀면 설치 파일과 체크섬을 릴리즈에 올린다 (docs/releasing.md).
+on:
+  push:
+    tags: ["desk-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag matches the version and is on main
+        run: |
+          python3 desktop/scripts/release-info.py check "$GITHUB_REF_NAME"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "main 에 없는 커밋입니다" >&2; exit 1; }
+
+  package:
+    needs: check
+    uses: ./.github/workflows/desk-package.yml
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: desk-installer
+          path: out
+
+      # TinyMCE 를 GPL 로 배포하는 조건: 실행 파일과 같은 곳에서 소스를 받을 수 있어야 한다
+      - name: Add TinyMCE source
+        run: |
+          version="$(python3 desktop/scripts/release-info.py tinymce)"
+          curl -fsSL --retry 3 -o "out/tinymce-$version-source.tar.gz" "https://github.com/tinymce/tinymce/archive/refs/tags/$version.tar.gz"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 desktop/scripts/release-info.py notes > notes.md
+          (cd out && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --prerelease --title "AINoto Desk ${GITHUB_REF_NAME#desk-v}" --notes-file notes.md
