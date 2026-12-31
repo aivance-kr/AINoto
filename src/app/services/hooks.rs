@@ -5,7 +5,7 @@
 //! - 핸들러는 컴파일 타임 정적 목록(`HANDLERS`)이다. 새 핸들러는 함수를 만들어 목록에 추가한다.
 
 use crate::app::services::webhook;
-use crate::framework::core::Ctx;
+use crate::framework::core::AppState;
 use std::future::Future;
 use std::pin::Pin;
 
@@ -17,27 +17,27 @@ pub struct Event {
 }
 
 pub type HandlerFuture<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
-/// 핸들러 함수 모양. `C` 는 실제로는 `Ctx` 이고, 테스트에서 가짜 컨텍스트를 쓰려고 제네릭으로 둔다.
+/// 핸들러 함수 모양. `C` 는 실제로는 `AppState` 이고, 테스트에서 가짜 컨텍스트를 쓰려고 제네릭으로 둔다.
 pub type Handler<C> = for<'a> fn(&'a C, &'a Event) -> HandlerFuture<'a>;
 
 /// 등록된 핸들러. 웹훅 전송(#142)이 첫 번째 핸들러다.
-pub const HANDLERS: &[Handler<Ctx>] = &[webhook_handler];
+pub const HANDLERS: &[Handler<AppState>] = &[webhook_handler];
 
-fn webhook_handler<'a>(ctx: &'a Ctx, ev: &'a Event) -> HandlerFuture<'a> {
+fn webhook_handler<'a>(state: &'a AppState, ev: &'a Event) -> HandlerFuture<'a> {
     Box::pin(async move {
-        webhook::notify(ctx, ev.name, &ev.summary, ev.data.clone()).await;
+        webhook::notify(state, ev.name, &ev.summary, ev.data.clone()).await;
         Ok(())
     })
 }
 
-/// 이벤트를 발행한다. 실패해도 호출자에게 에러를 돌려주지 않는다.
-pub async fn emit(ctx: &Ctx, name: &'static str, summary: &str, data: serde_json::Value) {
+/// 이벤트를 발행한다. 요청이 없는 크론에서도 쓰도록 `AppState` 를 받는다. 실패해도 호출자에게 에러를 돌려주지 않는다.
+pub async fn emit(state: &AppState, name: &'static str, summary: &str, data: serde_json::Value) {
     let ev = Event {
         name,
         summary: summary.to_string(),
         data,
     };
-    run(ctx, HANDLERS, &ev).await;
+    run(state, HANDLERS, &ev).await;
 }
 
 /// 주어진 핸들러를 순서대로 실행하고 성공한 개수를 돌려준다. 실패는 경고 로그만 남긴다.

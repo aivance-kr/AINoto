@@ -94,7 +94,7 @@ pub async fn delete(ctx: Ctx) -> AppResult {
         // 삭제 알림(이슈 #149): 삭제 전 공개 글만, id·제목·게시판만 담는다(본문 제외)
         if let (true, Some(b)) = (was_public, board.as_ref()) {
             hooks::emit(
-                &ctx,
+                &ctx.state,
                 webhook::POST_DELETED,
                 &post.title,
                 serde_json::json!({ "id": post.id, "title": post.title, "board": b.slug }),

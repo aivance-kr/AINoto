@@ -3,7 +3,7 @@
 
 use crate::app::jobs::webhook::WebhookJob;
 use crate::app::models::webhook::Webhook;
-use crate::framework::core::Ctx;
+use crate::framework::core::AppState;
 use crate::framework::db::Model;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
@@ -126,10 +126,10 @@ pub fn body(event: &str, summary: &str, data: serde_json::Value) -> serde_json::
 }
 
 /// 이벤트를 구독 중인 활성 웹훅마다 작업을 큐에 넣는다. 실패해도 본 동작을 막지 않는다.
-pub async fn notify(ctx: &Ctx, event: &str, summary: &str, data: serde_json::Value) {
+pub async fn notify(state: &AppState, event: &str, summary: &str, data: serde_json::Value) {
     let hooks = match Webhook::query()
         .where_eq("is_active", true)
-        .get(&ctx.db)
+        .get(&state.db)
         .await
     {
         Ok(h) => h,
@@ -147,12 +147,14 @@ pub async fn notify(ctx: &Ctx, event: &str, summary: &str, data: serde_json::Val
     }
     let payload = body(event, summary, data);
     for h in targets {
-        ctx.dispatch(WebhookJob {
-            webhook_id: h.id,
-            event: event.to_string(),
-            payload: payload.clone(),
-        })
-        .await;
+        state
+            .queue
+            .dispatch(WebhookJob {
+                webhook_id: h.id,
+                event: event.to_string(),
+                payload: payload.clone(),
+            })
+            .await;
     }
 }
 

@@ -9,6 +9,7 @@ use crate::app::services::{
     board_url::ListQuery,
     hooks,
     policy::{self, Viewer},
+    post_events,
     post_write::{self, PostInput},
     preview, scheduled_publish, seo, series, spam, upload, webhook,
 };
@@ -234,37 +235,10 @@ pub(super) async fn submit_index_now(ctx: &Ctx, board: &Board, post_id: i64) {
     }
 }
 
-/// 공개 글이면 웹훅 알림을 큐에 넣는다(이슈 #142). 비공개 게시판·비밀글·예약 글은 보내지 않는다.
-/// 페이로드에는 id·제목·URL 만 담는다(본문 제외).
-async fn notify_webhook(ctx: &Ctx, board: &Board, post_id: i64, event: &'static str) {
-    if board.perm_read != "all" {
-        return;
-    }
-    match Post::find(&ctx.db, post_id).await {
-        Ok(Some(post)) if index_now::is_public(board, &post) => {
-            let url = format!(
-                "{}/b/{}/{}",
-                crate::app::services::seo::site_base_url(),
-                board.slug,
-                post.id
-            );
-            hooks::emit(
-                ctx,
-                event,
-                &post.title,
-                serde_json::json!({ "id": post.id, "title": post.title, "url": url, "board": board.slug }),
-            )
-            .await;
-        }
-        Ok(_) => {}
-        Err(e) => tracing::warn!(error = %e, post_id, "웹훅 대상 글 조회 실패"),
-    }
-}
-
 /// 글 삭제 알림(이슈 #149). 삭제 전 공개 글만 보내고, id·제목·게시판만 담는다(본문 제외).
 async fn emit_post_deleted(ctx: &Ctx, board: &Board, post: &Post) {
     hooks::emit(
-        ctx,
+        &ctx.state,
         webhook::POST_DELETED,
         &post.title,
         serde_json::json!({ "id": post.id, "title": post.title, "board": board.slug }),
@@ -349,7 +323,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
     seo::forget_caches(&ctx).await;
     board_search::forget_board_caches(&ctx, board.id).await;
     submit_index_now(&ctx, &board, post_id).await;
-    notify_webhook(&ctx, &board, post_id, webhook::POST_CREATED).await;
+    post_events::created(&ctx.state, &board, post_id).await;
     ctx.session
         .set_flashdata("success", "글을 등록했습니다.")
         .await?;
@@ -442,7 +416,11 @@ pub async fn update(ctx: Ctx) -> AppResult {
     seo::forget_caches(&ctx).await;
     board_search::forget_board_caches(&ctx, board.id).await;
     submit_index_now(&ctx, &board, post.id).await;
-    notify_webhook(&ctx, &board, post.id, webhook::POST_UPDATED).await;
+    // 예약을 지워 바로 공개한 글은 스캔이 찾지 못하므로 여기서 보낸다(이슈 #126)
+    if post.published_at.is_some() {
+        post_events::created(&ctx.state, &board, post.id).await;
+    }
+    post_events::updated(&ctx.state, &board, post.id).await;
     ctx.session
         .set_flashdata("success", "글을 수정했습니다.")
         .await?;

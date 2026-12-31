@@ -466,3 +466,139 @@ async fn admin_crud_validates_and_hides_secret() {
     })
     .await;
 }
+
+/// 캐시가 빈(=재시작 직후) 상태로 예약 발행 스캔을 한 번 돌린다.
+async fn scan(pool: &DbPool) {
+    let state = crate::framework::core::AppState {
+        view_dir: "views".into(),
+        db: pool.clone(),
+        realtime: crate::framework::realtime::RealtimeHub::new(16),
+        queue: crate::framework::worker::JobQueue::new(pool.clone()),
+        cache: crate::framework::cache::Cache::memory(),
+    };
+    crate::app::services::scheduled_publish::publish_due(&state)
+        .await
+        .unwrap();
+}
+
+/// 글의 예약 시각을 지금에서 `offset_secs` 떨어진 시각으로 바꾼다(음수면 이미 공개됨).
+async fn set_schedule(pool: &DbPool, offset_secs: i64) {
+    let t = chrono::Utc::now() + chrono::Duration::seconds(offset_secs);
+    crate::framework::dialect::query("UPDATE posts SET published_at = ?")
+        .bind(crate::app::services::db_compat::db_time(t))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+const SCHEDULED: &[(&str, &str)] = &[
+    ("published_field", "1"),
+    ("published_at", "2037-01-01T09:00"),
+];
+
+async fn events(pool: &DbPool) -> Vec<String> {
+    jobs(pool)
+        .await
+        .iter()
+        .map(|j| j["event"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn scheduled_post_sends_created_once_when_it_becomes_public() {
+    with_app(|c, pool| async move {
+        add_user(&pool, "u@test.dev", "active").await;
+        add_board(&pool, "all").await;
+        add_hook(&pool, "post.created", true).await;
+        let mut u = c.fresh();
+        login(&mut u, "u@test.dev").await;
+        write(&mut u, SCHEDULED).await;
+        scan(&pool).await;
+        assert!(jobs(&pool).await.is_empty(), "공개 전에는 보내지 않는다");
+
+        set_schedule(&pool, -30).await;
+        scan(&pool).await;
+        // 재시작으로 스캔 시각을 잃어 같은 구간을 다시 훑어도 한 번만 보낸다
+        scan(&pool).await;
+        let j = jobs(&pool).await;
+        assert_eq!(j.len(), 1);
+        assert_eq!(j[0]["event"], "post.created");
+        let p = &j[0]["payload"];
+        assert_eq!(p["data"]["title"], "새 글 제목");
+        assert_eq!(p["data"]["board"], "free");
+        assert!(p["data"]["url"].as_str().unwrap().contains("/b/free/"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn post_sent_at_store_is_not_sent_again_by_scan() {
+    with_app(|c, pool| async move {
+        add_user(&pool, "u@test.dev", "active").await;
+        add_board(&pool, "all").await;
+        add_hook(&pool, "post.created", true).await;
+        let mut u = c.fresh();
+        login(&mut u, "u@test.dev").await;
+        write(&mut u, &[]).await;
+        assert_eq!(jobs(&pool).await.len(), 1);
+        // 공개했던 글을 다시 예약으로 돌렸다가 그 시각이 지난 경우
+        set_schedule(&pool, -30).await;
+        scan(&pool).await;
+        assert_eq!(jobs(&pool).await.len(), 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn scheduled_post_on_private_board_is_never_sent() {
+    with_app(|c, pool| async move {
+        add_user(&pool, "u@test.dev", "active").await;
+        add_board(&pool, "member").await;
+        add_hook(&pool, "post.created", true).await;
+        let mut u = c.fresh();
+        login(&mut u, "u@test.dev").await;
+        write(&mut u, SCHEDULED).await;
+        set_schedule(&pool, -30).await;
+        scan(&pool).await;
+        // 나중에 게시판을 공개로 바꿔도 지난 글이 새 글로 쏟아지지 않는다
+        crate::framework::dialect::query("UPDATE boards SET perm_read = 'all'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        scan(&pool).await;
+        assert!(jobs(&pool).await.is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn clearing_schedule_by_edit_sends_created_once() {
+    with_app(|c, pool| async move {
+        add_user(&pool, "u@test.dev", "active").await;
+        add_board(&pool, "all").await;
+        add_hook(&pool, "post.created,post.updated", true).await;
+        let mut u = c.fresh();
+        login(&mut u, "u@test.dev").await;
+        write(&mut u, SCHEDULED).await;
+        let id: i64 = crate::framework::dialect::query_scalar("SELECT id FROM posts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let form = [
+            ("title", "새 글 제목"),
+            ("content", "<p>본문</p>"),
+            ("published_field", "1"),
+            ("published_at", ""),
+        ];
+        for _ in 0..2 {
+            let r = u.post(&format!("/b/free/{id}/edit"), &form).await;
+            assert!(r.location().is_some(), "수정 실패: {}", r.status);
+        }
+        scan(&pool).await;
+        assert_eq!(
+            events(&pool).await,
+            ["post.created", "post.updated", "post.updated"]
+        );
+    })
+    .await;
+}
