@@ -3,8 +3,8 @@
     python desktop/scripts/collect-sidecars.py            # 배포용
     python desktop/scripts/collect-sidecars.py --debug    # 빠른 확인용
 
-모은 뒤 desktop/app 에서 `cargo tauri build --no-bundle --config tauri.sidecar.conf.json` 을 실행하면
-Desk 실행 파일과 같은 폴더에 놓인다.
+모은 뒤 윈도우의 desktop/app 에서 `cargo tauri build --config tauri.sidecar.conf.json` 을 실행하면
+설치 파일이 desktop/target/release/bundle/nsis/ 에 생긴다.
 """
 
 import json

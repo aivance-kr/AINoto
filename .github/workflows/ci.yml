@@ -287,3 +287,8 @@ jobs:
       - name: Smoke (launch → single instance)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python scripts/app-smoke.py target/debug/ainoto-desk.exe
+
+  # 설치 파일은 배포용 빌드라 오래 걸려 수동 실행 때만 만든다. 릴리즈할 때는 desk-release.yml 이 만든다.
+  desk-package:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/desk-package.yml
