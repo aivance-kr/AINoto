@@ -52,10 +52,17 @@ def install(setup, app):
     expect(all((app / name).is_file() for name in EXES), "실행 파일이 설치됨")
 
 
+def uninstaller_is_running():
+    tasks = subprocess.run(["tasklist", "/fo", "csv", "/nh"], check=True, stdout=subprocess.PIPE).stdout
+    return b'"un_' in tasks.lower()
+
+
 def uninstall(app, *args):
-    # 제거 프로그램은 임시 폴더에 자신을 복사해 이어서 실행하므로 끝날 때까지 따로 기다린다
+    # 제거 프로그램은 임시 폴더에 자신을 Un_A.exe 같은 이름으로 복사해 이어서 실행한다.
+    # uninstall.exe 를 지운 뒤에 바로가기와 데이터를 다루므로 그 프로세스가 끝날 때까지 기다려야 한다
     subprocess.run([app / "uninstall.exe", "/S", *args], check=True, timeout=60)
     wait_until(lambda: not (app / "uninstall.exe").exists(), "앱이 제거됨")
+    wait_until(lambda: not uninstaller_is_running(), "제거 프로그램이 끝남")
 
 
 def main():
@@ -66,7 +73,8 @@ def main():
         sys.exit(f"이미 데이터가 있어 돌리지 않는다: {DATA}")
 
     with tempfile.TemporaryDirectory(prefix="desk-", ignore_cleanup_errors=True) as temp:
-        app = Path(temp) / "홍 길동" / "AINoto Desk"
+        # 러너의 임시 폴더는 짧은 이름(RUNNER~1)이라 바로가기에 적힌 경로와 달라진다
+        app = Path(temp).resolve() / "홍 길동" / "AINoto Desk"
         install(setup, app)
         expect(all((app / "licenses" / name).is_file() for name in LICENSES), "라이선스 고지가 설치됨")
         expect(all(path.is_file() for path in SHORTCUTS), "시작 메뉴·바탕화면 바로가기")
@@ -85,15 +93,17 @@ def main():
         expect(KEEP.read_text(encoding="utf-8") == "그대로", "업그레이드 뒤 데이터가 그대로")
 
         uninstall(app)
-        expect(not any(path.exists() for path in SHORTCUTS), "바로가기가 지워짐")
+        left = [str(path) for path in SHORTCUTS if path.exists()]
+        expect(not left, f"바로가기가 지워짐 {left or ''}")
         expect(KEEP.read_text(encoding="utf-8") == "그대로", "제거해도 데이터가 남음")
 
         install(setup, app)
         uninstall(app, "/DELETEAPPDATA")
-        wait_until(lambda: not DATA.exists(), "데이터까지 지우기를 고르면 지워짐")
+        expect(not DATA.exists(), "데이터까지 지우기를 고르면 지워짐")
     print("설치 파일 확인 통과")
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     main()
