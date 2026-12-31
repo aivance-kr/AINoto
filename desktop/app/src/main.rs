@@ -38,12 +38,27 @@ fn stop(supervisor: tauri::State<Supervisor>) {
 
 #[tauri::command]
 fn open_board(app: AppHandle) -> Result<(), String> {
+    open_page(&app, State::On, "/")
+}
+
+#[tauri::command]
+fn open_login(app: AppHandle) -> Result<(), String> {
+    open_page(&app, State::On, "/admin/login")
+}
+
+#[tauri::command]
+fn open_setup(app: AppHandle) -> Result<(), String> {
+    open_page(&app, State::Installing, "/setup")
+}
+
+/// 서버(또는 인스톨러)가 `state` 일 때만 기본 브라우저로 연다.
+fn open_page(app: &AppHandle, state: State, path: &str) -> Result<(), String> {
     let status = app.state::<Supervisor>().status();
-    let (State::On, Some(port)) = (status.state, status.port) else {
-        return Err("서버가 켜져 있을 때 열 수 있습니다.".into());
+    let Some(port) = status.port.filter(|_| status.state == state) else {
+        return Err("아직 열 수 없습니다. 준비가 끝난 뒤 다시 눌러 주세요.".into());
     };
     app.opener()
-        .open_url(format!("http://127.0.0.1:{port}/"), None::<&str>)
+        .open_url(format!("http://127.0.0.1:{port}{path}"), None::<&str>)
         .map_err(|e| format!("브라우저를 열지 못했습니다: {e}"))
 }
 
@@ -72,15 +87,27 @@ fn main() {
         }))
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            status, start, stop, open_board, read_log
+            status, start, stop, open_setup, open_login, open_board, read_log
         ])
         .setup(|app| {
             build_tray(app.handle())?;
             let handle = app.handle().clone();
+            let mut opened = None;
             let supervisor = Supervisor::new(config(app.handle())?, move |status| {
                 // 기다리지 않고 맡기기만 한다. 끝낼 때는 메인 스레드가 감독을 기다려 서로 멈출 수 있다
                 let (app, status) = (handle.clone(), status.clone());
-                let _ = handle.run_on_main_thread(move || show_status(&app, &status));
+                // 설치 코드가 나왔으면 인스톨러가 요청을 받는 중이다. 설치마다 한 번만 연다
+                let open = status.setup_code.is_some() && opened != status.pid;
+                if open {
+                    opened = status.pid;
+                }
+                let _ = handle.run_on_main_thread(move || {
+                    show_status(&app, &status);
+                    if open {
+                        // 실패해도 화면의 "설치 화면 열기"로 다시 열 수 있다
+                        let _ = open_setup(app);
+                    }
+                });
             });
             show_status(app.handle(), &supervisor.status());
             app.manage(supervisor);
@@ -128,6 +155,10 @@ fn config(app: &AppHandle) -> Result<Config, Box<dyn std::error::Error>> {
         paths: Paths::new(&home, data_dir),
         server: Program {
             path: bin_dir.join(format!("ainoto{}", std::env::consts::EXE_SUFFIX)),
+            args: Vec::new(),
+        },
+        installer: Program {
+            path: bin_dir.join(format!("ainoto-install{}", std::env::consts::EXE_SUFFIX)),
             args: Vec::new(),
         },
         stop_helper: Program {
@@ -219,16 +250,18 @@ fn show_status(app: &AppHandle, status: &Status) {
 }
 
 fn can_start(status: &Status) -> bool {
-    !status.active && status.state != State::NotInstalled
+    // 설치는 안내가 있는 창에서 시작한다
+    !status.active && status.installed
 }
 
 fn can_stop(status: &Status) -> bool {
-    status.active && status.state != State::Stopping
+    status.active && status.installed && status.state != State::Stopping
 }
 
 fn label(state: State) -> &'static str {
     match state {
         State::NotInstalled => "설치 전",
+        State::Installing => "설치 중",
         State::Off => "꺼짐",
         State::Starting => "시작 중",
         State::On => "켜짐",
@@ -240,7 +273,9 @@ fn label(state: State) -> &'static str {
 fn icon(state: State) -> Image<'static> {
     match state {
         State::NotInstalled | State::Off => include_image!("icons/tray-off.png"),
-        State::Starting | State::Stopping => include_image!("icons/tray-busy.png"),
+        State::Installing | State::Starting | State::Stopping => {
+            include_image!("icons/tray-busy.png")
+        }
         State::On => include_image!("icons/tray-on.png"),
         State::Error => include_image!("icons/tray-error.png"),
     }

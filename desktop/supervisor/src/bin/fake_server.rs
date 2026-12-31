@@ -1,5 +1,5 @@
 //! 감독 테스트용 가짜 서버. 배포물에 넣지 않는다.
-//! serve | crash | stubborn | host <home> | ctrl-c <pid>
+//! serve | crash | stubborn | install | install-stuck | silent | host <home> | ctrl-c <pid>
 
 use desk_supervisor::{settings::Paths, Config, Program, State, Supervisor, Timing};
 use std::io::{Read, Write};
@@ -18,6 +18,9 @@ fn main() {
             ignore_stop();
             serve()
         }
+        "install" => install(&args[1..], true),
+        "install-stuck" => install(&args[1..], false),
+        "silent" => std::thread::sleep(Duration::from_secs(60)),
         "host" => host(&args[1]),
         "ctrl-c" => desk_supervisor::send_ctrl_c(args[1].parse().unwrap()).unwrap(),
         other => panic!("모르는 동작: {other}"),
@@ -43,6 +46,28 @@ fn serve() {
     }
 }
 
+/// 요청을 한 번 받으면 `.env` 를 만든다. `exit` 가 아니면 브라우저가 연결을 붙든 것처럼 계속 떠 있다.
+fn install(args: &[String], exit: bool) {
+    println!("args={}", args.join(" "));
+    let option = |name: &str| {
+        let i = args.iter().position(|a| a == name).unwrap();
+        args[i + 1].clone()
+    };
+    let port = option("--port");
+    let listener = TcpListener::bind(format!("{}:{port}", option("--host"))).unwrap();
+    println!("  설치 코드: feedc0de");
+    for stream in listener.incoming() {
+        // 연결만 해 보는 확인은 넘긴다
+        if stream.unwrap().read(&mut [0; 1024]).unwrap_or(0) == 0 {
+            continue;
+        }
+        std::fs::write(".env", format!("APP_PORT={port}\n")).unwrap();
+        if exit {
+            return;
+        }
+    }
+}
+
 fn ignore_stop() {
     // SAFETY: 이 프로세스의 신호 처리만 바꾼다
     #[cfg(unix)]
@@ -65,6 +90,7 @@ fn host(home: &str) {
         Config {
             paths: Paths::new(home.as_ref(), None),
             server: me("serve"),
+            installer: me("install"),
             stop_helper: me("ctrl-c"),
             timing: Timing {
                 poll: Duration::from_millis(50),
