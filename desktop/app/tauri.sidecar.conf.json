@@ -1,0 +1,41 @@
+{
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "aivance",
+    "copyright": "Apache-2.0. TinyMCE: GPL-3.0",
+    "licenseFile": "licenses/NOTICE.txt",
+    "externalBin": [
+      "binaries/ainoto",
+      "binaries/ainoto-install",
+      "binaries/ainoto-restore"
+    ],
+    "resources": {
+      "licenses/NOTICE.txt": "licenses/NOTICE.txt",
+      "licenses/GPL-3.0.txt": "licenses/GPL-3.0.txt",
+      "binaries/licenses/Rust-licenses.txt": "licenses/Rust-licenses.txt",
+      "binaries/licenses/Rust-library-COPYRIGHT.html": "licenses/Rust-library-COPYRIGHT.html",
+      "../../LICENSE": "licenses/AINoto-LICENSE.txt",
+      "../../public/vendor/tinymce/license.md": "licenses/TinyMCE-license.md",
+      "../../public/vendor/tinymce/notices.txt": "licenses/TinyMCE-notices.txt",
+      "../../public/vendor/fonts/LICENSE-Pretendard.txt": "licenses/LICENSE-Pretendard.txt",
+      "../../public/vendor/fonts/LICENSE-NotoSerifKR.txt": "licenses/LICENSE-NotoSerifKR.txt",
+      "../../public/vendor/fonts/LICENSE-IBMPlexMono.txt": "licenses/LICENSE-IBMPlexMono.txt"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Korean"
+        ],
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "windows/hooks.nsh"
+      }
+    }
+  }
+}

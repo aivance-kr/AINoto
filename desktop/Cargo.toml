@@ -1,0 +1,16 @@
+# AINoto Desk (이슈 #98). 서버 빌드에 Tauri 의존성이 들어가지 않게 저장소 루트와 워크스페이스를 나눈다.
+[workspace]
+resolver = "2"
+members = ["supervisor", "app"]
+
+[workspace.package]
+version = "0.2.0-beta.1"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/aivance-kr/AINoto"
+rust-version = "1.94"
+publish = false
+
+[profile.release]
+lto = "thin"
+strip = true

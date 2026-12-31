@@ -242,6 +242,7 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .get("/members/:id", am::show)
                 .get("/members/:id/edit", am::edit_form)
                 .post("/members/:id", am::update)
+                .post("/members/:id/reset-link", am::reset_link)
                 .get("/members/:id/withdraw", am::withdraw_form)
                 .post("/members/:id/withdraw", am::withdraw)
                 // 플러그인 관리 (이슈 #115). 정적 경로(/plugins/new)가 `:id` 보다 우선한다
@@ -357,21 +358,31 @@ async fn main() {
             tracing::error!(".env 가 없습니다. 이 디렉터리에서 ainoto-install 을 먼저 실행하세요");
             std::process::exit(1);
         }
+        // 데스크톱 프로필은 프록시 없는 HTTP 로만 쓴다
+        if let Err(e) = app::services::env_profile::check_desktop(
+            &config.app_env,
+            config.session_secure,
+            config.trust_proxy,
+            config.force_https,
+        ) {
+            tracing::error!(error = %e, "데스크톱 환경 설정 오류");
+            std::process::exit(1);
+        }
         // 운영에서 SMTP 미설정이면 부팅 거부 (routes()에는 부수효과를 두지 않으므로 여기서 한다)
         if let Err(e) = app::services::mailer::init(config) {
             tracing::error!(error = %e, "메일러 초기화 실패");
             std::process::exit(1);
         }
-        // 조회수 해시 salt: production 에서 기본값이면 부팅 거부
-        let is_prod = std::env::var("APP_ENV").is_ok_and(|v| v.eq_ignore_ascii_case("production"));
+        // 조회수 해시 salt: production·desktop 에서 기본값이면 부팅 거부
+        let strict = app::services::env_profile::requires_secrets(&config.app_env);
         if let Err(e) =
-            app::services::view_count::check_salt(is_prod, &app::services::view_count::salt())
+            app::services::view_count::check_salt(strict, &app::services::view_count::salt())
         {
             tracing::error!(error = %e, "조회수 salt 설정 오류");
             std::process::exit(1);
         }
-        // TOTP 시크릿 암호화 키: production 에서 없거나 32바이트가 아니면 부팅 거부
-        if let Err(e) = app::services::admin_totp::check_key(is_prod) {
+        // TOTP 시크릿 암호화 키: production·desktop 에서 없거나 32바이트가 아니면 부팅 거부
+        if let Err(e) = app::services::admin_totp::check_key(strict) {
             tracing::error!(error = %e, "TOTP 암호화 키 설정 오류");
             std::process::exit(1);
         }
@@ -404,6 +415,7 @@ async fn main() {
         app::filters::site_sync::mark_synced();
         // 뷰 전역 번역 함수 t() (이슈 #147)
         app::services::i18n::register();
+        app::services::mailer::register_view();
         // 크론은 routes() 가 아니라 여기서 등록한다(routes() 는 부수효과 금지)
         let scheduler = Scheduler::new()
             .cron(

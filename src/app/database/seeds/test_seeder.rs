@@ -4,6 +4,7 @@
 //! 멱등: 계정은 INSERT IGNORE, 글은 시드 게시판의 부족분만 채운다.
 //! 운영 환경(`APP_ENV=production`)에서는 실행을 거부한다.
 
+use crate::app::services::env_profile::requires_secrets;
 use crate::framework::core::AppError;
 use crate::framework::db::Db;
 use crate::framework::db::DbPool;
@@ -75,7 +76,7 @@ fn db_err(what: &str, e: sqlx::Error) -> AppError {
 }
 
 pub async fn run(db: &DbPool) -> Result<(), AppError> {
-    if std::env::var("APP_ENV").is_ok_and(|v| v == "production") {
+    if std::env::var("APP_ENV").is_ok_and(|v| requires_secrets(&v)) {
         return Err(AppError::msg(
             "운영 환경에서는 TestSeeder 를 실행할 수 없습니다",
         ));

@@ -291,4 +291,4 @@ AINoto 자체 코드는 [Apache License 2.0](LICENSE) 을 따릅니다. 함께 �
 | [TinyMCE](public/vendor/tinymce/license.md) (글쓰기 에디터) | GPL-2.0 이상 또는 Tiny 상용 라이선스. 이 저장소는 GPL 로 사용 |
 | 글꼴 [Pretendard](public/vendor/fonts/LICENSE-Pretendard.txt) · [Noto Serif KR](public/vendor/fonts/LICENSE-NotoSerifKR.txt) · [IBM Plex Mono](public/vendor/fonts/LICENSE-IBMPlexMono.txt) | SIL Open Font License 1.1 |
 
-> TinyMCE 는 빌드할 때 실행 파일에 포함됩니다. 빌드한 바이너리를 배포하려면 GPL 조건도 확인하세요.
+> TinyMCE 는 빌드할 때 실행 파일에 포함됩니다. 빌드한 바이너리를 배포하려면 GPL 조건도 확인하세요. [AINoto Desk](docs/desk.md) 설치 파일은 TinyMCE 소스를 같은 릴리즈에 함께 올립니다.

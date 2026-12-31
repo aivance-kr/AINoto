@@ -1,0 +1,23 @@
+[package]
+name = "ainoto-desk"
+description = "윈도우 PC 에서 AINoto 게시판 서버를 켜고 끄는 트레이 앱"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+desk-supervisor = { path = "../supervisor" }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2.7"
+tauri-plugin-dialog = "2.7"
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = "2.5"

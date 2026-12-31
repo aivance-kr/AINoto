@@ -107,7 +107,7 @@ pub fn key() -> Result<[u8; 32], String> {
 fn parse_key(raw: Option<&str>, strict: bool) -> Result<[u8; 32], String> {
     match raw.map(str::trim).filter(|s| !s.is_empty()) {
         None if !strict => Ok(DEV_KEY),
-        None => Err(format!("production 에서는 {KEY_ENV} 가 필요합니다.")),
+        None => Err(format!("운영·데스크톱 환경에서는 {KEY_ENV} 가 필요합니다.")),
         Some(s) => STANDARD
             .decode(s)
             .ok()
@@ -116,9 +116,9 @@ fn parse_key(raw: Option<&str>, strict: bool) -> Result<[u8; 32], String> {
     }
 }
 
-/// production 에서 키가 없거나 형식이 틀리면 오류(부팅 거부용).
-pub fn check_key(is_production: bool) -> Result<(), String> {
-    parse_key(std::env::var(KEY_ENV).ok().as_deref(), is_production).map(|_| ())
+/// production·desktop 에서 키가 없거나 형식이 틀리면 오류(부팅 거부용).
+pub fn check_key(strict: bool) -> Result<(), String> {
+    parse_key(std::env::var(KEY_ENV).ok().as_deref(), strict).map(|_| ())
 }
 
 /// (암호문 base64, nonce hex 24자)

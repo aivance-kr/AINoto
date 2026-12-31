@@ -1,0 +1,67 @@
+name: Desk package
+
+# AINoto Desk 설치 파일을 만들고 실제로 설치해 본다 (이슈 #113).
+# 릴리즈(desk-release.yml)와 CI 수동 실행(ci.yml)이 함께 쓴다.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # RUSTFLAGS 를 넣지 않는다. 넣으면 .cargo/config.toml 의 정적 CRT 설정이 무시된다
+
+jobs:
+  package:
+    name: windows (desk installer)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          workspaces: |
+            .
+            desktop
+
+      # 설치 템플릿이 CLI 에 들어 있으므로 버전을 고정한다. 올리면 windows/hooks.nsh 의 변수 이름을 다시 확인한다
+      - name: Install Tauri CLI
+        run: npm install --global @tauri-apps/cli@2.13.0
+
+      - name: Build server binaries
+        run: python desktop/scripts/collect-sidecars.py
+
+      - name: Build installer
+        # PowerShell 로 실행하면 `--` 가 사라져 cargo 에 인자를 넘기지 못한다
+        shell: bash
+        working-directory: desktop/app
+        run: tauri build --config tauri.sidecar.conf.json -- --locked
+
+      - name: Collect installer
+        shell: bash
+        run: |
+          mkdir out
+          version="$(python desktop/scripts/release-info.py version)"
+          cp desktop/target/release/bundle/nsis/*-setup.exe "out/AINoto-Desk-$version-x64-setup.exe"
+          ls -l out
+
+      - name: Smoke (install → serve → upgrade → uninstall)
+        shell: bash
+        run: python desktop/scripts/installer-smoke.py out/*-setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desk-installer
+          path: out/
+          if-no-files-found: error
+          retention-days: 7

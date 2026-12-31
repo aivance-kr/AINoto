@@ -2,6 +2,7 @@
 {% block title %}회원가입 · {{ app_name }}{% endblock %}
 {% block content %}
 <h1>회원가입</h1>
+{% if mail_offline() %}<p>가입을 신청하면 운영자가 승인한 뒤 로그인할 수 있습니다.</p>{% endif %}
 <form class="form" action="/register" method="POST" novalidate>
     {{ csrf_field() | safe }}
     <div class="field">
@@ -27,7 +28,7 @@
     {% include "_antispam.html" %}
     <button type="submit" class="btn">가입하기</button>
 </form>
-<p><a href="/verify-email/resend">인증 메일을 받지 못하셨나요?</a></p>
+{% if not mail_offline() %}<p><a href="/verify-email/resend">인증 메일을 받지 못하셨나요?</a></p>{% endif %}
 {% if social_providers %}
 <div class="social-login">
     {% for p in social_providers %}<a class="btn btn-secondary" href="{{ p.href }}">{{ p.label }}로 계속하기</a>

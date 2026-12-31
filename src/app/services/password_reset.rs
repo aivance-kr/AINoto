@@ -1,6 +1,7 @@
 //! 비밀번호 찾기·재설정 도메인 로직 (TRD §5.3).
 //! 토큰 원문은 메일에만 담고 DB 에는 SHA-256 해시만 저장한다. 1시간·1회용.
 
+use super::db_compat::for_update;
 use super::email_verification::{generate_token, hash_token};
 use crate::framework::db::Db;
 use crate::framework::db::DbPool;
@@ -22,9 +23,37 @@ pub struct ResetTarget {
 
 /// 이전 미사용 재설정 토큰을 무효화하고 새 토큰을 발급한다. 원문을 돌려준다(메일용).
 pub async fn issue_reset_token(pool: &DbPool, user_id: i64) -> Result<String, sqlx::Error> {
-    let raw = generate_token();
     let mut tx = crate::framework::dialect::begin_write(pool).await?;
-    invalidate_reset_tokens(&mut tx, user_id).await?;
+    let raw = issue_tx(&mut tx, user_id).await?;
+    tx.commit().await?;
+    Ok(raw)
+}
+
+/// 운영자가 대신 만드는 재설정 토큰. 활성 일반 회원이 아니면 `None`(발급하지 않음).
+/// 회원 행을 잠근 채 역할 확인과 발급을 한 트랜잭션으로 처리해, 그 사이의 승격과 겹치지 않는다(#109).
+pub async fn issue_member_reset_token(
+    pool: &DbPool,
+    user_id: i64,
+) -> Result<Option<String>, sqlx::Error> {
+    let mut tx = crate::framework::dialect::begin_write(pool).await?;
+    let row: Option<(String, String)> = crate::framework::dialect::query_as(concat!(
+        "SELECT role, status FROM users WHERE id = ?",
+        for_update!()
+    ))
+    .bind(user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if !row.is_some_and(|(role, status)| role == "member" && status == "active") {
+        return Ok(None);
+    }
+    let raw = issue_tx(&mut tx, user_id).await?;
+    tx.commit().await?;
+    Ok(Some(raw))
+}
+
+async fn issue_tx(tx: &mut sqlx::Transaction<'_, Db>, user_id: i64) -> Result<String, sqlx::Error> {
+    let raw = generate_token();
+    invalidate_reset_tokens(tx, user_id).await?;
     crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO email_tokens (user_id, kind, token_hash, expires_at) \
          VALUES (?, 'reset', ?, {iv0})",
@@ -33,13 +62,13 @@ pub async fn issue_reset_token(pool: &DbPool, user_id: i64) -> Result<String, sq
     .bind(user_id)
     .bind(hash_token(&raw))
     .bind(i64::from(RESET_TTL_HOURS))
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
     Ok(raw)
 }
 
-async fn invalidate_reset_tokens(
+/// 남은 미사용 재설정 토큰을 무효화한다(커밋은 호출자).
+pub async fn invalidate_reset_tokens(
     tx: &mut sqlx::Transaction<'_, Db>,
     user_id: i64,
 ) -> Result<(), sqlx::Error> {
@@ -99,6 +128,18 @@ pub async fn reset_password(
     }
     let hash = hash_token(raw);
     let mut tx = crate::framework::dialect::begin_write(pool).await?;
+    // 역할 변경과 같은 순서(회원 행 → 토큰)로 잠가 교착을 피한다. 토큰 상태는 잠근 뒤 UPDATE 로 판정한다
+    let user_id: Option<i64> = crate::framework::dialect::query_scalar(concat!(
+        "SELECT id FROM users WHERE id = \
+         (SELECT user_id FROM email_tokens WHERE token_hash = ? AND kind = 'reset')",
+        for_update!()
+    ))
+    .bind(&hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(user_id) = user_id else {
+        return Ok(false);
+    };
     let used = crate::framework::dialect::query(sqlx::AssertSqlSafe(format!(
         "UPDATE email_tokens SET used_at = {UTC_NOW} \
          WHERE token_hash = ? AND kind = 'reset' AND used_at IS NULL AND expires_at > {UTC_NOW}"
@@ -109,12 +150,6 @@ pub async fn reset_password(
     if used.rows_affected() != 1 {
         return Ok(false);
     }
-    let (user_id,): (i64,) = crate::framework::dialect::query_as(
-        "SELECT user_id FROM email_tokens WHERE token_hash = ?",
-    )
-    .bind(&hash)
-    .fetch_one(&mut *tx)
-    .await?;
     let changed = crate::framework::dialect::query(
         "UPDATE users SET password_hash = ? WHERE id = ? AND status = 'active'",
     )
@@ -132,11 +167,16 @@ pub async fn reset_password(
 }
 
 /// 재설정 메일 제목·본문. 링크 외 민감 정보는 담지 않는다.
-pub fn reset_mail(base_url: &str, nickname: &str, raw: &str) -> (String, String) {
-    let link = format!(
+/// 재설정 화면 주소. 토큰이 들어 있으므로 로그에 남기지 않는다.
+pub fn reset_link(base_url: &str, raw: &str) -> String {
+    format!(
         "{}/password/reset?token={raw}",
         base_url.trim_end_matches('/')
-    );
+    )
+}
+
+pub fn reset_mail(base_url: &str, nickname: &str, raw: &str) -> (String, String) {
+    let link = reset_link(base_url, raw);
     (
         "[AINoto] 비밀번호 재설정 안내".to_string(),
         format!(

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AINoto Desk</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>게시판 서버</h1>
+    <p id="state" role="status"><span id="dot" aria-hidden="true"></span><span id="label">확인 중</span></p>
+    <p id="detail"></p>
+    <p id="restored" class="hint" hidden></p>
+    <p id="sleep" class="hint" hidden></p>
+    <p id="update" class="hint" hidden>새 버전 <span id="new-version"></span> 이 나왔습니다. <button id="open-release" type="button">릴리즈 페이지 열기</button></p>
+    <section id="setup" aria-label="설치 방법" hidden>
+      <ol>
+        <li>아래 설치 코드를 복사해 붙여 넣습니다.</li>
+        <li>사이트명과 운영자로 쓸 이메일·비밀번호를 정합니다.</li>
+        <li>설치를 누르면 게시판이 저절로 켜집니다.</li>
+      </ol>
+      <div class="code">
+        <span>설치 코드</span>
+        <code id="code"></code>
+        <button id="copy" type="button">복사</button>
+      </div>
+    </section>
+    <div class="actions">
+      <button id="use-port" class="primary" type="button" hidden></button>
+      <button id="start" class="primary" type="button" hidden>켜기</button>
+      <button id="open-setup" class="primary" type="button" hidden>설치 화면 열기</button>
+      <button id="login" class="primary" type="button" hidden>운영자 로그인</button>
+      <button id="open" type="button" hidden>게시판 열기</button>
+      <button id="stop" type="button" hidden>끄기</button>
+      <button id="toggle-backup" type="button" aria-expanded="false" aria-controls="backup">백업·복원</button>
+      <button id="toggle-settings" type="button" aria-expanded="false" aria-controls="settings">설정</button>
+      <button id="toggle-about" type="button" aria-expanded="false" aria-controls="about">정보</button>
+      <button id="toggle-log" type="button" aria-expanded="false" aria-controls="log">로그 보기</button>
+    </div>
+    <p id="error" role="alert"></p>
+    <section id="ask" class="panel" aria-label="서비스 주소 확인" hidden>
+      <p>서비스 주소가 지금 접속 주소와 다릅니다. <strong id="new-base-url"></strong> 로 바꿀까요? 켜져 있으면 게시판을 다시 시작합니다.</p>
+      <p class="hint">메일 링크와 소셜 로그인이 서비스 주소를 씁니다. 소셜 로그인을 쓰면 제공자에 등록한 콜백 주소도 고쳐야 합니다.</p>
+      <div class="row">
+        <button id="base-url-yes" class="primary" type="button">바꾸기</button>
+        <button id="base-url-no" type="button">그대로 두기</button>
+      </div>
+    </section>
+    <section id="share" class="panel" aria-label="다른 기기에서 접속" hidden>
+      <div id="qr" role="img" aria-label="접속 주소 QR 코드"></div>
+      <div>
+        <p>같은 와이파이에 연결한 기기에서 여세요.</p>
+        <p><strong id="url"></strong></p>
+        <p id="pc" class="hint">안 되면 <span id="pc-url"></span> (기기에 따라 열리지 않을 수 있음)</p>
+        <label id="address-row">주소 고르기 <select id="address"></select></label>
+      </div>
+    </section>
+    <p id="no-network" class="hint" hidden>연결된 와이파이나 공유기를 찾지 못했습니다. 네트워크 연결을 확인하세요.</p>
+    <section id="backup" aria-label="백업·복원" hidden>
+      <div class="row">
+        <button id="open-backups" type="button">백업 만들기</button>
+        <button id="copy-backup" type="button">최신 백업을 다른 위치로 복사</button>
+        <button id="open-backup-dir" type="button">백업 폴더 열기</button>
+      </div>
+      <p class="hint">백업 만들기는 운영자 화면에서 합니다. 게시판이 켜져 있어야 합니다. PC 가 고장 나도 남도록 USB 나 외장 디스크에도 복사해 두세요.</p>
+      <p id="copied" role="status" hidden></p>
+      <p class="hint">백업에는 설정 파일 <code>.env</code> 가 들어 있지 않습니다. 이 파일을 잃으면 2단계 인증을 풀 수 없으니 백업과 다른 안전한 곳에 따로 보관하세요: <strong id="env-file"></strong></p>
+      <div class="row">
+        <button id="restore" type="button">백업으로 되돌리기</button>
+      </div>
+      <p class="hint">지금 데이터가 백업의 내용으로 바뀝니다. 먼저 지금 상태를 백업해 두세요. 되돌리는 동안 게시판은 꺼졌다가 끝나면 다시 켜집니다.</p>
+    </section>
+    <section id="settings" aria-label="설정" hidden>
+      <label class="check"><input id="lan" type="checkbox"> 같은 와이파이에서 접속 허용</label>
+      <p class="hint">처음 켤 때 윈도우 방화벽 창이 뜨면 <strong>개인 네트워크</strong>를 고르고 허용하세요. 공용 네트워크는 고르지 마세요. 인터넷 공개(포트 포워딩)는 지원하지 않습니다.</p>
+      <label class="check"><input id="auto-start" type="checkbox"> 윈도우를 켜면 Desk 자동 시작</label>
+      <label class="check"><input id="auto-serve" type="checkbox"> Desk 가 시작되면 게시판 자동 켜기</label>
+      <label class="check"><input id="keep-awake" type="checkbox"> 게시판이 켜진 동안 절전 방지</label>
+      <p class="hint">화면은 꺼질 수 있습니다. 노트북 덮개를 닫거나 직접 절전하는 것은 막지 못합니다.</p>
+      <form id="port-form" class="row">
+        <label for="port">포트</label>
+        <input id="port" type="number" min="1024" max="65535" required>
+        <button type="submit">바꾸기</button>
+      </form>
+      <p class="hint">켜져 있으면 게시판을 다시 시작합니다. 접속 주소도 함께 바뀝니다.</p>
+      <p id="base-url-row">서비스 주소 <strong id="base-url"></strong></p>
+      <p class="hint">메일 링크와 소셜 로그인 콜백에 쓰는 주소입니다. PC 의 주소가 바뀌면 어긋날 수 있습니다. <span id="custom" hidden>직접 정한 값이라 Desk 가 바꾸지 않습니다.</span></p>
+    </section>
+    <section id="about" aria-label="정보" hidden>
+      <p>AINoto Desk <strong id="desk-version"></strong> · AINoto <strong id="server-version"></strong></p>
+      <p class="hint">새 버전이 있는지 하루에 한 번 GitHub 에 물어봅니다. 저절로 설치하지는 않습니다.</p>
+      <pre id="notice" tabindex="0" aria-label="라이선스 고지"></pre>
+      <div class="row">
+        <button id="open-licenses" type="button">라이선스 전문 열기</button>
+      </div>
+    </section>
+    <pre id="log" tabindex="0" aria-label="서버 로그" hidden></pre>
+  </main>
+  <footer>창을 닫아도 서버는 계속 켜져 있습니다. 완전히 끝내려면 트레이 아이콘의 메뉴에서 종료를 누르세요.</footer>
+  <script src="main.js"></script>
+</body>
+</html>

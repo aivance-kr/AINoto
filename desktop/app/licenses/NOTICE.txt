@@ -1,0 +1,23 @@
+AINoto Desk 라이선스 고지
+
+AINoto 와 AINoto Desk
+  Apache License 2.0 (AINoto-LICENSE.txt)
+  소스: https://github.com/aivance-kr/AINoto
+
+TinyMCE (글쓰기 에디터)
+  Copyright (c) Ephox Corporation DBA Tiny Technologies, Inc.
+  GNU General Public License 2 이상. 이 설치 파일은 버전 3 의 조건으로 배포합니다 (GPL-3.0.txt).
+  서버 실행 파일 ainoto.exe 에 들어 있습니다. 어떤 보증도 하지 않습니다.
+  TinyMCE 가 쓰는 라이브러리의 고지는 TinyMCE-notices.txt 에 있습니다.
+  소스: 이 설치 파일을 받은 릴리즈 페이지의 tinymce-<버전>-source.tar.gz
+  https://github.com/aivance-kr/AINoto/releases
+
+글꼴 Pretendard, Noto Serif KR, IBM Plex Mono
+  SIL Open Font License 1.1 (LICENSE-Pretendard.txt, LICENSE-NotoSerifKR.txt, LICENSE-IBMPlexMono.txt)
+
+Rust 라이브러리
+  각 라이브러리의 이름·버전·라이선스와 전문은 Rust-licenses.txt 에 있습니다.
+  Rust 표준 라이브러리의 고지는 Rust-library-COPYRIGHT.html 에 있습니다.
+  소스: https://crates.io 와 https://github.com/aivance-kr/AILeno (aileno)
+
+위 파일은 설치 폴더의 licenses 폴더에 있습니다.

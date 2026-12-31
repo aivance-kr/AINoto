@@ -1,11 +1,12 @@
 //! AINoto 웹 설치 프로그램 (이슈 #270). 앱 디렉터리(`.env` 가 놓일 곳)에서 실행한다.
 //!
 //! ```text
-//! ainoto-install [--host 127.0.0.1] [--port 3000] [--container]
+//! ainoto-install [--host 127.0.0.1] [--port 3000] [--container | --desktop]
 //! ```
 //!
 //! `.env` 가 없을 때만 동작하며, 콘솔에 출력한 설치 코드를 입력해야 설치할 수 있다.
 //! `--container` 는 Docker 이미지가 쓴다(`deploy/docker-entrypoint.sh`).
+//! `--desktop` 은 AINoto Desk(`desktop/`)가 쓴다. 이 PC 에 맞는 값을 채우고 서버 용어는 묻지 않는다.
 //! 순서: 입력 검증 → DB 연결 → 마이그레이션 → 기본 게시판·운영자 생성 → `.env` 작성 → 종료.
 
 mod setup;
@@ -53,6 +54,7 @@ const DEFAULT_DB_PORT: &str = "5432";
 /// SQLite 는 서버가 없어 포트 대신 파일 경로를 받는다.
 #[cfg(feature = "sqlite")]
 const DEFAULT_DB_PORT: &str = "";
+const DEFAULT_DB_PATH: &str = "storage/ainoto.db";
 const DB_IS_FILE: bool = cfg!(feature = "sqlite");
 
 struct Installer {
@@ -60,6 +62,8 @@ struct Installer {
     env_path: PathBuf,
     /// 컨테이너 안에서 실행 중. 수신 주소를 고정하고, 설치가 끝나면 서버가 이어서 뜬다
     container: bool,
+    /// AINoto Desk 가 실행했다. 설치가 끝나면 Desk 가 이 포트로 서버를 켠다
+    desktop_port: Option<String>,
     /// 동시에 두 번 설치되지 않게 한다
     lock: Mutex<()>,
     done: Notify,
@@ -89,14 +93,27 @@ fn form_page(app: &Installer, status: StatusCode, mut old: Form, errors: &[Strin
     respond(
         status,
         "form.html",
-        context! { old, errors, container => app.container, db_port => DEFAULT_DB_PORT, db_is_file => DB_IS_FILE },
+        context! { old, errors, container => app.container, desktop => app.desktop_port.is_some(), db_port => DEFAULT_DB_PORT, db_is_file => DB_IS_FILE },
     )
 }
 
-/// 컨테이너 안의 수신 주소는 이미지가 정한다. 밖에서 여는 주소·포트는 compose 가 맡는다.
-fn fix_listen_address(form: &mut Form) {
-    form.insert("app_host".into(), "0.0.0.0".into());
-    form.insert("app_port".into(), "3000".into());
+/// 묻지 않고 정하는 값. 컨테이너의 수신 주소는 이미지가, 밖에서 여는 주소·포트는 compose 가 맡는다.
+/// Desk 는 서버를 이 PC 안에서만 켜고 수신 주소·포트를 환경변수로 다시 넘긴다.
+fn fix_values(app: &Installer, form: &mut Form) {
+    let fixed: &[(&str, &str)] = if app.container {
+        &[("app_host", "0.0.0.0"), ("app_port", "3000")]
+    } else if let Some(port) = &app.desktop_port {
+        &[
+            ("app_env", "desktop"),
+            ("app_host", "127.0.0.1"),
+            ("app_port", port),
+            ("trust_proxy", ""),
+            ("db_path", DEFAULT_DB_PATH),
+        ]
+    } else {
+        &[]
+    };
+    form.extend(fixed.iter().map(|(k, v)| (k.to_string(), v.to_string())));
 }
 
 async fn intro() -> Response {
@@ -117,7 +134,7 @@ async fn show_form(State(app): State<Shared>) -> Response {
         ("db_host", "127.0.0.1"),
         ("db_port", DEFAULT_DB_PORT),
         ("db_name", "ainoto"),
-        ("db_path", "storage/ainoto.db"),
+        ("db_path", DEFAULT_DB_PATH),
         ("board_name", "자유게시판"),
         ("mail_driver", "brevo"),
         ("smtp_port", "587"),
@@ -126,16 +143,16 @@ async fn show_form(State(app): State<Shared>) -> Response {
     .into_iter()
     .map(|(k, v)| (k.to_string(), v.to_string()))
     .collect();
-    if app.container {
-        fix_listen_address(&mut defaults);
+    if let Some(port) = &app.desktop_port {
+        defaults.insert("base_url".into(), format!("http://127.0.0.1:{port}"));
+        defaults.insert("mail_driver".into(), String::new());
     }
+    fix_values(&app, &mut defaults);
     form_page(&app, StatusCode::OK, defaults, &[])
 }
 
 async fn install(State(app): State<Shared>, axum::Form(mut form): axum::Form<Form>) -> Response {
-    if app.container {
-        fix_listen_address(&mut form);
-    }
+    fix_values(&app, &mut form);
     let _guard = app.lock.lock().await;
     if app.env_path.symlink_metadata().is_ok() {
         return already_installed();
@@ -143,8 +160,14 @@ async fn install(State(app): State<Shared>, axum::Form(mut form): axum::Form<For
     if form.get("code").map(|c| c.trim()) != Some(app.code.as_str()) {
         // 추측 시도를 늦춘다
         tokio::time::sleep(Duration::from_secs(1)).await;
-        let errors =
-            ["설치 코드가 맞지 않습니다. 서버 콘솔에 출력된 코드를 확인하세요".to_string()];
+        let place = if app.desktop_port.is_some() {
+            "AINoto Desk 창에 표시된"
+        } else {
+            "서버 콘솔에 출력된"
+        };
+        let errors = [format!(
+            "설치 코드가 맞지 않습니다. {place} 코드를 확인하세요"
+        )];
         return form_page(&app, StatusCode::FORBIDDEN, form, &errors);
     }
     let setup = match setup::parse(&form, framework::dialect::URL_SCHEMES[0]) {
@@ -163,7 +186,7 @@ async fn install(State(app): State<Shared>, axum::Form(mut form): axum::Form<For
         context! {
             base_url => base_url.map(|(_, v)| v.clone()),
             env_path => app.env_path.display().to_string(),
-            container => app.container,
+            auto_start => app.container || app.desktop_port.is_some(),
         },
     )
 }
@@ -297,6 +320,10 @@ async fn main() {
     let host = option(&args, "--host", "127.0.0.1");
     let port = option(&args, "--port", "3000");
     let container = args.iter().any(|a| a == "--container");
+    let desktop = args.iter().any(|a| a == "--desktop");
+    if container && desktop {
+        fail("--container 와 --desktop 은 함께 쓸 수 없습니다");
+    }
     let code: String = setup::random::<8>()
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -312,6 +339,7 @@ async fn main() {
         code,
         env_path,
         container,
+        desktop_port: desktop.then_some(port),
         lock: Mutex::new(()),
         done: Notify::new(),
     });
@@ -322,7 +350,7 @@ async fn main() {
     {
         fail(&format!("서버 오류: {e}"));
     }
-    if container {
+    if container || desktop {
         println!("인스톨러를 종료합니다. 이어서 서버를 시작합니다");
     } else {
         println!("인스톨러를 종료합니다. 이제 ainoto 를 시작하세요: ainoto serve");
@@ -340,6 +368,7 @@ mod tests {
             code: "secret-code".into(),
             env_path: dir.join(".env"),
             container: false,
+            desktop_port: None,
             lock: Mutex::new(()),
             done: Notify::new(),
         })
@@ -348,6 +377,12 @@ mod tests {
     fn container_app(dir: &Path) -> Shared {
         let mut app = Arc::into_inner(app(dir)).unwrap();
         app.container = true;
+        Arc::new(app)
+    }
+
+    fn desktop_app(dir: &Path) -> Shared {
+        let mut app = Arc::into_inner(app(dir)).unwrap();
+        app.desktop_port = Some("4100".into());
         Arc::new(app)
     }
 
@@ -482,6 +517,50 @@ mod tests {
             assert!(env.contains(&format!("APP_HOST={host}\n")), "{env}");
             std::fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    /// Desk 사용자는 서버 용어를 모른다. 이 PC 에 맞는 값을 채우고 나머지는 묻지 않는다.
+    #[tokio::test]
+    async fn desktop_form_is_prefilled_for_this_pc() {
+        let dir = temp_dir();
+        let (_, html) = call(desktop_app(&dir), "GET", "/setup", "").await;
+        assert!(html.contains(r#"name="base_url" value="http:&#x2f;&#x2f;127.0.0.1:4100""#));
+        assert!(html.contains(r#"<option value="" selected>"#), "메일 없음");
+        for text in ["수신 주소", "리버스 프록시", "실행 환경", "콘솔"] {
+            assert!(!html.contains(text), "{text}");
+        }
+        let (_, html) = call(desktop_app(&dir), "POST", "/setup", "code=nope").await;
+        assert!(html.contains("AINoto Desk 창에 표시된 코드"));
+
+        let (_, html) = call(app(&dir), "GET", "/setup", "").await;
+        assert!(html.contains(r#"name="base_url" value="""#));
+        assert!(html.contains("리버스 프록시"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 화면에 없는 값은 요청이 다르게 보내도 고정한다.
+    #[cfg(feature = "sqlite")]
+    #[tokio::test]
+    async fn desktop_install_stays_on_this_pc() {
+        let dir = temp_dir();
+        let mut form: Form = [("app_host", "0.0.0.0"), ("trust_proxy", "1")]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into();
+        fix_values(&desktop_app(&dir), &mut form);
+        for (key, value) in [
+            ("app_env", "desktop"),
+            ("app_host", "127.0.0.1"),
+            ("app_port", "4100"),
+            ("trust_proxy", ""),
+            ("db_path", "storage/ainoto.db"),
+        ] {
+            assert_eq!(form.get(key).map(String::as_str), Some(value), "{key}");
+        }
+        let done = page("done.html", context! { auto_start => true })
+            .unwrap()
+            .0;
+        assert!(done.contains("자동으로 시작") && !done.contains("ainoto serve"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -27,10 +27,12 @@ pub fn salt() -> String {
     crate::framework::config::env("VIEW_HASH_SALT", DEFAULT_SALT)
 }
 
-/// production 에서 salt 가 비었거나 기본값이면 오류(IPv4 공간이 작아 해시가 역산된다).
-pub fn check_salt(is_production: bool, salt: &str) -> Result<(), String> {
-    if is_production && (salt.trim().is_empty() || salt == DEFAULT_SALT) {
-        return Err("production 에서는 VIEW_HASH_SALT 를 임의의 긴 값으로 설정해야 합니다.".into());
+/// production·desktop 에서 salt 가 비었거나 기본값이면 오류(IPv4 공간이 작아 해시가 역산된다).
+pub fn check_salt(strict: bool, salt: &str) -> Result<(), String> {
+    if strict && (salt.trim().is_empty() || salt == DEFAULT_SALT) {
+        return Err(
+            "운영·데스크톱 환경에서는 VIEW_HASH_SALT 를 임의의 긴 값으로 설정해야 합니다.".into(),
+        );
     }
     Ok(())
 }

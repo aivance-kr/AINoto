@@ -2,13 +2,15 @@
 //! 목록 → 상세 → 수정/강제 탈퇴 이동 시 검색어·필드·페이지(`list_query`)를 유지한다.
 
 use crate::app::controllers::board::{page_links, PageLink};
+use crate::app::controllers::me::check_current_password;
 use crate::app::models::user::User;
 use crate::app::services::board_search::seoul_datetime;
 use crate::app::services::board_url::ListQuery;
 use crate::app::services::member_admin::{self, normalize_field, Outcome};
+use crate::app::services::{mailer, password_reset, seo};
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue, StatusCode};
 use serde::Serialize;
 
 const NOT_FOUND: (StatusCode, &str) = (StatusCode::NOT_FOUND, "회원을 찾을 수 없습니다.");
@@ -103,6 +105,36 @@ pub async fn show(ctx: Ctx) -> AppResult {
     )
 }
 
+/// 메일 없는 설치에서 비밀번호를 잊은 회원에게 전할 재설정 링크를 만든다(1시간, 한 번).
+/// 링크는 이 응답에만 보여 주고 저장·로그하지 않는다. 메일이 있으면 본인이 직접 요청하므로 404.
+pub async fn reset_link(ctx: Ctx) -> AppResult {
+    if !mailer::is_offline() {
+        return Err(NOT_FOUND.into());
+    }
+    let u = load(&ctx).await?;
+    let list_query = lq(&ctx).to_query();
+    // 다른 운영자의 계정을 넘겨받는 통로가 되지 않게 일반 회원만 허용한다(발급과 한 트랜잭션에서 확인)
+    let Some(raw) = password_reset::issue_member_reset_token(&ctx.db, u.id).await? else {
+        return flash_redirect(
+            &ctx,
+            "error",
+            "활성 상태인 일반 회원에게만 재설정 링크를 만들 수 있습니다.",
+            &format!("{BASE}/{}{list_query}", u.id),
+        )
+        .await;
+    };
+    let link = password_reset::reset_link(&seo::site_base_url(), &raw);
+    let mut resp = ctx.view(
+        "admin/members/reset_link.html",
+        minijinja::context! { m => Detail::from(&u), link, list_query },
+    )?;
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    Ok(resp)
+}
+
 pub async fn edit_form(ctx: Ctx) -> AppResult {
     let u = load(&ctx).await?;
     if u.status == "withdrawn" {
@@ -149,7 +181,19 @@ pub async fn update(ctx: Ctx) -> AppResult {
         )
         .await;
     }
-    match member_admin::update(&ctx.db, u.id, &nickname, &role, &status).await? {
+    // 역할 변경(승격·강등)은 수행하는 운영자의 비밀번호를 다시 확인한다(#109)
+    let changes_role = u.role != role;
+    if changes_role {
+        let actor = match actor_id(&ctx).await {
+            Some(id) => User::find(&ctx.db, id).await?,
+            None => None,
+        }
+        .ok_or((StatusCode::UNAUTHORIZED, "로그인이 필요합니다."))?;
+        if !check_current_password(&ctx, actor.id, "current_password", actor.password_hash).await? {
+            return ctx.redirect(&edit_url);
+        }
+    }
+    match member_admin::update(&ctx.db, u.id, &nickname, &role, &status, changes_role).await? {
         Outcome::Done => {
             if is_self && loses_admin {
                 // 운영자 세션은 AdminFilter 가 다음 요청에서 끊는다. 사이트 첫 화면으로 보낸다
@@ -172,6 +216,16 @@ pub async fn update(ctx: Ctx) -> AppResult {
                 &ctx,
                 "error",
                 "마지막 활성 운영자는 강등하거나 비활성화할 수 없습니다.",
+                &edit_url,
+            )
+            .await
+        }
+        // 대상을 읽은 뒤 다른 운영자가 역할을 바꾼 경우. 비밀번호를 확인하지 않았으므로 다시 입력받는다
+        Outcome::NeedsPassword => {
+            flash_redirect(
+                &ctx,
+                "error",
+                "역할을 바꾸려면 현재 비밀번호를 입력해야 합니다.",
                 &edit_url,
             )
             .await
@@ -248,7 +302,8 @@ pub async fn withdraw(ctx: Ctx) -> AppResult {
             )
             .await
         }
-        Outcome::LastAdmin => {
+        // 강제 탈퇴는 `NeedsPassword` 를 돌려주지 않는다
+        Outcome::LastAdmin | Outcome::NeedsPassword => {
             flash_redirect(
                 &ctx,
                 "error",

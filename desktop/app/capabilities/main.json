@@ -1,0 +1,27 @@
+{
+  "identifier": "main",
+  "description": "상태 화면",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "allow-status",
+    "allow-start",
+    "allow-stop",
+    "allow-open-setup",
+    "allow-open-login",
+    "allow-open-board",
+    "allow-read-log",
+    "allow-settings",
+    "allow-change",
+    "allow-use-port",
+    "allow-set-auto-start",
+    "allow-open-backups",
+    "allow-open-backup-dir",
+    "allow-copy-backup",
+    "allow-restore-backup",
+    "allow-about",
+    "allow-open-licenses",
+    "allow-newer-release",
+    "allow-open-release"
+  ]
+}

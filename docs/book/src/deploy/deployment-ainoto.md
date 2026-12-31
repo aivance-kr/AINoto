@@ -43,6 +43,10 @@ PostgreSQL 은 `--no-default-features --features postgres`, SQLite 는 `--no-def
 
 Docker 이미지는 첫 실행 때 이 인스톨러를 `--container` 로 띄우고, 설치가 끝나면 같은 컨테이너에서 서버를 시작합니다. 수신 주소는 `0.0.0.0:3000` 으로 고정되어 묻지 않습니다. 사용법은 README 의 "Docker 로 설치" 에 있습니다.
 
+윈도우 트레이 앱 AINoto Desk(`desktop/`)는 `--desktop` 으로 띄웁니다. 서비스 주소를 `http://127.0.0.1:포트` 로 채우고, 실행 환경(`desktop`)·수신 주소·포트·DB 경로는 고정해 묻지 않습니다. 설치가 끝나면 Desk 가 서버를 시작합니다.
+
+Desk 의 설정은 `%LOCALAPPDATA%\AINoto\desk.json` 에 있습니다. "같은 와이파이에서 접속 허용"은 기본으로 꺼져 있고, 켜면 서버를 `APP_HOST=0.0.0.0` 으로 실행합니다(`.env` 의 `APP_HOST` 는 쓰지 않습니다). Desk 가 `.env` 에서 고치는 값은 `APP_PORT` 와 `APP_BASE_URL` 뿐이며, 운영자가 직접 바꾼 `APP_BASE_URL` 은 덮지 않습니다.
+
 ## 서버 최초 1회 준비
 
 1. 저장소를 `~/AINoto`에 클론하고, 사용할 DB(MySQL/MariaDB, 또는 PostgreSQL. AINoto 전용)를 만듭니다. PostgreSQL 을 쓰려면 저장소 변수 `AINOTO_DB=postgres` 를 두어 Deploy 가 `--no-default-features --features postgres` 로 빌드하게 하고, `DATABASE_URL` 은 `postgres://` 로 씁니다. 레거시 `/api/v1`(CI4 `tb_*` 호환 API)은 MySQL 빌드에서만 켜집니다.

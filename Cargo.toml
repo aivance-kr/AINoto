@@ -51,9 +51,14 @@ aes-gcm = "0.10"
 # OG 이미지 서버 생성 (이슈 #131). PNG 만, 텍스트는 ab_glyph 로 직접 그린다
 image = { version = "0.25", default-features = false, features = ["png"] }
 ab_glyph = "0.2"
-# 운영 점검 (이슈 #90): 디스크 여유 조회, 인증서 만료일 읽기
-rustix = { version = "1", features = ["fs"] }
+# 운영 점검 (이슈 #90): 인증서 만료일 읽기
 x509-parser = "0.18"
+
+# 운영 점검 (이슈 #90): 디스크 여유 조회. rustix 의 fs 는 윈도우를 지원하지 않는다
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+[target.'cfg(windows)'.dependencies]
+fs4 = "1.1"
 
 [features]
 default = ["mysql"]
