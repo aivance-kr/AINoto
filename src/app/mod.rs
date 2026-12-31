@@ -32,6 +32,8 @@ mod board_tests;
 mod comment_spam_tests;
 #[cfg(test)]
 mod comment_tests;
+#[cfg(test)]
+mod contract_tests;
 pub mod controllers;
 #[cfg(test)]
 mod dashboard_tests;
