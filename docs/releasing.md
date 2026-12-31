@@ -69,7 +69,7 @@
 절차:
 
 1. `feature/*` 에서 `desktop/Cargo.toml` 의 `version` 을 올리고 `cargo check --manifest-path desktop/Cargo.toml` 로 잠금 파일을 맞춘다.
-2. Actions 의 CI 를 그 브랜치로 수동 실행해 `desk-package` 가 통과하는지 본다.
+2. Actions 의 CI 를 그 브랜치로 수동 실행하면서 **Desk 설치 파일도 만들어 시험한다**를 켜고 `desk-package` 가 통과하는지 본다.
 3. `dev` 를 `main` 에 머지하고 배포가 끝나면 `main` 커밋에 태그를 민다.
 
    ```bash
