@@ -25,10 +25,11 @@ dependencies = [
 
 [[package]]
 name = "ainoto-desk"
-version = "0.2.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "desk-supervisor",
  "qrcode",
+ "semver",
  "serde",
  "tauri",
  "tauri-build",
@@ -684,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "desk-supervisor"
-version = "0.2.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "chrono",
  "ipconfig",

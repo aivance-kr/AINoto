@@ -14,7 +14,7 @@ const VIEWS = {
   error: ['오류', ''],
 };
 
-const PANELS = { backup: '백업·복원', settings: '설정' };
+const PANELS = { backup: '백업·복원', settings: '설정', about: '정보' };
 
 let logTimer = null;
 let current = null;
@@ -146,6 +146,28 @@ async function refreshLog() {
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
+async function showAbout() {
+  const about = await call('about');
+  if (!about) return;
+  $('desk-version').textContent = about.desk;
+  $('server-version').textContent = about.server;
+  $('notice').textContent = about.notice;
+}
+
+// 인터넷이 없어도 게시판은 쓸 수 있으므로 실패는 알리지 않는다
+async function checkUpdate() {
+  try {
+    const response = await fetch('https://api.github.com/repos/aivance-kr/AINoto/releases?per_page=100');
+    if (!response.ok) return;
+    const tags = (await response.json()).map((release) => release.tag_name);
+    const version = await core.invoke('newer_release', { tags });
+    $('update').hidden = !version;
+    $('new-version').textContent = version || '';
+  } catch {
+    // 다음 확인 때 다시 본다
+  }
+}
+
 // 실패해도 다시 읽어 화면을 실제 값으로 되돌린다
 async function save(command, args) {
   await call(command, args);
@@ -199,6 +221,8 @@ $('restore').addEventListener('click', async () => {
   await callOnce('restore', 'restore_backup');
   $('restore').disabled = current?.state === 'restoring';
 });
+$('open-licenses').addEventListener('click', () => call('open_licenses'));
+$('open-release').addEventListener('click', () => call('open_release', { version: $('new-version').textContent }));
 for (const id of Object.keys(PANELS)) {
   $(`toggle-${id}`).addEventListener('click', () => openPanel(id, $(id).hidden));
 }
@@ -227,3 +251,6 @@ event.listen('status', (e) => {
 setInterval(() => {
   if (!document.hidden) refreshSettings();
 }, 10000);
+showAbout();
+checkUpdate();
+setInterval(checkUpdate, 24 * 60 * 60 * 1000);

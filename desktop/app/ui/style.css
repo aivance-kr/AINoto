@@ -48,7 +48,7 @@ button:hover { background: var(--panel); }
 button:disabled { opacity: .5; cursor: default; }
 button.primary { border-color: var(--brand); background: var(--brand); color: #fff; }
 button.primary:hover { background: #4a2ed6; }
-button:focus-visible, input:focus-visible, select:focus-visible, #log:focus-visible { outline: 3px solid #8b6eff; outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, #log:focus-visible, #notice:focus-visible { outline: 3px solid #8b6eff; outline-offset: 2px; }
 .hint { color: var(--muted); font-size: 13px; }
 .panel { margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow-wrap: anywhere; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
@@ -58,15 +58,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, #log:focus-visi
 #backup .hint { margin-top: 8px; }
 #copied { overflow-wrap: anywhere; }
 #url { font-size: 17px; user-select: all; }
-#settings, #backup { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+#settings, #backup, #about { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .check { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .check input { width: 18px; height: 18px; accent-color: var(--brand); }
-#settings .hint, #backup .hint { margin-bottom: 8px; }
+#settings .hint, #backup .hint, #about .hint { margin-bottom: 8px; }
 #port, #address { min-height: 40px; max-width: 100%; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
 #port { width: 110px; }
 #error { margin-top: 12px; color: var(--danger); }
 #error:empty { display: none; }
-#log {
+#log, #notice {
   flex: 1;
   min-height: 120px;
   margin: 16px 0 0;

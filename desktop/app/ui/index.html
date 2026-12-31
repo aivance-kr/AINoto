@@ -13,6 +13,7 @@
     <p id="detail"></p>
     <p id="restored" class="hint" hidden></p>
     <p id="sleep" class="hint" hidden></p>
+    <p id="update" class="hint" hidden>새 버전 <span id="new-version"></span> 이 나왔습니다. <button id="open-release" type="button">릴리즈 페이지 열기</button></p>
     <section id="setup" aria-label="설치 방법" hidden>
       <ol>
         <li>아래 설치 코드를 복사해 붙여 넣습니다.</li>
@@ -34,6 +35,7 @@
       <button id="stop" type="button" hidden>끄기</button>
       <button id="toggle-backup" type="button" aria-expanded="false" aria-controls="backup">백업·복원</button>
       <button id="toggle-settings" type="button" aria-expanded="false" aria-controls="settings">설정</button>
+      <button id="toggle-about" type="button" aria-expanded="false" aria-controls="about">정보</button>
       <button id="toggle-log" type="button" aria-expanded="false" aria-controls="log">로그 보기</button>
     </div>
     <p id="error" role="alert"></p>
@@ -84,6 +86,14 @@
       <p class="hint">켜져 있으면 게시판을 다시 시작합니다. 접속 주소도 함께 바뀝니다.</p>
       <p id="base-url-row">서비스 주소 <strong id="base-url"></strong></p>
       <p class="hint">메일 링크와 소셜 로그인 콜백에 쓰는 주소입니다. PC 의 주소가 바뀌면 어긋날 수 있습니다. <span id="custom" hidden>직접 정한 값이라 Desk 가 바꾸지 않습니다.</span></p>
+    </section>
+    <section id="about" aria-label="정보" hidden>
+      <p>AINoto Desk <strong id="desk-version"></strong> · AINoto <strong id="server-version"></strong></p>
+      <p class="hint">새 버전이 있는지 하루에 한 번 GitHub 에 물어봅니다. 저절로 설치하지는 않습니다.</p>
+      <pre id="notice" tabindex="0" aria-label="라이선스 고지"></pre>
+      <div class="row">
+        <button id="open-licenses" type="button">라이선스 전문 열기</button>
+      </div>
     </section>
     <pre id="log" tabindex="0" aria-label="서버 로그" hidden></pre>
   </main>

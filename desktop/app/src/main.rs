@@ -1,6 +1,8 @@
 //! AINoto Desk (이슈 #98). 트레이와 상태 화면만 맡고, 서버 감독은 `desk-supervisor` 가 한다.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod update;
+
 use desk_supervisor::settings::{Change, Paths, View};
 use desk_supervisor::{backup, net, Config, Program, State, Status, Supervisor, Timing};
 use qrcode::{render::svg, QrCode};
@@ -215,6 +217,45 @@ fn restore_backup(
     }
 }
 
+/// 정보 화면에 보일 값
+#[derive(serde::Serialize)]
+struct About {
+    desk: &'static str,
+    server: &'static str,
+    notice: &'static str,
+}
+
+#[tauri::command]
+fn about() -> About {
+    About {
+        desk: env!("CARGO_PKG_VERSION"),
+        server: env!("AINOTO_VERSION"),
+        notice: include_str!("../licenses/NOTICE.txt"),
+    }
+}
+
+#[tauri::command]
+fn open_licenses(app: AppHandle) -> Result<(), String> {
+    let dir = app.path().resource_dir().map_err(|e| e.to_string())?;
+    app.opener()
+        .open_path(dir.join("licenses").to_string_lossy(), None::<&str>)
+        .map_err(|e| format!("라이선스 폴더를 열지 못했습니다: {e}"))
+}
+
+/// 화면이 GitHub 에서 읽은 릴리즈 태그 중 지금보다 새 버전을 고른다.
+#[tauri::command]
+fn newer_release(tags: Vec<String>) -> Option<String> {
+    update::newest(env!("CARGO_PKG_VERSION"), &tags)
+}
+
+#[tauri::command]
+fn open_release(app: AppHandle, version: String) -> Result<(), String> {
+    let url = update::page(&version).ok_or("버전을 읽을 수 없습니다.")?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| format!("브라우저를 열지 못했습니다: {e}"))
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(STOP_HELPER_ARG) {
@@ -252,7 +293,11 @@ fn main() {
             open_backups,
             open_backup_dir,
             copy_backup,
-            restore_backup
+            restore_backup,
+            about,
+            open_licenses,
+            newer_release,
+            open_release
         ])
         .setup(|app| {
             build_tray(app.handle())?;
