@@ -19,6 +19,7 @@ impl Process {
         cwd: &Path,
         env: &[(&str, String)],
         logs: &Logs,
+        on_stdout: impl FnMut(&str) + Send + 'static,
     ) -> io::Result<Self> {
         let mut command = command(program);
         command
@@ -42,10 +43,10 @@ impl Process {
             return Err(e);
         }
         if let Some(out) = child.stdout.take() {
-            logs.pump(out);
+            logs.pump(out, on_stdout);
         }
         if let Some(err) = child.stderr.take() {
-            logs.pump(err);
+            logs.pump(err, |_| {});
         }
         Ok(Self {
             child,

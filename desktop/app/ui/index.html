@@ -11,9 +11,23 @@
     <h1>게시판 서버</h1>
     <p id="state" role="status"><span id="dot" aria-hidden="true"></span><span id="label">확인 중</span></p>
     <p id="detail"></p>
+    <section id="setup" aria-label="설치 방법" hidden>
+      <ol>
+        <li>아래 설치 코드를 복사해 붙여 넣습니다.</li>
+        <li>사이트명과 운영자로 쓸 이메일·비밀번호를 정합니다.</li>
+        <li>설치를 누르면 게시판이 저절로 켜집니다.</li>
+      </ol>
+      <div class="code">
+        <span>설치 코드</span>
+        <code id="code"></code>
+        <button id="copy" type="button">복사</button>
+      </div>
+    </section>
     <div class="actions">
       <button id="start" class="primary" type="button" hidden>켜기</button>
-      <button id="open" class="primary" type="button" hidden>게시판 열기</button>
+      <button id="open-setup" class="primary" type="button" hidden>설치 화면 열기</button>
+      <button id="login" class="primary" type="button" hidden>운영자 로그인</button>
+      <button id="open" type="button" hidden>게시판 열기</button>
       <button id="stop" type="button" hidden>끄기</button>
       <button id="toggle-log" type="button" aria-expanded="false" aria-controls="log">로그 보기</button>
     </div>

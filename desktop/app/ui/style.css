@@ -20,15 +20,19 @@ body {
   font: 15px/1.6 "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
   word-break: keep-all;
 }
-main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 24px 24px 12px; }
+main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 24px 24px 12px; }
 h1 { margin: 0; font-size: 15px; font-weight: 600; color: var(--muted); }
 p { margin: 0; }
 #state { display: flex; align-items: center; gap: 12px; margin-top: 4px; font-size: 28px; font-weight: 700; }
 #dot { width: 14px; height: 14px; border-radius: 50%; background: #8a8799; }
 [data-state="on"] #dot { background: #1f9d55; }
-[data-state="starting"] #dot, [data-state="stopping"] #dot { background: #d98a00; }
+[data-state="installing"] #dot, [data-state="starting"] #dot, [data-state="stopping"] #dot { background: #d98a00; }
 [data-state="error"] #dot { background: #d0342c; }
 #detail { min-height: 24px; color: var(--muted); }
+#setup ol { margin: 12px 0 16px; padding-left: 20px; }
+.code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+#code { font: 600 18px/1.4 Consolas, "Malgun Gothic", monospace; overflow-wrap: anywhere; user-select: all; }
+#copy { margin-left: auto; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 button {
   min-height: 40px;

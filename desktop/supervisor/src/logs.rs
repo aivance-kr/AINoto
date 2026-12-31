@@ -63,13 +63,21 @@ impl Logs {
     }
 
     /// 자식의 출력이 끝날 때까지 줄 단위로 옮긴다. 깨진 글자가 있어도 멈추지 않는다.
-    pub fn pump(&self, stream: impl Read + Send + 'static) {
+    /// `on_line` 은 가리기 전의 원문을 받는다. 설치 코드를 화면에만 보여 주는 데 쓴다.
+    pub fn pump(
+        &self,
+        stream: impl Read + Send + 'static,
+        mut on_line: impl FnMut(&str) + Send + 'static,
+    ) {
         let logs = self.clone();
         std::thread::spawn(move || {
             let mut reader = BufReader::new(stream);
             let mut buf = Vec::new();
             while matches!(reader.read_until(b'\n', &mut buf), Ok(n) if n > 0) {
-                logs.write(String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']));
+                let line = String::from_utf8_lossy(&buf);
+                let line = line.trim_end_matches(['\r', '\n']);
+                on_line(line);
+                logs.write(line);
                 buf.clear();
             }
         });
@@ -121,9 +129,15 @@ fn remove_old(dir: &Path, today: NaiveDate) {
     }
 }
 
+const MARK: &str = "설치 코드:";
+
+/// 인스톨러 출력 한 줄에서 설치 코드를 꺼낸다.
+pub(crate) fn setup_code(line: &str) -> Option<&str> {
+    line.split_once(MARK)?.1.split_whitespace().next()
+}
+
 /// 색상 코드를 빼고 설치 코드를 가린다. 파일에도 원문을 남기지 않는다.
 fn clean(line: &str) -> String {
-    const MARK: &str = "설치 코드:";
     let line = strip_ansi(line);
     match line.find(MARK) {
         Some(i) => format!("{} ********", &line[..i + MARK.len()]),
@@ -191,6 +205,13 @@ mod tests {
         logs.write("  설치 코드: 0123abcd");
         logs.write("\u{1b}[32m INFO\u{1b}[0m 시작");
         assert_eq!(logs.tail(9).unwrap(), "  설치 코드: ********\n INFO 시작");
+    }
+
+    #[test]
+    fn setup_code_is_read_from_the_installer_output() {
+        assert_eq!(setup_code("  설치 코드: 0123abcd\r"), Some("0123abcd"));
+        assert_eq!(setup_code("  설치 코드:"), None);
+        assert_eq!(setup_code("AINoto 인스톨러: http://127.0.0.1:3000"), None);
     }
 
     #[test]

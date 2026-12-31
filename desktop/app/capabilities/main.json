@@ -7,6 +7,8 @@
     "allow-status",
     "allow-start",
     "allow-stop",
+    "allow-open-setup",
+    "allow-open-login",
     "allow-open-board",
     "allow-read-log"
   ]

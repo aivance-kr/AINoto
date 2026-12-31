@@ -1,17 +1,21 @@
 //! 서버 감독. 작업 스레드 하나가 자식을 소유하고, 화면은 명령을 보내고 상태를 받는다.
 
 use crate::settings::{self, Paths};
-use crate::{health, logs::Logs, policy::RestartPolicy, process::Process};
+use crate::{health, logs, logs::Logs, policy::RestartPolicy, process::Process};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+/// `.env` 가 생긴 뒤 인스톨러가 스스로 끝나기를 기다리는 시간. 완료 화면이 나갈 만큼은 준다
+const INSTALLER_EXIT: Duration = Duration::from_secs(3);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
     NotInstalled,
+    Installing,
     Off,
     Starting,
     On,
@@ -27,6 +31,11 @@ pub struct Status {
     pub message: String,
     pub port: Option<u16>,
     pub pid: Option<u32>,
+    pub installed: bool,
+    /// 설치 화면에 넣을 코드. 화면에만 보여 주고 로그에는 남기지 않는다
+    pub setup_code: Option<String>,
+    /// 방금 설치를 마치고 켰다. 운영자 로그인을 안내한다
+    pub just_installed: bool,
 }
 
 #[derive(Clone)]
@@ -57,6 +66,7 @@ impl Default for Timing {
 pub struct Config {
     pub paths: Paths,
     pub server: Program,
+    pub installer: Program,
     /// pid 를 마지막 인자로 받아 `send_ctrl_c` 를 부르는 프로그램(윈도우만 사용)
     pub stop_helper: Program,
     pub timing: Timing,
@@ -77,7 +87,7 @@ pub struct Supervisor {
 
 impl Supervisor {
     /// `on_change` 는 상태가 바뀔 때마다 작업 스레드에서 불린다.
-    pub fn new(config: Config, on_change: impl Fn(&Status) + Send + 'static) -> Self {
+    pub fn new(config: Config, on_change: impl FnMut(&Status) + Send + 'static) -> Self {
         let logs = Logs::new(&config.paths.data_dir);
         let status = Arc::new(Mutex::new(idle_status(&config.paths)));
         let (commands, inbox) = mpsc::channel();
@@ -88,6 +98,7 @@ impl Supervisor {
             on_change: Box::new(on_change),
             policy: RestartPolicy::default(),
             phase: Phase::Idle,
+            just_installed: false,
         };
         let thread = std::thread::spawn(move || worker.run(inbox));
         Self {
@@ -98,10 +109,12 @@ impl Supervisor {
         }
     }
 
+    /// 서버를 켠다. 설치 전이면 설치부터 시작하고, 끝나면 서버를 이어서 켠다.
     pub fn start(&self) {
         let _ = self.commands.send(Command::Start);
     }
 
+    /// 서버를 끈다. 설치 중이면 설치를 취소한다.
     pub fn stop(&self) {
         let _ = self.commands.send(Command::Stop);
     }
@@ -133,6 +146,13 @@ impl Drop for Supervisor {
 
 enum Phase {
     Idle,
+    Installing {
+        process: Process,
+        started: Instant,
+        code: Receiver<String>,
+        /// `.env` 가 생긴 것을 처음 본 때
+        finished: Option<Instant>,
+    },
     Running {
         process: Process,
         port: u16,
@@ -149,9 +169,10 @@ struct Worker {
     config: Config,
     logs: Logs,
     status: Arc<Mutex<Status>>,
-    on_change: Box<dyn Fn(&Status) + Send>,
+    on_change: Box<dyn FnMut(&Status) + Send>,
     policy: RestartPolicy,
     phase: Phase,
+    just_installed: bool,
 }
 
 impl Worker {
@@ -159,9 +180,13 @@ impl Worker {
         loop {
             match inbox.recv_timeout(self.config.timing.poll) {
                 Ok(Command::Start) => {
-                    if !matches!(self.phase, Phase::Running { .. }) {
+                    if !matches!(self.phase, Phase::Running { .. } | Phase::Installing { .. }) {
                         self.policy.reset();
-                        self.launch();
+                        if settings::is_installed(&self.config.paths.data_dir) {
+                            self.launch();
+                        } else {
+                            self.install();
+                        }
                     }
                 }
                 Ok(Command::Stop) => self.halt(),
@@ -174,6 +199,72 @@ impl Worker {
         }
     }
 
+    fn install(&mut self) {
+        self.phase = Phase::Idle;
+        let port = match self.free_port() {
+            Ok(port) => port,
+            Err(message) => return self.fail(message),
+        };
+        let data_dir = &self.config.paths.data_dir;
+        if let Err(e) = std::fs::create_dir_all(data_dir) {
+            return self.fail(format!("데이터 폴더를 만들지 못했습니다: {e}"));
+        }
+        let mut installer = self.config.installer.clone();
+        // 운영자 계정을 만들기 전이므로 이 PC 안에서만 연다
+        let port_arg = port.to_string();
+        let args = ["--desktop", "--host", "127.0.0.1", "--port", &port_arg];
+        installer.args.extend(args.map(String::from));
+        let (found, code) = mpsc::channel();
+        let on_stdout = move |line: &str| {
+            if let Some(code) = logs::setup_code(line) {
+                let _ = found.send(code.to_string());
+            }
+        };
+        match Process::spawn(&installer, data_dir, &[], &self.logs, on_stdout) {
+            Ok(process) => {
+                self.logs
+                    .note(&format!("설치 시작 (pid {}, 포트 {port})", process.id()));
+                self.publish(Status {
+                    port: Some(port),
+                    pid: Some(process.id()),
+                    ..self.status(State::Installing, true, String::new())
+                });
+                self.phase = Phase::Installing {
+                    process,
+                    started: Instant::now(),
+                    code,
+                    finished: None,
+                };
+            }
+            Err(e) => self.fail(format!("설치 프로그램을 실행하지 못했습니다: {e}")),
+        }
+    }
+
+    /// 인스톨러가 끝난 뒤. `.env` 가 있으면 설치된 것이다.
+    fn install_ended(&mut self) {
+        self.phase = Phase::Idle;
+        if !settings::is_installed(&self.config.paths.data_dir) {
+            return self.fail(
+                "설치를 마치기 전에 설치 프로그램이 끝났습니다. 로그를 확인하고 다시 시작해 주세요."
+                    .into(),
+            );
+        }
+        self.logs.note("설치 완료");
+        self.just_installed = true;
+        self.launch();
+    }
+
+    fn free_port(&self) -> Result<u16, String> {
+        let port = settings::port(&self.config.paths)?;
+        if health::port_is_free(port) {
+            Ok(port)
+        } else {
+            Err(format!(
+                "다른 프로그램이 {port} 포트를 쓰고 있어 시작하지 못했습니다."
+            ))
+        }
+    }
+
     fn launch(&mut self) {
         self.phase = Phase::Idle;
         let paths = &self.config.paths;
@@ -181,29 +272,28 @@ impl Worker {
             self.publish(idle_status(paths));
             return;
         }
-        let port = match settings::port(paths) {
+        let port = match self.free_port() {
             Ok(port) => port,
             Err(message) => return self.fail(message),
         };
-        if !health::port_is_free(port) {
-            return self.fail(format!(
-                "다른 프로그램이 {port} 포트를 쓰고 있어 시작하지 못했습니다."
-            ));
-        }
         let env = [
             ("APP_HOST", "127.0.0.1".to_string()),
             ("APP_PORT", port.to_string()),
         ];
-        match Process::spawn(&self.config.server, &paths.data_dir, &env, &self.logs) {
+        match Process::spawn(
+            &self.config.server,
+            &paths.data_dir,
+            &env,
+            &self.logs,
+            |_| {},
+        ) {
             Ok(process) => {
                 self.logs
                     .note(&format!("서버 시작 (pid {}, 포트 {port})", process.id()));
                 self.publish(Status {
-                    state: State::Starting,
-                    active: true,
-                    message: String::new(),
                     port: Some(port),
                     pid: Some(process.id()),
+                    ..self.status(State::Starting, true, String::new())
                 });
                 self.phase = Phase::Running {
                     process,
@@ -223,6 +313,38 @@ impl Worker {
                 if lock(&self.status).state != State::Error {
                     self.publish(idle_status(&self.config.paths));
                 }
+            }
+            Phase::Installing {
+                process,
+                started,
+                code,
+                finished,
+            } => {
+                // 끝났거나 상태를 알 수 없으면 `.env` 로 판단한다
+                if !matches!(process.exited(), Ok(None)) {
+                    return self.install_ended();
+                }
+                if settings::is_installed(&self.config.paths.data_dir) {
+                    // 브라우저가 연결을 붙들고 있으면 인스톨러가 끝나지 않을 수 있다
+                    if finished.get_or_insert_with(Instant::now).elapsed() >= INSTALLER_EXIT {
+                        self.stop_process();
+                        self.install_ended();
+                    }
+                    return;
+                }
+                let mut next = lock(&self.status).clone();
+                if let Ok(code) = code.try_recv() {
+                    next.state = State::Installing;
+                    next.message.clear();
+                    next.setup_code = Some(code);
+                } else if next.setup_code.is_none()
+                    && started.elapsed() >= self.config.timing.unresponsive
+                {
+                    next.state = State::Error;
+                    next.message =
+                        "설치 프로그램이 응답하지 않습니다. 취소하고 다시 시작해 주세요.".into();
+                }
+                self.publish(next);
             }
             Phase::Waiting { until } => {
                 if Instant::now() >= *until {
@@ -277,48 +399,58 @@ impl Worker {
         self.phase = Phase::Waiting {
             until: Instant::now() + delay,
         };
-        self.publish(Status {
-            state: State::Starting,
-            active: true,
-            message: format!(
-                "서버가 예기치 않게 끝나 {}초 뒤 다시 시작합니다.",
-                delay.as_secs()
-            ),
-            port: None,
-            pid: None,
-        });
+        let message = format!(
+            "서버가 예기치 않게 끝나 {}초 뒤 다시 시작합니다.",
+            delay.as_secs()
+        );
+        self.publish(self.status(State::Starting, true, message));
     }
 
     fn halt(&mut self) {
-        if let Phase::Running { process, .. } = std::mem::replace(&mut self.phase, Phase::Idle) {
+        if matches!(self.phase, Phase::Running { .. } | Phase::Installing { .. }) {
             let mut stopping = lock(&self.status).clone();
             stopping.state = State::Stopping;
             stopping.message.clear();
+            stopping.setup_code = None;
             self.publish(stopping);
-            let limit = self.config.timing.stop;
-            match process.stop(limit, &self.config.stop_helper) {
-                Ok(true) => self.logs.note("서버 정상 종료"),
-                Ok(false) => self
-                    .logs
-                    .note("정상 종료 신호가 듣지 않아 서버를 강제 종료함"),
-                Err(e) => self.logs.note(&format!("서버 종료 확인 실패: {e}")),
-            }
         }
+        self.stop_process();
+        self.just_installed = false;
         self.publish(idle_status(&self.config.paths));
     }
 
-    fn fail(&self, message: String) {
-        self.logs.note(&message);
-        self.publish(Status {
-            state: State::Error,
-            active: false,
-            message,
-            port: None,
-            pid: None,
-        });
+    /// 자식이 있으면 끝내고 기다린다.
+    fn stop_process(&mut self) {
+        let (process, name) = match std::mem::replace(&mut self.phase, Phase::Idle) {
+            Phase::Running { process, .. } => (process, "서버"),
+            Phase::Installing { process, .. } => (process, "설치 프로그램"),
+            Phase::Idle | Phase::Waiting { .. } => return,
+        };
+        match process.stop(self.config.timing.stop, &self.config.stop_helper) {
+            Ok(true) => self.logs.note(&format!("{name} 정상 종료")),
+            Ok(false) => self
+                .logs
+                .note(&format!("정상 종료 신호가 듣지 않아 {name} 강제 종료함")),
+            Err(e) => self.logs.note(&format!("{name} 종료 확인 실패: {e}")),
+        }
     }
 
-    fn publish(&self, next: Status) {
+    fn fail(&mut self, message: String) {
+        self.logs.note(&message);
+        self.publish(self.status(State::Error, false, message));
+    }
+
+    fn status(&self, state: State, active: bool, message: String) -> Status {
+        Status {
+            state,
+            active,
+            message,
+            just_installed: self.just_installed,
+            ..idle_status(&self.config.paths)
+        }
+    }
+
+    fn publish(&mut self, next: Status) {
         let mut current = lock(&self.status);
         if *current != next {
             *current = next.clone();
@@ -341,6 +473,9 @@ fn idle_status(paths: &Paths) -> Status {
         message: String::new(),
         port: None,
         pid: None,
+        installed,
+        setup_code: None,
+        just_installed: false,
     }
 }
 
