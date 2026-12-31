@@ -10,7 +10,7 @@
 
 ## 배포 산출물
 
-**소스로만 배포한다. 미리 빌드한 실행 파일과 체크섬은 제공하지 않는다.** (2026-12-30 결정, #75)
+**서버(`v*`)는 소스로만 배포한다. 미리 빌드한 실행 파일과 체크섬은 제공하지 않는다.** (2026-12-30 결정, #75) 윈도우 앱 AINoto Desk 만 설치 파일을 배포한다([아래](#ainoto-desk)).
 
 - DB 종류(SQLite·MySQL·PostgreSQL)가 빌드 때 정해져 플랫폼 수만큼 조합이 늘어난다.
 - 실행 파일에 TinyMCE(GPL)가 들어 있어 바이너리를 배포하면 GPL 조건을 함께 지켜야 한다.
@@ -55,3 +55,26 @@
 
 ## 알려진 제한
 ```
+
+## AINoto Desk
+
+윈도우 앱은 서버와 따로 `desk-v*` 태그로 릴리즈한다. 태그를 밀면 `desk-release.yml` 이 설치 파일을 만들고, 설치·업그레이드·제거를 시험한 뒤 체크섬과 함께 올린다.
+
+- 버전은 `desktop/Cargo.toml` 의 `version` 이다. 함께 넣는 서버의 버전은 같은 커밋의 `Cargo.toml` 에서 읽는다.
+- **코드 서명을 붙이기 전에는 베타(`X.Y.Z-beta.N`)만 낸다.** 다른 버전은 워크플로가 거절한다. 베타는 pre-release 로 올라가 서버 릴리즈의 "Latest" 를 바꾸지 않는다.
+- TinyMCE 는 `ainoto.exe` 에 들어 있다. GPL 은 실행 파일을 받은 사람이 해당 소스도 받을 수 있게 하라고 요구하므로 같은 버전의 TinyMCE 소스를 릴리즈에 함께 올리고, GPL 전문과 고지를 설치 파일에 넣는다. TinyMCE 는 "GPL 2 이상"이고 Apache-2.0 은 GPL 3 과만 함께 쓸 수 있어 GPL 3 을 고른다.
+- Tauri CLI 버전은 `desk-package.yml` 에 고정한다. 올리면 제거할 때 데이터를 지우는 `desktop/app/windows/hooks.nsh` 의 변수 이름이 템플릿에 그대로 있는지 본다.
+
+절차:
+
+1. `feature/*` 에서 `desktop/Cargo.toml` 의 `version` 을 올리고 `cargo check --manifest-path desktop/Cargo.toml` 로 잠금 파일을 맞춘다.
+2. Actions 의 CI 를 그 브랜치로 수동 실행해 `desk-package` 가 통과하는지 본다.
+3. `dev` 를 `main` 에 머지하고 배포가 끝나면 `main` 커밋에 태그를 민다.
+
+   ```bash
+   git fetch origin
+   tag="desk-v$(git show origin/main:desktop/Cargo.toml | sed -n 's/^version = "\(.*\)"/\1/p')"
+   git tag "$tag" origin/main && git push origin "$tag"
+   ```
+
+4. 릴리즈에 설치 파일, `SHA256SUMS.txt`, TinyMCE 소스가 있는지 보고, 윈도우 11 PC 에서 내려받아 설치해 본다.
