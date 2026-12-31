@@ -3,7 +3,7 @@
 use desk_supervisor::settings::{Change, Paths};
 use desk_supervisor::{Config, Program, State, Status, Supervisor, Timing};
 use std::io::{Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -391,8 +391,14 @@ fn sleep_is_held_off_only_while_the_server_runs() {
     desk.wait("다시 켰을 때 절전을 막지 않음", |s| s.awake);
 }
 
+const LOCAL: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+
 fn send(port: u16, request: &[u8]) -> String {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    send_to(LOCAL, port, request)
+}
+
+fn send_to(ip: IpAddr, port: u16, request: &[u8]) -> String {
+    let mut stream = TcpStream::connect((ip, port)).unwrap();
     stream.write_all(request).unwrap();
     let mut response = Vec::new();
     // 가짜 인스톨러는 응답 없이 끊는다
@@ -402,12 +408,16 @@ fn send(port: u16, request: &[u8]) -> String {
 }
 
 fn http(port: u16, method: &str, path: &str, body: &str) -> String {
+    http_to(LOCAL, port, method, path, body)
+}
+
+fn http_to(ip: IpAddr, port: u16, method: &str, path: &str, body: &str) -> String {
     let request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\
+        "{method} {path} HTTP/1.1\r\nHost: {ip}:{port}\r\nConnection: close\r\n\
          Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
-    send(port, request.as_bytes())
+    send_to(ip, port, request.as_bytes())
 }
 
 /// 이 PC 의 LAN 주소. UDP 는 연결만으로는 아무것도 보내지 않는다.
@@ -516,9 +526,20 @@ fn real_server_restarts_and_stops_gracefully() {
     let desk = real_desk(turn, home, port, Some(env_dir("AINOTO_DESK_DATA_DIR")));
     let first = desk.start().pid.unwrap();
     kill(first);
-    desk.wait("다시 켜지지 않음", |s| {
+    let second = desk.wait("다시 켜지지 않음", |s| {
         s.state == State::On && s.pid != Some(first)
     });
+    desk.supervisor.change(Change::Lan(true)).unwrap();
+    desk.wait("LAN 허용 뒤 켜지지 않음", |s| {
+        s.state == State::On && s.pid != second.pid
+    });
+    match lan_address() {
+        Some(ip) => {
+            let login = http_to(ip, port, "GET", "/admin/login", "");
+            assert!(login.starts_with("HTTP/1.1 200"), "{login}");
+        }
+        None => eprintln!("LAN 주소가 없어 다른 기기의 접속은 확인하지 못함"),
+    }
     desk.supervisor.shutdown();
     assert!(!listening(port));
     assert!(desk.log().contains("서버 정상 종료"), "{}", desk.log());

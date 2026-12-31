@@ -8,6 +8,10 @@ fn main() {
         "open_login",
         "open_board",
         "read_log",
+        "settings",
+        "change",
+        "use_port",
+        "set_auto_start",
     ];
     let manifest = tauri_build::AppManifest::new().commands(commands);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))

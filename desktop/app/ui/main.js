@@ -14,8 +14,11 @@ const VIEWS = {
 };
 
 let logTimer = null;
+let current = null;
+let settings = null;
 
 function show(status) {
+  current = status;
   const [label, detail] = VIEWS[status.state];
   document.body.dataset.state = status.state;
   $('label').textContent = label;
@@ -39,12 +42,68 @@ function show(status) {
   $('login').hidden = !welcome;
   $('open').hidden = !on;
   $('open').classList.toggle('primary', !welcome);
+  $('use-port').hidden = !status.suggested_port;
+  $('use-port').textContent = `${status.suggested_port} 포트로 ${status.installed ? '켜기' : '설치 시작'}`;
+  $('start').classList.toggle('primary', !status.suggested_port);
+  $('sleep').hidden = !on;
+  $('sleep').textContent = status.awake
+    ? '게시판이 켜진 동안 PC 가 절전에 들어가지 않게 막고 있습니다.'
+    : 'PC 가 절전에 들어가면 게시판도 멈춥니다. 설정에서 절전을 막을 수 있습니다.';
+  showShare();
 }
 
-async function call(command) {
+function showShare() {
+  const on = current?.state === 'on' && settings?.lan;
+  $('share').hidden = !on || !settings.url;
+  $('no-network').hidden = !on || Boolean(settings.url);
+  // 포트부터 정해야 물어볼 주소도 정해진다
+  $('ask').hidden = !settings?.new_base_url || Boolean(current?.suggested_port);
+}
+
+function showSettings(next) {
+  const qrChanged = next.qr !== settings?.qr;
+  settings = next;
+  $('lan').checked = next.lan;
+  $('auto-start').checked = next.auto_start;
+  $('auto-serve').checked = next.auto_serve;
+  $('keep-awake').checked = next.keep_awake;
+  // 입력하는 중이면 덮지 않는다
+  if (document.activeElement !== $('port')) $('port').value = next.port;
+  $('base-url-row').hidden = !next.base_url;
+  $('base-url').textContent = next.base_url || '';
+  $('custom').hidden = !next.base_url_is_custom;
+  $('new-base-url').textContent = next.new_base_url || '';
+  $('url').textContent = next.url || '';
+  $('pc').hidden = !next.pc_url;
+  $('pc-url').textContent = next.pc_url || '';
+  if (qrChanged) {
+    const svg = next.qr && new DOMParser().parseFromString(next.qr, 'image/svg+xml').documentElement;
+    $('qr').replaceChildren(...(svg ? [svg] : []));
+  }
+  $('address-row').hidden = next.addresses.length < 2;
+  // 고르는 중에 목록이 닫히지 않게 한다
+  if (document.activeElement !== $('address')) {
+    $('address').replaceChildren(...next.addresses.map((a) => {
+      const note = a.is_virtual ? ' · VPN·가상 어댑터' : '';
+      return new Option(`${a.ip} (${a.name}${note})`, a.ip, false, a.ip === next.address);
+    }));
+  }
+  showShare();
+}
+
+// 주기적으로 읽으므로 실패해도 다른 오류 안내를 지우지 않는다
+async function refreshSettings() {
+  try {
+    showSettings(await core.invoke('settings'));
+  } catch (e) {
+    $('error').textContent = String(e);
+  }
+}
+
+async function call(command, args) {
   $('error').textContent = '';
   try {
-    return await core.invoke(command);
+    return await core.invoke(command, args);
   } catch (e) {
     $('error').textContent = String(e);
   }
@@ -62,6 +121,16 @@ async function refreshLog() {
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
 
+// 실패해도 다시 읽어 화면을 실제 값으로 되돌린다
+async function save(command, args) {
+  await call(command, args);
+  const failed = $('error').textContent;
+  await refreshSettings();
+  if (failed) $('error').textContent = failed;
+}
+
+const change = (kind, value) => save('change', { change: { kind, value } });
+
 $('start').addEventListener('click', () => call('start'));
 $('stop').addEventListener('click', () => call('stop'));
 $('open-setup').addEventListener('click', () => call('open_setup'));
@@ -77,6 +146,28 @@ $('copy').addEventListener('click', async () => {
   }
 });
 $('open').addEventListener('click', () => call('open_board'));
+$('use-port').addEventListener('click', () => save('use_port', { port: current.suggested_port }));
+$('lan').addEventListener('change', (e) => change('lan', e.target.checked));
+$('auto-serve').addEventListener('change', (e) => change('auto_serve', e.target.checked));
+$('keep-awake').addEventListener('change', (e) => change('keep_awake', e.target.checked));
+$('auto-start').addEventListener('change', (e) => save('set_auto_start', { on: e.target.checked }));
+$('address').addEventListener('change', (e) => {
+  e.target.blur();
+  change('address', e.target.value);
+});
+$('port-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  $('port').blur();
+  change('port', $('port').valueAsNumber);
+});
+$('base-url-yes').addEventListener('click', () => change('base_url', settings.new_base_url));
+$('base-url-no').addEventListener('click', () => change('keep_base_url', settings.new_base_url));
+$('toggle-settings').addEventListener('click', () => {
+  const open = $('settings').hidden;
+  $('settings').hidden = !open;
+  $('toggle-settings').setAttribute('aria-expanded', String(open));
+  $('toggle-settings').textContent = open ? '설정 닫기' : '설정';
+});
 $('toggle-log').addEventListener('click', () => {
   const open = $('log').hidden;
   $('log').hidden = !open;
@@ -90,7 +181,15 @@ $('toggle-log').addEventListener('click', () => {
 });
 
 // 먼저 듣기 시작하고 현재 상태를 읽어, 그 사이의 변화를 놓치지 않는다
-event.listen('status', (e) => show(e.payload)).then(async () => {
+event.listen('status', (e) => {
+  show(e.payload);
+  refreshSettings();
+}).then(async () => {
   const status = await call('status');
   if (status) show(status);
+  refreshSettings();
 });
+// 공유기가 PC 의 주소를 바꾸는 것은 따로 알려 주지 않으므로 창이 보이는 동안 살핀다
+setInterval(() => {
+  if (!document.hidden) refreshSettings();
+}, 10000);

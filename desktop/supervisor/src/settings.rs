@@ -73,6 +73,7 @@ pub struct View {
 }
 
 /// `home` 은 `%LOCALAPPDATA%\AINoto`.
+#[derive(Clone)]
 pub struct Paths {
     pub data_dir: PathBuf,
     pub desk_json: PathBuf,

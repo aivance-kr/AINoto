@@ -1,6 +1,6 @@
 //! 서버 감독. 작업 스레드 하나가 자식을 소유하고, 화면은 명령을 보내고 상태를 받는다.
 
-use crate::settings::{self, Change, Paths};
+use crate::settings::{self, Change, Paths, View};
 use crate::{health, logs, logs::Logs, net, policy::RestartPolicy, power, process::Process};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -86,6 +86,7 @@ enum Command {
 pub struct Supervisor {
     commands: Sender<Command>,
     status: Arc<Mutex<Status>>,
+    paths: Paths,
     logs: Logs,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -95,6 +96,7 @@ impl Supervisor {
     pub fn new(config: Config, on_change: impl FnMut(&Status) + Send + 'static) -> Self {
         let logs = Logs::new(&config.paths.data_dir);
         let status = Arc::new(Mutex::new(idle_status(&config.paths)));
+        let paths = config.paths.clone();
         let (commands, inbox) = mpsc::channel();
         let worker = Worker {
             config,
@@ -111,6 +113,7 @@ impl Supervisor {
         Self {
             commands,
             status,
+            paths,
             logs,
             thread: Mutex::new(Some(thread)),
         }
@@ -133,6 +136,11 @@ impl Supervisor {
         result
             .recv()
             .unwrap_or_else(|_| Err("Desk 를 끝내는 중이라 바꾸지 못했습니다.".into()))
+    }
+
+    /// 지금 설정과 이 PC 의 주소. 파일과 어댑터를 읽으므로 화면 스레드에서 부르지 않는다.
+    pub fn settings(&self) -> Result<View, String> {
+        settings::view(&self.paths, net::addresses())
     }
 
     pub fn status(&self) -> Status {
