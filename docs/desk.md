@@ -49,4 +49,4 @@ Desk 는 하루에 한 번 GitHub 의 공개 릴리즈 목록을 읽어 새 버�
 
 ## 라이선스
 
-AINoto 와 Desk 는 Apache-2.0 입니다. 함께 든 TinyMCE 는 GPL-3.0 조건으로 배포하며 소스는 같은 릴리즈의 `tinymce-<버전>-source.tar.gz` 입니다. 글꼴은 SIL OFL 1.1 입니다. 전문은 Desk 의 "정보" 화면과 설치 폴더의 `licenses` 에 있습니다.
+AINoto 와 Desk 는 Apache-2.0 입니다. 함께 든 TinyMCE 는 GPL-3.0 조건으로 배포하며 소스는 같은 릴리즈의 `tinymce-<버전>-source.tar.gz` 입니다. 글꼴은 SIL OFL 1.1 입니다. Rust 라이브러리의 고지는 `Rust-licenses.txt` 에 모았습니다. 전문은 Desk 의 "정보" 화면과 설치 폴더의 `licenses` 에 있습니다.

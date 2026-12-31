@@ -25,6 +25,8 @@ LICENSES = [
     "NOTICE.txt",
     "AINoto-LICENSE.txt",
     "GPL-3.0.txt",
+    "Rust-licenses.txt",
+    "Rust-library-COPYRIGHT.html",
     "TinyMCE-license.md",
     "TinyMCE-notices.txt",
     "LICENSE-Pretendard.txt",
