@@ -9,6 +9,18 @@ use std::sync::OnceLock;
 /// `next` 허용 최대 길이(경로+쿼리)
 const NEXT_MAX_LEN: usize = 512;
 
+/// 로그인 뒤 돌아갈 곳이 될 수 없는 인증 화면(경로의 첫 마디).
+/// 로그인·로그아웃은 루프가 되고, 가입·메일 인증·비밀번호 찾기는 로그인한 사람에게 쓸모가 없다.
+/// 가입 직후 `/login` 으로 넘어오면 Referer 가 가입 화면이라 여기서 걸러야 한다(이슈 #121).
+const AUTH_SEGMENTS: [&str; 6] = [
+    "login",
+    "logout",
+    "register",
+    "verify-email",
+    "password",
+    "auth",
+];
+
 /// 로그인 후 돌아갈 경로 검증(오픈 리다이렉트 방지). 통과하면 그대로, 아니면 `None`.
 /// 허용: `/` 로 시작하는 내부 경로. 거부: `//`·`\`·스킴·제어문자·길이 초과.
 pub fn safe_next(raw: &str) -> Option<String> {
@@ -23,9 +35,9 @@ pub fn safe_next(raw: &str) -> Option<String> {
     if lower.starts_with("/%2f") || lower.starts_with("/%5c") {
         return None;
     }
-    // 로그인 페이지 자신으로 돌아가면 루프
     let path = raw.split(['?', '#']).next().unwrap_or("");
-    if path == "/login" || path == "/logout" {
+    let first = path.split('/').nth(1).unwrap_or("");
+    if AUTH_SEGMENTS.contains(&first) {
         return None;
     }
     Some(raw.to_string())
@@ -118,8 +130,26 @@ mod tests {
             "/login",
             "/login?next=/x",
             "/logout",
+            "/login/totp",
+            "/register",
+            "/register/",
+            "/register?next=/x",
+            "/verify-email?token=abc",
+            "/verify-email/resend",
+            "/password/forgot",
+            "/password/reset?token=abc",
+            "/auth/google?next=/x",
         ] {
             assert_eq!(safe_next(bad), None, "{bad}");
+        }
+        // 이름이 비슷할 뿐인 일반 경로는 막지 않는다
+        for ok in [
+            "/registered",
+            "/login-help",
+            "/boards/register",
+            "/me/password",
+        ] {
+            assert_eq!(safe_next(ok), Some(ok.into()), "{ok}");
         }
         let long = format!("/{}", "a".repeat(NEXT_MAX_LEN));
         assert_eq!(safe_next(&long), None);

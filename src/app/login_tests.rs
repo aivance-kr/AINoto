@@ -502,6 +502,40 @@ async fn login_form_falls_back_to_same_host_referer() {
     .await;
 }
 
+/// 가입 직후 `/login` 으로 넘어오면 Referer 가 가입 화면이다. 로그인 뒤 그 화면으로 돌아가면 안 된다(이슈 #121)
+#[tokio::test]
+async fn login_after_register_goes_home_not_back_to_register() {
+    with_app(|mut c, pool| async move {
+        add_user(&pool, "a@test.dev", "active").await;
+        for from in ["/register", "/verify-email/resend", "/password/forgot"] {
+            let referer = format!("http://localhost{from}");
+            let page = c.get_with_referer("/login", &referer).await;
+            assert!(
+                page.body.contains(r#"name="next" value="/""#),
+                "{from}: 로그인 폼의 next"
+            );
+        }
+        // 이미 열려 있던 폼이 보낸 next 도 홈으로 바꾼다
+        let r = c
+            .post(
+                "/login",
+                &[
+                    ("email", "a@test.dev"),
+                    ("password", "password123"),
+                    ("next", "/register"),
+                ],
+            )
+            .await;
+        assert_eq!(r.location(), Some("/"));
+        // 로그인한 상태로 가입 화면에서 「로그인」을 눌러도 홈으로 간다
+        let r = c
+            .get_with_referer("/login", "http://localhost/register")
+            .await;
+        assert_eq!(r.location(), Some("/"));
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn wrong_password_and_unknown_account_get_same_message() {
     with_app(|mut c, pool| async move {
