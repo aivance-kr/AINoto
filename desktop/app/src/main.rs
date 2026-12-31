@@ -1,0 +1,247 @@
+//! AINoto Desk (이슈 #98). 트레이와 상태 화면만 맡고, 서버 감독은 `desk-supervisor` 가 한다.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use desk_supervisor::{settings::Paths, Config, Program, State, Status, Supervisor, Timing};
+use std::path::PathBuf;
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{include_image, AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_opener::OpenerExt;
+
+const STOP_HELPER_ARG: &str = "--send-ctrl-c";
+const TRAY: &str = "main";
+const LOG_LINES: usize = 500;
+
+/// 상태에 따라 글자와 활성 여부가 바뀌는 트레이 메뉴 항목
+struct TrayItems {
+    status: MenuItem<tauri::Wry>,
+    start: MenuItem<tauri::Wry>,
+    stop: MenuItem<tauri::Wry>,
+    open: MenuItem<tauri::Wry>,
+}
+
+#[tauri::command]
+fn status(supervisor: tauri::State<Supervisor>) -> Status {
+    supervisor.status()
+}
+
+#[tauri::command]
+fn start(supervisor: tauri::State<Supervisor>) {
+    supervisor.start();
+}
+
+#[tauri::command]
+fn stop(supervisor: tauri::State<Supervisor>) {
+    supervisor.stop();
+}
+
+#[tauri::command]
+fn open_board(app: AppHandle) -> Result<(), String> {
+    let status = app.state::<Supervisor>().status();
+    let (State::On, Some(port)) = (status.state, status.port) else {
+        return Err("서버가 켜져 있을 때 열 수 있습니다.".into());
+    };
+    app.opener()
+        .open_url(format!("http://127.0.0.1:{port}/"), None::<&str>)
+        .map_err(|e| format!("브라우저를 열지 못했습니다: {e}"))
+}
+
+#[tauri::command(async)]
+fn read_log(supervisor: tauri::State<Supervisor>) -> Result<String, String> {
+    supervisor
+        .logs()
+        .tail(LOG_LINES)
+        .map_err(|e| format!("로그를 읽지 못했습니다: {e}"))
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some(STOP_HELPER_ARG) {
+        let sent = args
+            .next()
+            .and_then(|pid| pid.parse().ok())
+            .is_some_and(|pid| desk_supervisor::send_ctrl_c(pid).is_ok());
+        std::process::exit(if sent { 0 } else { 1 });
+    }
+
+    tauri::Builder::default()
+        // 다른 플러그인보다 먼저 등록해야 두 번째 실행이 바로 끝난다
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_window(app)
+        }))
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            status, start, stop, open_board, read_log
+        ])
+        .setup(|app| {
+            build_tray(app.handle())?;
+            let handle = app.handle().clone();
+            let supervisor = Supervisor::new(config(app.handle())?, move |status| {
+                // 기다리지 않고 맡기기만 한다. 끝낼 때는 메인 스레드가 감독을 기다려 서로 멈출 수 있다
+                let (app, status) = (handle.clone(), status.clone());
+                let _ = handle.run_on_main_thread(move || show_status(&app, &status));
+            });
+            show_status(app.handle(), &supervisor.status());
+            app.manage(supervisor);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("AINoto Desk 를 시작하지 못했습니다")
+        .run(|app, event| {
+            // 트레이 종료 말고 다른 길로 끝나도 서버를 남기지 않는다
+            if let RunEvent::Exit = event {
+                if let Some(supervisor) = app.try_state::<Supervisor>() {
+                    supervisor.shutdown();
+                }
+            }
+        });
+}
+
+/// 개발 중에는 `AINOTO_DESK_BIN_DIR`(서버 실행 파일)과 `AINOTO_DESK_DATA_DIR`(데이터)로 바꾼다.
+fn config(app: &AppHandle) -> Result<Config, Box<dyn std::error::Error>> {
+    let env_dir = |key| {
+        std::env::var_os(key)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let desk = std::env::current_exe()?;
+    let bin_dir = match env_dir("AINOTO_DESK_BIN_DIR") {
+        // 자식은 데이터 디렉터리에서 실행하므로 상대 경로를 미리 푼다
+        Some(dir) => std::path::absolute(dir)?,
+        None => desk
+            .parent()
+            .ok_or("실행 파일 위치를 알 수 없습니다")?
+            .into(),
+    };
+    let data_dir = env_dir("AINOTO_DESK_DATA_DIR")
+        .map(std::path::absolute)
+        .transpose()?;
+    let home = app.path().local_data_dir()?.join("AINoto");
+    Ok(Config {
+        paths: Paths::new(&home, data_dir),
+        server: Program {
+            path: bin_dir.join(format!("ainoto{}", std::env::consts::EXE_SUFFIX)),
+            args: Vec::new(),
+        },
+        stop_helper: Program {
+            path: desk,
+            args: vec![STOP_HELPER_ARG.into()],
+        },
+        timing: Timing::default(),
+    })
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let item =
+        |id: &str, text: &str, enabled| MenuItem::with_id(app, id, text, enabled, None::<&str>);
+    let items = TrayItems {
+        status: item("status", "", false)?,
+        start: item("start", "켜기", false)?,
+        stop: item("stop", "끄기", false)?,
+        open: item("open", "게시판 열기", false)?,
+    };
+    let menu = Menu::with_items(
+        app,
+        &[
+            &items.status,
+            &PredefinedMenuItem::separator(app)?,
+            &items.open,
+            &items.start,
+            &items.stop,
+            &PredefinedMenuItem::separator(app)?,
+            &item("show", "창 보기", true)?,
+            &item("quit", "종료", true)?,
+        ],
+    )?;
+    TrayIconBuilder::with_id(TRAY)
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => {
+                let _ = open_board(app.clone());
+            }
+            "start" => app.state::<Supervisor>().start(),
+            "stop" => app.state::<Supervisor>().stop(),
+            "show" => show_window(app),
+            "quit" => {
+                // 서버가 끝나기를 기다리는 동안 화면이 멈추지 않게 따로 돌린다
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    app.state::<Supervisor>().shutdown();
+                    app.exit(0);
+                });
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_window(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    app.manage(items);
+    Ok(())
+}
+
+fn show_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// 트레이와 화면에 상태를 반영한다. 일부가 실패해도 서버 감독에는 영향이 없다.
+fn show_status(app: &AppHandle, status: &Status) {
+    let label = label(status.state);
+    let items = app.state::<TrayItems>();
+    let _ = items.status.set_text(format!("서버: {label}"));
+    let _ = items.start.set_enabled(can_start(status));
+    let _ = items.stop.set_enabled(can_stop(status));
+    let _ = items.open.set_enabled(status.state == State::On);
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        let _ = tray.set_icon(Some(icon(status.state)));
+        let _ = tray.set_tooltip(Some(format!("AINoto Desk - {label}")));
+    }
+    let _ = app.emit("status", status);
+}
+
+fn can_start(status: &Status) -> bool {
+    !status.active && status.state != State::NotInstalled
+}
+
+fn can_stop(status: &Status) -> bool {
+    status.active && status.state != State::Stopping
+}
+
+fn label(state: State) -> &'static str {
+    match state {
+        State::NotInstalled => "설치 전",
+        State::Off => "꺼짐",
+        State::Starting => "시작 중",
+        State::On => "켜짐",
+        State::Stopping => "끄는 중",
+        State::Error => "오류",
+    }
+}
+
+fn icon(state: State) -> Image<'static> {
+    match state {
+        State::NotInstalled | State::Off => include_image!("icons/tray-off.png"),
+        State::Starting | State::Stopping => include_image!("icons/tray-busy.png"),
+        State::On => include_image!("icons/tray-on.png"),
+        State::Error => include_image!("icons/tray-error.png"),
+    }
+}

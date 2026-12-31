@@ -1,0 +1,63 @@
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #17161c);
+  --text: light-dark(#1d1b26, #ecebf2);
+  --muted: light-dark(#625f70, #a5a2b5);
+  --line: light-dark(#d9d7e2, #3a3846);
+  --panel: light-dark(#f5f4f9, #211f29);
+  --brand: #5b3df0;
+  --danger: light-dark(#b3261e, #ff9a92);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.6 "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  word-break: keep-all;
+}
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 24px 24px 12px; }
+h1 { margin: 0; font-size: 15px; font-weight: 600; color: var(--muted); }
+p { margin: 0; }
+#state { display: flex; align-items: center; gap: 12px; margin-top: 4px; font-size: 28px; font-weight: 700; }
+#dot { width: 14px; height: 14px; border-radius: 50%; background: #8a8799; }
+[data-state="on"] #dot { background: #1f9d55; }
+[data-state="starting"] #dot, [data-state="stopping"] #dot { background: #d98a00; }
+[data-state="error"] #dot { background: #d0342c; }
+#detail { min-height: 24px; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+button {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button:hover { background: var(--panel); }
+button.primary { border-color: var(--brand); background: var(--brand); color: #fff; }
+button.primary:hover { background: #4a2ed6; }
+button:focus-visible, #log:focus-visible { outline: 3px solid #8b6eff; outline-offset: 2px; }
+#error { margin-top: 12px; color: var(--danger); }
+#error:empty { display: none; }
+#log {
+  flex: 1;
+  min-height: 120px;
+  margin: 16px 0 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  font: 12px/1.5 Consolas, "Malgun Gothic", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+footer { padding: 12px 24px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }

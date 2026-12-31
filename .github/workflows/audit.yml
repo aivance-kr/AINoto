@@ -28,3 +28,7 @@ jobs:
         run: command -v cargo-audit >/dev/null 2>&1 || cargo install cargo-audit --locked
       - name: cargo audit
         run: cargo audit
+      # 취약점이 한쪽에 있어도 둘 다 보고한다
+      - name: cargo audit (desktop)
+        if: ${{ !cancelled() }}
+        run: cargo audit --file desktop/Cargo.lock
