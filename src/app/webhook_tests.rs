@@ -26,9 +26,15 @@ async fn jobs(pool: &DbPool) -> Vec<serde_json::Value> {
     .fetch_all(pool)
     .await
     .unwrap();
-    rows.iter()
+    let jobs: Vec<serde_json::Value> = rows
+        .iter()
         .map(|r| serde_json::from_str(r).unwrap())
-        .collect()
+        .collect();
+    // 모든 이벤트의 본문이 계약 문서와 같아야 한다(이슈 #77)
+    for j in &jobs {
+        crate::app::contract_tests::assert_documented_payload(&j["payload"]);
+    }
+    jobs
 }
 
 async fn add_board(pool: &DbPool, perm_read: &str) -> i64 {
@@ -223,6 +229,55 @@ async fn deleting_comment_queues_comment_deleted() {
         assert_eq!(j[0]["event"], "comment.deleted");
         assert_eq!(j[0]["payload"]["data"]["id"], cid);
         assert!(!j[0]["payload"].to_string().contains("댓글 본문"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn editing_public_post_queues_post_updated() {
+    with_app(|c, pool| async move {
+        let uid = add_user(&pool, "u@test.dev", "active").await;
+        let bid = add_board(&pool, "all").await;
+        let pid = add_post(&pool, bid, uid, false).await;
+        add_hook(&pool, "post.updated", true).await;
+        let mut u = c.fresh();
+        login(&mut u, "u@test.dev").await;
+        u.post(
+            &format!("/b/free/{pid}/edit"),
+            &[("title", "고친 제목"), ("content", "<p>비밀 본문</p>")],
+        )
+        .await;
+        let j = jobs(&pool).await;
+        assert_eq!(j.len(), 1);
+        assert_eq!(j[0]["event"], "post.updated");
+        assert_eq!(j[0]["payload"]["data"]["title"], "고친 제목");
+        assert!(!j[0]["payload"].to_string().contains("비밀 본문"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn registration_queues_user_registered_without_password() {
+    with_app(|mut c, pool| async move {
+        add_hook(&pool, "user.registered", true).await;
+        let form = c.get("/register").await;
+        let answer = crate::app::login_tests::solve_captcha(&form.body);
+        c.post(
+            "/register",
+            &[
+                ("email", "new@test.dev"),
+                ("password", PW),
+                ("password_confirm", PW),
+                ("nickname", "새회원"),
+                ("captcha_answer", &answer),
+            ],
+        )
+        .await;
+        let j = jobs(&pool).await;
+        assert_eq!(j.len(), 1);
+        assert_eq!(j[0]["event"], "user.registered");
+        assert_eq!(j[0]["payload"]["data"]["nickname"], "새회원");
+        assert!(!j[0]["payload"].to_string().contains(PW));
     })
     .await;
 }
