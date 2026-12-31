@@ -1,6 +1,7 @@
 //! 실제 자식 프로세스(가짜 서버)로 감독 전체를 확인한다.
 
-use desk_supervisor::{settings::Paths, Config, Program, State, Status, Supervisor, Timing};
+use desk_supervisor::settings::{Change, Paths};
+use desk_supervisor::{Config, Program, State, Status, Supervisor, Timing};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
@@ -302,12 +303,92 @@ fn silent_installer_is_an_error_but_can_be_cancelled() {
 }
 
 #[test]
-fn install_reports_a_port_in_use() {
+fn port_in_use_is_replaced_by_the_suggested_one_and_kept() {
     let desk = new_desk("install", WAIT);
     let _other = TcpListener::bind(("127.0.0.1", desk.port)).unwrap();
     desk.supervisor.start();
     let status = desk.wait("오류가 아님", |s| s.state == State::Error);
     assert!(status.message.contains(&desk.port.to_string()));
+    let port = status.suggested_port.unwrap();
+    assert_ne!(port, desk.port);
+
+    desk.supervisor.change(Change::Port(port)).unwrap();
+    assert_eq!(desk.supervisor.status().state, State::NotInstalled);
+    assert_eq!(desk.start_install().port, Some(port));
+    let busy = desk.supervisor.change(Change::Port(port + 1));
+    assert!(busy.unwrap_err().contains("설치"));
+    send(port, b"install");
+    let on = desk.wait("켜지지 않음", |s| s.state == State::On);
+    assert_eq!((on.port, on.suggested_port), (Some(port), None));
+    desk.supervisor.stop();
+    desk.wait("꺼지지 않음", |s| s.state == State::Off);
+    assert_eq!(desk.start().port, Some(port));
+}
+
+#[test]
+fn port_change_restarts_a_running_server() {
+    let desk = desk("serve", WAIT, WAIT);
+    let first = desk.start().pid;
+    let other = TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = other.local_addr().unwrap().port();
+    assert!(desk.supervisor.change(Change::Port(taken)).is_err());
+    assert_eq!(desk.supervisor.status().pid, first, "거절하면 그대로 둔다");
+    drop(other);
+
+    let port = free_port();
+    desk.supervisor.change(Change::Port(port)).unwrap();
+    desk.wait("새 포트로 켜지지 않음", |s| {
+        s.state == State::On && s.port == Some(port)
+    });
+    assert!(!listening(desk.port) && listening(port));
+    let env = std::fs::read_to_string(desk.home.path().join("data/.env")).unwrap();
+    assert_eq!(
+        env,
+        format!("APP_PORT={port}\nAPP_BASE_URL=http://127.0.0.1:{port}\n")
+    );
+}
+
+#[test]
+fn only_an_allowed_lan_can_connect() {
+    let desk = desk("serve", WAIT, WAIT);
+    let first = desk.start().pid;
+    let from_lan = || {
+        let addr = SocketAddr::from((lan_address()?, desk.port));
+        Some(TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok())
+    };
+    if from_lan().is_none() {
+        eprintln!("LAN 주소가 없어 외부 접속은 확인하지 못함");
+    }
+    assert_ne!(from_lan(), Some(true));
+
+    desk.supervisor.change(Change::Lan(true)).unwrap();
+    let second = desk.wait("다시 켜지지 않음", |s| {
+        s.state == State::On && s.pid != first
+    });
+    assert!(desk
+        .log()
+        .contains(&format!("listen=0.0.0.0:{}", desk.port)));
+    assert_ne!(from_lan(), Some(false));
+
+    desk.supervisor.change(Change::Lan(false)).unwrap();
+    desk.wait("다시 켜지지 않음", |s| {
+        s.state == State::On && s.pid != second.pid
+    });
+    assert_ne!(from_lan(), Some(true));
+}
+
+#[test]
+fn sleep_is_held_off_only_while_the_server_runs() {
+    let desk = desk("serve", WAIT, WAIT);
+    let pid = desk.start().pid;
+    assert!(!desk.supervisor.status().awake);
+    desk.supervisor.change(Change::KeepAwake(true)).unwrap();
+    let on = desk.wait("절전을 막지 않음", |s| s.awake);
+    assert_eq!(on.pid, pid, "서버를 다시 시작할 일이 아니다");
+    desk.supervisor.stop();
+    desk.wait("꺼지지 않음", |s| s.state == State::Off && !s.awake);
+    desk.start();
+    desk.wait("다시 켰을 때 절전을 막지 않음", |s| s.awake);
 }
 
 fn send(port: u16, request: &[u8]) -> String {
