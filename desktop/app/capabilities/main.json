@@ -10,6 +10,10 @@
     "allow-open-setup",
     "allow-open-login",
     "allow-open-board",
-    "allow-read-log"
+    "allow-read-log",
+    "allow-settings",
+    "allow-change",
+    "allow-use-port",
+    "allow-set-auto-start"
   ]
 }

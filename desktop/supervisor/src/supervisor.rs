@@ -1,7 +1,7 @@
 //! 서버 감독. 작업 스레드 하나가 자식을 소유하고, 화면은 명령을 보내고 상태를 받는다.
 
-use crate::settings::{self, Paths};
-use crate::{health, logs, logs::Logs, policy::RestartPolicy, process::Process};
+use crate::settings::{self, Change, Paths, View};
+use crate::{health, logs, logs::Logs, net, policy::RestartPolicy, power, process::Process};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -36,6 +36,10 @@ pub struct Status {
     pub setup_code: Option<String>,
     /// 방금 설치를 마치고 켰다. 운영자 로그인을 안내한다
     pub just_installed: bool,
+    /// 포트가 사용 중이라 켜지 못했을 때 대신 쓸 수 있는 포트
+    pub suggested_port: Option<u16>,
+    /// 절전을 막고 있다
+    pub awake: bool,
 }
 
 #[derive(Clone)]
@@ -75,12 +79,14 @@ pub struct Config {
 enum Command {
     Start,
     Stop,
+    Change(Change, Sender<Result<(), String>>),
     Shutdown,
 }
 
 pub struct Supervisor {
     commands: Sender<Command>,
     status: Arc<Mutex<Status>>,
+    paths: Paths,
     logs: Logs,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -90,6 +96,7 @@ impl Supervisor {
     pub fn new(config: Config, on_change: impl FnMut(&Status) + Send + 'static) -> Self {
         let logs = Logs::new(&config.paths.data_dir);
         let status = Arc::new(Mutex::new(idle_status(&config.paths)));
+        let paths = config.paths.clone();
         let (commands, inbox) = mpsc::channel();
         let worker = Worker {
             config,
@@ -99,11 +106,14 @@ impl Supervisor {
             policy: RestartPolicy::default(),
             phase: Phase::Idle,
             just_installed: false,
+            keep_awake: false,
+            awake: false,
         };
         let thread = std::thread::spawn(move || worker.run(inbox));
         Self {
             commands,
             status,
+            paths,
             logs,
             thread: Mutex::new(Some(thread)),
         }
@@ -117,6 +127,20 @@ impl Supervisor {
     /// 서버를 끈다. 설치 중이면 설치를 취소한다.
     pub fn stop(&self) {
         let _ = self.commands.send(Command::Stop);
+    }
+
+    /// 설정을 저장한다. 켜져 있는 서버에 필요한 변경이면 저장한 뒤 다시 시작한다.
+    pub fn change(&self, change: Change) -> Result<(), String> {
+        let (reply, result) = mpsc::channel();
+        let _ = self.commands.send(Command::Change(change, reply));
+        result
+            .recv()
+            .unwrap_or_else(|_| Err("Desk 를 끝내는 중이라 바꾸지 못했습니다.".into()))
+    }
+
+    /// 지금 설정과 이 PC 의 주소. 파일과 어댑터를 읽으므로 화면 스레드에서 부르지 않는다.
+    pub fn settings(&self) -> Result<View, String> {
+        settings::view(&self.paths, net::addresses())
     }
 
     pub fn status(&self) -> Status {
@@ -173,10 +197,15 @@ struct Worker {
     policy: RestartPolicy,
     phase: Phase,
     just_installed: bool,
+    /// 설정값
+    keep_awake: bool,
+    /// 지금 실제로 막고 있는지
+    awake: bool,
 }
 
 impl Worker {
     fn run(mut self, inbox: Receiver<Command>) {
+        self.load_keep_awake();
         loop {
             match inbox.recv_timeout(self.config.timing.poll) {
                 Ok(Command::Start) => {
@@ -190,20 +219,83 @@ impl Worker {
                     }
                 }
                 Ok(Command::Stop) => self.halt(),
+                Ok(Command::Change(change, reply)) => {
+                    let result = self.change(change);
+                    let _ = reply.send(result.clone().map(|_| ()));
+                    if result == Ok(true) {
+                        self.restart();
+                    }
+                }
                 Ok(Command::Shutdown) | Err(RecvTimeoutError::Disconnected) => {
                     self.halt();
                     return;
                 }
                 Err(RecvTimeoutError::Timeout) => self.tick(),
             }
+            self.sync_awake();
         }
+    }
+
+    /// 켜져 있는 서버를 다시 시작해야 하면 `true` 다.
+    fn change(&mut self, change: Change) -> Result<bool, String> {
+        let paths = &self.config.paths;
+        if let Change::Port(port) = change {
+            if matches!(self.phase, Phase::Installing { .. }) {
+                return Err("설치를 마치거나 취소한 뒤에 바꿔 주세요.".into());
+            }
+            settings::check_port(port)?;
+            let ours = matches!(self.phase, Phase::Running { port: p, .. } if p == port);
+            if !ours && !health::port_is_free(port) {
+                let other = health::next_free_port(port)
+                    .map(|p| format!(" {p} 포트는 비어 있습니다."))
+                    .unwrap_or_default();
+                return Err(format!(
+                    "다른 프로그램이 {port} 포트를 쓰고 있습니다.{other}"
+                ));
+            }
+        }
+        let port_changed = matches!(change, Change::Port(_));
+        let restart = settings::apply(paths, change, &net::addresses())?;
+        self.load_keep_awake();
+        if port_changed && matches!(self.phase, Phase::Idle) {
+            // 포트가 사용 중이라던 안내를 지운다
+            self.publish(idle_status(&self.config.paths));
+        }
+        Ok(restart && matches!(self.phase, Phase::Running { .. }))
+    }
+
+    /// 바뀐 설정으로 다시 켠다.
+    fn restart(&mut self) {
+        self.logs.note("설정이 바뀌어 서버를 다시 시작함");
+        self.publish_stopping();
+        self.stop_process();
+        self.policy.reset();
+        self.launch();
+    }
+
+    fn load_keep_awake(&mut self) {
+        // 읽지 못하는 까닭은 서버를 켤 때 알린다
+        self.keep_awake = settings::load(&self.config.paths).is_ok_and(|desk| desk.keep_awake);
+    }
+
+    /// 절전 방지는 부른 스레드에 묶이므로 작업 스레드에서만 부른다.
+    fn sync_awake(&mut self) {
+        let running = matches!(self.phase, Phase::Running { .. } | Phase::Waiting { .. });
+        let awake = self.keep_awake && running;
+        if self.awake != awake {
+            power::keep_awake(awake);
+            self.awake = awake;
+        }
+        let mut next = lock(&self.status).clone();
+        next.awake = awake;
+        self.publish(next);
     }
 
     fn install(&mut self) {
         self.phase = Phase::Idle;
         let port = match self.free_port() {
             Ok(port) => port,
-            Err(message) => return self.fail(message),
+            Err(failure) => return self.fail_port(failure),
         };
         let data_dir = &self.config.paths.data_dir;
         if let Err(e) = std::fs::create_dir_all(data_dir) {
@@ -254,15 +346,25 @@ impl Worker {
         self.launch();
     }
 
-    fn free_port(&self) -> Result<u16, String> {
-        let port = settings::port(&self.config.paths)?;
+    /// 쓸 포트. 사용 중이면 안내와 함께 대신 쓸 포트를 준다.
+    fn free_port(&self) -> Result<u16, (String, Option<u16>)> {
+        let port = settings::port(&self.config.paths).map_err(|message| (message, None))?;
         if health::port_is_free(port) {
             Ok(port)
         } else {
-            Err(format!(
-                "다른 프로그램이 {port} 포트를 쓰고 있어 시작하지 못했습니다."
+            Err((
+                format!("다른 프로그램이 {port} 포트를 쓰고 있어 시작하지 못했습니다."),
+                health::next_free_port(port),
             ))
         }
+    }
+
+    fn fail_port(&mut self, (message, suggested_port): (String, Option<u16>)) {
+        self.logs.note(&message);
+        self.publish(Status {
+            suggested_port,
+            ..self.status(State::Error, false, message)
+        });
     }
 
     fn launch(&mut self) {
@@ -274,10 +376,15 @@ impl Worker {
         }
         let port = match self.free_port() {
             Ok(port) => port,
+            Err(failure) => return self.fail_port(failure),
+        };
+        let lan = match settings::load(paths) {
+            Ok(desk) => desk.lan,
             Err(message) => return self.fail(message),
         };
+        let host = if lan { "0.0.0.0" } else { "127.0.0.1" };
         let env = [
-            ("APP_HOST", "127.0.0.1".to_string()),
+            ("APP_HOST", host.to_string()),
             ("APP_PORT", port.to_string()),
         ];
         match Process::spawn(
@@ -408,15 +515,19 @@ impl Worker {
 
     fn halt(&mut self) {
         if matches!(self.phase, Phase::Running { .. } | Phase::Installing { .. }) {
-            let mut stopping = lock(&self.status).clone();
-            stopping.state = State::Stopping;
-            stopping.message.clear();
-            stopping.setup_code = None;
-            self.publish(stopping);
+            self.publish_stopping();
         }
         self.stop_process();
         self.just_installed = false;
         self.publish(idle_status(&self.config.paths));
+    }
+
+    fn publish_stopping(&mut self) {
+        let mut stopping = lock(&self.status).clone();
+        stopping.state = State::Stopping;
+        stopping.message.clear();
+        stopping.setup_code = None;
+        self.publish(stopping);
     }
 
     /// 자식이 있으면 끝내고 기다린다.
@@ -446,6 +557,7 @@ impl Worker {
             active,
             message,
             just_installed: self.just_installed,
+            awake: self.awake,
             ..idle_status(&self.config.paths)
         }
     }
@@ -476,6 +588,8 @@ fn idle_status(paths: &Paths) -> Status {
         installed,
         setup_code: None,
         just_installed: false,
+        suggested_port: None,
+        awake: false,
     }
 }
 

@@ -1,15 +1,20 @@
 //! AINoto Desk (이슈 #98). 트레이와 상태 화면만 맡고, 서버 감독은 `desk-supervisor` 가 한다.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use desk_supervisor::{settings::Paths, Config, Program, State, Status, Supervisor, Timing};
+use desk_supervisor::settings::{Change, Paths, View};
+use desk_supervisor::{net, Config, Program, State, Status, Supervisor, Timing};
+use qrcode::{render::svg, QrCode};
 use std::path::PathBuf;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{include_image, AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
 
 const STOP_HELPER_ARG: &str = "--send-ctrl-c";
+/// 윈도우 로그인 때 자동으로 켜진 경우. 창을 띄우지 않고 트레이에만 있는다
+const HIDDEN_ARG: &str = "--hidden";
 const TRAY: &str = "main";
 const LOG_LINES: usize = 500;
 
@@ -70,6 +75,61 @@ fn read_log(supervisor: tauri::State<Supervisor>) -> Result<String, String> {
         .map_err(|e| format!("로그를 읽지 못했습니다: {e}"))
 }
 
+/// 설정 화면에 보일 값
+#[derive(serde::Serialize)]
+struct Settings {
+    #[serde(flatten)]
+    view: View,
+    auto_start: bool,
+    /// 접속 주소의 QR(SVG)
+    qr: Option<String>,
+    pc_url: Option<String>,
+}
+
+#[tauri::command(async)]
+fn settings(app: AppHandle, supervisor: tauri::State<Supervisor>) -> Result<Settings, String> {
+    let view = supervisor.settings()?;
+    Ok(Settings {
+        auto_start: app.autolaunch().is_enabled().unwrap_or(false),
+        qr: view.url.as_deref().and_then(qr_svg),
+        pc_url: net::pc_host()
+            .filter(|_| view.url.is_some())
+            .map(|host| format!("http://{host}:{}", view.port)),
+        view,
+    })
+}
+
+fn qr_svg(url: &str) -> Option<String> {
+    let code = QrCode::new(url).ok()?;
+    // 어두운 화면에서도 읽히게 바탕을 항상 희게 둔다
+    let mut image = code.render();
+    image
+        .min_dimensions(180, 180)
+        .dark_color(svg::Color("#000"))
+        .light_color(svg::Color("#fff"));
+    Some(image.build())
+}
+
+#[tauri::command(async)]
+fn change(supervisor: tauri::State<Supervisor>, change: Change) -> Result<(), String> {
+    supervisor.change(change)
+}
+
+/// 포트가 사용 중이라 멈췄을 때 제안한 포트로 바꾸고 이어서 켠다(설치 전이면 설치한다).
+#[tauri::command(async)]
+fn use_port(supervisor: tauri::State<Supervisor>, port: u16) -> Result<(), String> {
+    supervisor.change(Change::Port(port))?;
+    supervisor.start();
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn set_auto_start(app: AppHandle, on: bool) -> Result<(), String> {
+    let auto = app.autolaunch();
+    let result = if on { auto.enable() } else { auto.disable() };
+    result.map_err(|e| format!("자동 시작을 바꾸지 못했습니다: {e}"))
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(STOP_HELPER_ARG) {
@@ -86,8 +146,23 @@ fn main() {
             show_window(app)
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(HIDDEN_ARG)
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
-            status, start, stop, open_setup, open_login, open_board, read_log
+            status,
+            start,
+            stop,
+            open_setup,
+            open_login,
+            open_board,
+            read_log,
+            settings,
+            change,
+            use_port,
+            set_auto_start
         ])
         .setup(|app| {
             build_tray(app.handle())?;
@@ -110,7 +185,14 @@ fn main() {
                 });
             });
             show_status(app.handle(), &supervisor.status());
+            // 설치는 저절로 시작하지 않는다
+            if supervisor.status().installed && supervisor.settings().is_ok_and(|s| s.auto_serve) {
+                supervisor.start();
+            }
             app.manage(supervisor);
+            if !std::env::args().any(|arg| arg == HIDDEN_ARG) {
+                show_window(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -278,5 +360,18 @@ fn icon(state: State) -> Image<'static> {
         }
         State::On => include_image!("icons/tray-on.png"),
         State::Error => include_image!("icons/tray-error.png"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qr_is_an_svg_on_white() {
+        let svg = qr_svg("http://192.168.0.12:3000").unwrap();
+        assert!(svg.contains("<svg") && svg.contains("#fff"), "{svg}");
+        // 화면이 막는 인라인 스타일이 없어야 한다
+        assert!(!svg.contains("style="), "{svg}");
     }
 }

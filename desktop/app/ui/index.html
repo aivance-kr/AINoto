@@ -11,6 +11,7 @@
     <h1>게시판 서버</h1>
     <p id="state" role="status"><span id="dot" aria-hidden="true"></span><span id="label">확인 중</span></p>
     <p id="detail"></p>
+    <p id="sleep" class="hint" hidden></p>
     <section id="setup" aria-label="설치 방법" hidden>
       <ol>
         <li>아래 설치 코드를 복사해 붙여 넣습니다.</li>
@@ -24,14 +25,50 @@
       </div>
     </section>
     <div class="actions">
+      <button id="use-port" class="primary" type="button" hidden></button>
       <button id="start" class="primary" type="button" hidden>켜기</button>
       <button id="open-setup" class="primary" type="button" hidden>설치 화면 열기</button>
       <button id="login" class="primary" type="button" hidden>운영자 로그인</button>
       <button id="open" type="button" hidden>게시판 열기</button>
       <button id="stop" type="button" hidden>끄기</button>
+      <button id="toggle-settings" type="button" aria-expanded="false" aria-controls="settings">설정</button>
       <button id="toggle-log" type="button" aria-expanded="false" aria-controls="log">로그 보기</button>
     </div>
     <p id="error" role="alert"></p>
+    <section id="ask" class="panel" aria-label="서비스 주소 확인" hidden>
+      <p>서비스 주소가 지금 접속 주소와 다릅니다. <strong id="new-base-url"></strong> 로 바꿀까요? 켜져 있으면 게시판을 다시 시작합니다.</p>
+      <p class="hint">메일 링크와 소셜 로그인이 서비스 주소를 씁니다. 소셜 로그인을 쓰면 제공자에 등록한 콜백 주소도 고쳐야 합니다.</p>
+      <div class="row">
+        <button id="base-url-yes" class="primary" type="button">바꾸기</button>
+        <button id="base-url-no" type="button">그대로 두기</button>
+      </div>
+    </section>
+    <section id="share" class="panel" aria-label="다른 기기에서 접속" hidden>
+      <div id="qr" role="img" aria-label="접속 주소 QR 코드"></div>
+      <div>
+        <p>같은 와이파이에 연결한 기기에서 여세요.</p>
+        <p><strong id="url"></strong></p>
+        <p id="pc" class="hint">안 되면 <span id="pc-url"></span> (기기에 따라 열리지 않을 수 있음)</p>
+        <label id="address-row">주소 고르기 <select id="address"></select></label>
+      </div>
+    </section>
+    <p id="no-network" class="hint" hidden>연결된 와이파이나 공유기를 찾지 못했습니다. 네트워크 연결을 확인하세요.</p>
+    <section id="settings" aria-label="설정" hidden>
+      <label class="check"><input id="lan" type="checkbox"> 같은 와이파이에서 접속 허용</label>
+      <p class="hint">처음 켤 때 윈도우 방화벽 창이 뜨면 <strong>개인 네트워크</strong>를 고르고 허용하세요. 공용 네트워크는 고르지 마세요. 인터넷 공개(포트 포워딩)는 지원하지 않습니다.</p>
+      <label class="check"><input id="auto-start" type="checkbox"> 윈도우를 켜면 Desk 자동 시작</label>
+      <label class="check"><input id="auto-serve" type="checkbox"> Desk 가 시작되면 게시판 자동 켜기</label>
+      <label class="check"><input id="keep-awake" type="checkbox"> 게시판이 켜진 동안 절전 방지</label>
+      <p class="hint">화면은 꺼질 수 있습니다. 노트북 덮개를 닫거나 직접 절전하는 것은 막지 못합니다.</p>
+      <form id="port-form" class="row">
+        <label for="port">포트</label>
+        <input id="port" type="number" min="1024" max="65535" required>
+        <button type="submit">바꾸기</button>
+      </form>
+      <p class="hint">켜져 있으면 게시판을 다시 시작합니다. 접속 주소도 함께 바뀝니다.</p>
+      <p id="base-url-row">서비스 주소 <strong id="base-url"></strong></p>
+      <p class="hint">메일 링크와 소셜 로그인 콜백에 쓰는 주소입니다. PC 의 주소가 바뀌면 어긋날 수 있습니다. <span id="custom" hidden>직접 정한 값이라 Desk 가 바꾸지 않습니다.</span></p>
+    </section>
     <pre id="log" tabindex="0" aria-label="서버 로그" hidden></pre>
   </main>
   <footer>창을 닫아도 서버는 계속 켜져 있습니다. 완전히 끝내려면 트레이 아이콘의 메뉴에서 종료를 누르세요.</footer>
