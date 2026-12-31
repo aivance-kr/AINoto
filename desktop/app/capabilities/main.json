@@ -14,6 +14,10 @@
     "allow-settings",
     "allow-change",
     "allow-use-port",
-    "allow-set-auto-start"
+    "allow-set-auto-start",
+    "allow-open-backups",
+    "allow-open-backup-dir",
+    "allow-copy-backup",
+    "allow-restore-backup"
   ]
 }

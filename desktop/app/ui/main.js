@@ -10,8 +10,11 @@ const VIEWS = {
   starting: ['시작 중', '준비가 끝날 때까지 잠시 기다려 주세요.'],
   on: ['켜짐', ''],
   stopping: ['끄는 중', '처리 중인 작업을 마치고 있습니다.'],
+  restoring: ['복원 중', ''],
   error: ['오류', ''],
 };
+
+const PANELS = { backup: '백업·복원', settings: '설정' };
 
 let logTimer = null;
 let current = null;
@@ -37,7 +40,7 @@ function show(status) {
   $('open-setup').hidden = !status.setup_code;
   $('start').hidden = status.active;
   $('start').textContent = status.installed ? '켜기' : '설치 시작';
-  $('stop').hidden = !status.active || status.state === 'stopping';
+  $('stop').hidden = !status.active || ['stopping', 'restoring'].includes(status.state);
   $('stop').textContent = status.installed ? '끄기' : '설치 취소';
   $('login').hidden = !welcome;
   $('open').hidden = !on;
@@ -45,6 +48,13 @@ function show(status) {
   $('use-port').hidden = !status.suggested_port;
   $('use-port').textContent = `${status.suggested_port} 포트로 ${status.installed ? '켜기' : '설치 시작'}`;
   $('start').classList.toggle('primary', !status.suggested_port);
+  $('restored').hidden = !status.restored;
+  $('restored').textContent = status.restored ? `백업으로 되돌렸습니다: ${status.restored}` : '';
+  // 설치 전에는 백업할 것도 되돌릴 곳도 없다
+  $('toggle-backup').hidden = !status.installed;
+  if (!status.installed) openPanel('backup', false);
+  $('open-backups').disabled = !on;
+  $('restore').disabled = status.state === 'restoring';
   $('sleep').hidden = !on;
   $('sleep').textContent = status.awake
     ? '게시판이 켜진 동안 PC 가 절전에 들어가지 않게 막고 있습니다.'
@@ -76,6 +86,7 @@ function showSettings(next) {
   $('url').textContent = next.url || '';
   $('pc').hidden = !next.pc_url;
   $('pc-url').textContent = next.pc_url || '';
+  $('env-file').textContent = next.env_file;
   if (qrChanged) {
     const svg = next.qr && new DOMParser().parseFromString(next.qr, 'image/svg+xml').documentElement;
     $('qr').replaceChildren(...(svg ? [svg] : []));
@@ -107,6 +118,20 @@ async function call(command, args) {
   } catch (e) {
     $('error').textContent = String(e);
   }
+}
+
+// 파일 창이 떠 있는 동안 또 누르지 못하게 한다
+async function callOnce(id, command) {
+  $(id).disabled = true;
+  const result = await call(command);
+  $(id).disabled = false;
+  return result;
+}
+
+function openPanel(id, open) {
+  $(id).hidden = !open;
+  $(`toggle-${id}`).setAttribute('aria-expanded', String(open));
+  $(`toggle-${id}`).textContent = open ? `${PANELS[id]} 닫기` : PANELS[id];
 }
 
 async function refreshLog() {
@@ -162,12 +187,21 @@ $('port-form').addEventListener('submit', (e) => {
 });
 $('base-url-yes').addEventListener('click', () => change('base_url', settings.new_base_url));
 $('base-url-no').addEventListener('click', () => change('keep_base_url', settings.new_base_url));
-$('toggle-settings').addEventListener('click', () => {
-  const open = $('settings').hidden;
-  $('settings').hidden = !open;
-  $('toggle-settings').setAttribute('aria-expanded', String(open));
-  $('toggle-settings').textContent = open ? '설정 닫기' : '설정';
+$('open-backups').addEventListener('click', () => call('open_backups'));
+$('open-backup-dir').addEventListener('click', () => call('open_backup_dir'));
+$('copy-backup').addEventListener('click', async () => {
+  $('copied').hidden = true;
+  const to = await callOnce('copy-backup', 'copy_backup');
+  $('copied').hidden = !to;
+  $('copied').textContent = to ? `복사했습니다: ${to}` : '';
 });
+$('restore').addEventListener('click', async () => {
+  await callOnce('restore', 'restore_backup');
+  $('restore').disabled = current?.state === 'restoring';
+});
+for (const id of Object.keys(PANELS)) {
+  $(`toggle-${id}`).addEventListener('click', () => openPanel(id, $(id).hidden));
+}
 $('toggle-log').addEventListener('click', () => {
   const open = $('log').hidden;
   $('log').hidden = !open;

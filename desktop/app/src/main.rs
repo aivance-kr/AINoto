@@ -2,14 +2,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use desk_supervisor::settings::{Change, Paths, View};
-use desk_supervisor::{net, Config, Program, State, Status, Supervisor, Timing};
+use desk_supervisor::{backup, net, Config, Program, State, Status, Supervisor, Timing};
 use qrcode::{render::svg, QrCode};
 use std::path::PathBuf;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{include_image, AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+use tauri::{include_image, AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 const STOP_HELPER_ARG: &str = "--send-ctrl-c";
@@ -84,12 +85,15 @@ struct Settings {
     /// 접속 주소의 QR(SVG)
     qr: Option<String>,
     pc_url: Option<String>,
+    /// 백업에 들어가지 않아 따로 보관해야 하는 파일
+    env_file: PathBuf,
 }
 
 #[tauri::command(async)]
 fn settings(app: AppHandle, supervisor: tauri::State<Supervisor>) -> Result<Settings, String> {
     let view = supervisor.settings()?;
     Ok(Settings {
+        env_file: supervisor.data_dir().join(".env"),
         auto_start: app.autolaunch().is_enabled().unwrap_or(false),
         qr: view.url.as_deref().and_then(qr_svg),
         pc_url: net::pc_host()
@@ -130,6 +134,87 @@ fn set_auto_start(app: AppHandle, on: bool) -> Result<(), String> {
     result.map_err(|e| format!("자동 시작을 바꾸지 못했습니다: {e}"))
 }
 
+#[tauri::command]
+fn open_backups(app: AppHandle) -> Result<(), String> {
+    open_page(&app, State::On, "/admin/backups")
+}
+
+#[tauri::command(async)]
+fn open_backup_dir(app: AppHandle, supervisor: tauri::State<Supervisor>) -> Result<(), String> {
+    let dir = backup::dir(supervisor.data_dir());
+    // 아직 백업을 만들지 않았으면 폴더가 없다
+    std::fs::create_dir_all(&dir).map_err(|e| format!("백업 폴더를 만들지 못했습니다: {e}"))?;
+    app.opener()
+        .open_path(dir.to_string_lossy(), None::<&str>)
+        .map_err(|e| format!("백업 폴더를 열지 못했습니다: {e}"))
+}
+
+/// 복사한 위치를 돌려준다. 고르지 않고 닫으면 `None`.
+#[tauri::command(async)]
+fn copy_backup(
+    window: WebviewWindow,
+    supervisor: tauri::State<Supervisor>,
+) -> Result<Option<PathBuf>, String> {
+    let latest = backup::latest(supervisor.data_dir())
+        .ok_or("아직 백업이 없습니다. 백업부터 만들어 주세요.")?;
+    let name = latest.file_name().unwrap_or_default().to_string_lossy();
+    let Some(to) = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("백업을 복사할 위치")
+        .set_file_name(name)
+        .add_filter("백업 ZIP", &["zip"])
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let to = to.into_path().map_err(|e| e.to_string())?;
+    backup::copy(&latest, &to).map_err(|e| format!("백업을 복사하지 못했습니다: {e}"))?;
+    Ok(Some(to))
+}
+
+/// 고르기와 확인을 마쳐야 서버를 끈다. 어느 쪽이든 취소하면 아무것도 바꾸지 않는다.
+#[tauri::command(async)]
+fn restore_backup(
+    window: WebviewWindow,
+    supervisor: tauri::State<Supervisor>,
+) -> Result<(), String> {
+    let Some(zip) = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("되돌릴 백업 선택")
+        .set_directory(backup::dir(supervisor.data_dir()))
+        .add_filter("백업 ZIP", &["zip"])
+        .blocking_pick_file()
+    else {
+        return Ok(());
+    };
+    let zip = zip.into_path().map_err(|e| e.to_string())?;
+    let name = zip.file_name().unwrap_or_default().to_string_lossy();
+    let agreed = window
+        .dialog()
+        .message(format!(
+            "지금 게시판의 글·회원·첨부 파일이 이 백업의 내용으로 모두 바뀝니다. 백업한 뒤에 쓴 글은 사라집니다.\n\n\
+             {name}\n\n\
+             지금 상태를 남기려면 취소하고 백업부터 만드세요. 복원하는 동안 게시판은 꺼집니다."
+        ))
+        .title("백업으로 되돌리기")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "되돌리기".into(),
+            "취소".into(),
+        ))
+        .parent(&window)
+        .blocking_show();
+    if agreed {
+        supervisor.restore(zip)
+    } else {
+        Ok(())
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(STOP_HELPER_ARG) {
@@ -146,6 +231,7 @@ fn main() {
             show_window(app)
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_autostart::Builder::new()
                 .arg(HIDDEN_ARG)
@@ -162,7 +248,11 @@ fn main() {
             settings,
             change,
             use_port,
-            set_auto_start
+            set_auto_start,
+            open_backups,
+            open_backup_dir,
+            copy_backup,
+            restore_backup
         ])
         .setup(|app| {
             build_tray(app.handle())?;
@@ -241,6 +331,10 @@ fn config(app: &AppHandle) -> Result<Config, Box<dyn std::error::Error>> {
         },
         installer: Program {
             path: bin_dir.join(format!("ainoto-install{}", std::env::consts::EXE_SUFFIX)),
+            args: Vec::new(),
+        },
+        restore: Program {
+            path: bin_dir.join(format!("ainoto-restore{}", std::env::consts::EXE_SUFFIX)),
             args: Vec::new(),
         },
         stop_helper: Program {
@@ -337,7 +431,7 @@ fn can_start(status: &Status) -> bool {
 }
 
 fn can_stop(status: &Status) -> bool {
-    status.active && status.installed && status.state != State::Stopping
+    status.active && status.installed && !matches!(status.state, State::Stopping | State::Restoring)
 }
 
 fn label(state: State) -> &'static str {
@@ -348,6 +442,7 @@ fn label(state: State) -> &'static str {
         State::Starting => "시작 중",
         State::On => "켜짐",
         State::Stopping => "끄는 중",
+        State::Restoring => "복원 중",
         State::Error => "오류",
     }
 }
@@ -355,7 +450,7 @@ fn label(state: State) -> &'static str {
 fn icon(state: State) -> Image<'static> {
     match state {
         State::NotInstalled | State::Off => include_image!("icons/tray-off.png"),
-        State::Installing | State::Starting | State::Stopping => {
+        State::Installing | State::Starting | State::Stopping | State::Restoring => {
             include_image!("icons/tray-busy.png")
         }
         State::On => include_image!("icons/tray-on.png"),
