@@ -50,7 +50,7 @@ AINoto 밖에서 연결하는 방법은 두 가지다. **웹훅**은 이벤트�
 | `post.deleted` | 공개 글을 휴지통으로 옮겼다 | `id`, `title`, `board` |
 | `comment.created` | 공개 글에 댓글을 등록했고 바로 승인됐다 | `id`, `post_id`, `post_title`, `url` |
 | `comment.deleted` | 공개 글의 승인된 댓글을 글 화면에서 휴지통으로 옮겼다 | `id`, `post_id` |
-| `user.registered` | 가입 화면에서 회원이 가입했다 | `id`, `email`, `nickname` |
+| `user.registered` | 가입 화면이나 소셜 로그인으로 새 회원이 가입했다 | `id`, `email`, `nickname` |
 | `user.verified` | 회원이 메일 링크로 이메일을 인증했다 | `id` |
 | `user.withdrawn` | 회원이 탈퇴했거나 관리자가 탈퇴시켰다 | `id` |
 <!-- /contract -->
@@ -62,7 +62,8 @@ AINoto 밖에서 연결하는 방법은 두 가지다. **웹훅**은 이벤트�
 다음 경우에는 이벤트를 보내지 않는다.
 
 - 비밀글이나 비공개 게시판의 글을 나중에 공개로 바꿀 때의 `post.created`(글을 고쳐 공개했다면 `post.updated` 는 보낸다).
-- 소셜 로그인으로 가입할 때.
+- 소셜 로그인으로 이메일이 인증된 상태가 될 때의 `user.verified`. 새로 가입했다면 `user.registered` 만 보낸다.
+- 기존 회원이 소셜 로그인을 하거나 소셜 계정을 연동할 때.
 - 승인 대기 댓글을 관리자가 나중에 승인할 때, 관리자 화면에서 댓글을 처리할 때.
 - 휴지통에서 되살리거나 완전히 지울 때.
 

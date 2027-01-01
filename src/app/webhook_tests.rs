@@ -8,7 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const PW: &str = "password123";
 
-async fn add_hook(pool: &DbPool, events: &str, active: bool) -> i64 {
+pub(crate) async fn add_hook(pool: &DbPool, events: &str, active: bool) -> i64 {
     crate::framework::dialect::insert_id(
         "INSERT INTO webhooks (url, events, is_active) VALUES ('https://hook.test/x', ?, ?)",
     )
@@ -19,7 +19,7 @@ async fn add_hook(pool: &DbPool, events: &str, active: bool) -> i64 {
     .unwrap() as i64
 }
 
-async fn jobs(pool: &DbPool) -> Vec<serde_json::Value> {
+pub(crate) async fn jobs(pool: &DbPool) -> Vec<serde_json::Value> {
     let rows: Vec<String> = crate::framework::dialect::query_scalar(
         "SELECT payload FROM queue_jobs WHERE name = 'WebhookJob' ORDER BY id",
     )
