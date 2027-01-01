@@ -3,12 +3,12 @@
 
 use super::auth::within_limit;
 use crate::app::services::admin_totp as totp;
-use crate::app::services::auth::verify_password;
+use crate::app::services::auth::verify_password_limited;
 use crate::app::services::email_verification as ev;
 use crate::app::services::policy::Viewer;
 use crate::app::services::session_auth::{self, Slot};
 use crate::framework::{
-    core::{AppError, AppResult, Ctx},
+    core::{AppResult, Ctx},
     rate_limit::LoginThrottle,
 };
 
@@ -81,9 +81,7 @@ pub async fn login(ctx: Ctx) -> AppResult {
         .fetch_optional(&ctx.db)
         .await?;
     let stored = row.as_ref().map(|(_, h, _, _)| h.clone());
-    let ok = tokio::task::spawn_blocking(move || verify_password(&password, stored.as_deref()))
-        .await
-        .map_err(|e| AppError::msg(e.to_string()))?;
+    let ok = verify_password_limited(password, stored).await?;
 
     let (admin_id, hash) = match &row {
         Some((id, hash, role, status)) if ok && role == "admin" && status == "active" => {

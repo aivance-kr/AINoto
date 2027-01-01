@@ -1,8 +1,7 @@
 //! 회원정보 수정 · 탈퇴 (PRD M-05·M-06). 라우트는 `AuthFilter` 그룹 안에서만 노출한다.
 
 use crate::app::services::account;
-use crate::app::services::auth::verify_password;
-use crate::app::services::email_verification as ev;
+use crate::app::services::auth::{hash_password_limited, verify_password_limited};
 use crate::app::services::policy::{viewer, Viewer};
 use crate::app::services::session_auth::{self, Slot};
 use crate::app::services::social_auth::{self, UnlinkResult};
@@ -61,9 +60,7 @@ pub(crate) async fn check_current_password(
         return Ok(false);
     }
     let pw = ctx.post(field).cloned().unwrap_or_default();
-    let ok = tokio::task::spawn_blocking(move || verify_password(&pw, Some(&hash)))
-        .await
-        .map_err(|e| AppError::msg(e.to_string()))?;
+    let ok = verify_password_limited(pw, Some(hash)).await?;
     if ok {
         // 성공하면 카운터 초기화
         let _ = ctx.cache.forget(&format!("me-pw:{id}")).await;
@@ -128,10 +125,7 @@ pub async fn change_password(ctx: Ctx) -> AppResult {
         return ctx.redirect("/me");
     }
     let new_pw = ctx.post("password").cloned().unwrap_or_default();
-    let new_hash = tokio::task::spawn_blocking(move || ev::hash_password(&new_pw))
-        .await
-        .map_err(|e| AppError::msg(e.to_string()))?
-        .map_err(AppError::msg)?;
+    let new_hash = hash_password_limited(new_pw).await?;
     // 지문이 바뀌기 전에 확인한다. 이미 무효인 운영자 세션을 되살리지 않기 위해서다
     let same_admin =
         session_auth::check(&ctx.db, &ctx.session, Slot::Admin).await? == Viewer::Admin(id);

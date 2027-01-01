@@ -5,6 +5,13 @@ use argon2::{
     Argon2,
 };
 use std::sync::OnceLock;
+use tokio::sync::Semaphore;
+
+use crate::framework::core::AppError;
+
+/// 동시에 계산하는 비밀번호 해시 수. Argon2 는 한 번에 약 19MB 를 쓰고 blocking 스레드는 512개까지
+/// 늘어나므로, 로그인이 몰려도 메모리가 급증하지 않게 묶는다. 넘친 요청은 차례를 기다린다.
+static HASH_SLOTS: Semaphore = Semaphore::const_new(4);
 
 /// `next` 허용 최대 길이(경로+쿼리)
 const NEXT_MAX_LEN: usize = 512;
@@ -88,7 +95,7 @@ fn dummy_hash() -> &'static str {
 }
 
 /// 비밀번호 검증. `stored` 가 없거나(계정 없음) 해시가 깨졌으면 더미 해시로 검증을 한 번 수행하고 `false`.
-/// CPU 작업이므로 `spawn_blocking` 안에서 호출한다.
+/// CPU 작업이므로 요청 처리 중에는 [`verify_password_limited`] 를 쓴다.
 pub fn verify_password(password: &str, stored: Option<&str>) -> bool {
     let argon = Argon2::default();
     if let Some(hash) = stored.and_then(|s| PasswordHash::new(s).ok()) {
@@ -100,9 +107,100 @@ pub fn verify_password(password: &str, stored: Option<&str>) -> bool {
     false
 }
 
+/// `f` 를 `slots` 자리 하나를 잡고 blocking 스레드에서 실행한다.
+async fn run_limited<T, F>(slots: &'static Semaphore, f: F) -> Result<T, AppError>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    let permit = slots
+        .acquire()
+        .await
+        .map_err(|e| AppError::msg(e.to_string()))?;
+    tokio::task::spawn_blocking(move || {
+        // 요청이 끊겨도 작업은 계속 돌므로 자리는 작업이 끝날 때 돌려준다
+        let _permit = permit;
+        f()
+    })
+    .await
+    .map_err(|e| AppError::msg(e.to_string()))
+}
+
+/// [`verify_password`] 를 동시 실행 수 제한 아래 blocking 스레드에서 실행한다.
+pub async fn verify_password_limited(
+    password: String,
+    stored: Option<String>,
+) -> Result<bool, AppError> {
+    run_limited(&HASH_SLOTS, move || {
+        verify_password(&password, stored.as_deref())
+    })
+    .await
+}
+
+/// 비밀번호 해시를 동시 실행 수 제한 아래 blocking 스레드에서 만든다.
+pub async fn hash_password_limited(password: String) -> Result<String, AppError> {
+    run_limited(&HASH_SLOTS, move || {
+        crate::app::services::email_verification::hash_password(&password)
+    })
+    .await?
+    .map_err(AppError::msg)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn run_limited_caps_concurrency() {
+        static SLOTS: Semaphore = Semaphore::const_new(2);
+        static RUNNING: AtomicUsize = AtomicUsize::new(0);
+        static PEAK: AtomicUsize = AtomicUsize::new(0);
+        let tasks: Vec<_> = (0..8)
+            .map(|_| {
+                tokio::spawn(run_limited(&SLOTS, || {
+                    let now = RUNNING.fetch_add(1, Ordering::SeqCst) + 1;
+                    PEAK.fetch_max(now, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(30));
+                    RUNNING.fetch_sub(1, Ordering::SeqCst);
+                }))
+            })
+            .collect();
+        for t in tasks {
+            assert!(t.await.unwrap().is_ok());
+        }
+        assert!(PEAK.load(Ordering::SeqCst) <= 2);
+        assert_eq!(SLOTS.available_permits(), 2);
+    }
+
+    /// 요청이 끊겨도 blocking 작업은 계속 돌므로, 끝날 때까지 자리를 놓지 않아야 한다.
+    #[tokio::test]
+    async fn cancelled_caller_keeps_slot_until_work_ends() {
+        static SLOTS: Semaphore = Semaphore::const_new(1);
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+        let (finish_tx, finish_rx) = std::sync::mpsc::channel::<()>();
+        let caller = tokio::spawn(run_limited(&SLOTS, move || {
+            let _ = started_tx.send(());
+            let _ = finish_rx.recv();
+        }));
+        started_rx.await.unwrap();
+        caller.abort();
+        assert!(caller.await.is_err());
+        assert_eq!(SLOTS.available_permits(), 0);
+        finish_tx.send(()).unwrap();
+        let freed = tokio::time::timeout(Duration::from_secs(5), SLOTS.acquire()).await;
+        assert!(freed.is_ok());
+    }
+
+    #[tokio::test]
+    async fn limited_hash_and_verify_round_trip() {
+        let h = hash_password_limited("secret-pass1".into()).await.unwrap();
+        let verify = |p: &str, h: Option<String>| verify_password_limited(p.into(), h);
+        assert!(verify("secret-pass1", Some(h.clone())).await.unwrap());
+        assert!(!verify("wrong", Some(h)).await.unwrap());
+        assert!(!verify("secret-pass1", None).await.unwrap());
+    }
 
     #[test]
     fn safe_next_accepts_internal_paths_with_query() {

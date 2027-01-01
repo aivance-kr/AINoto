@@ -2,7 +2,9 @@
 
 use crate::app::jobs::send_mail::SendMailJob;
 use crate::app::services::admin_totp as totp;
-use crate::app::services::auth::{percent_encode, referer_path, safe_next, verify_password};
+use crate::app::services::auth::{
+    hash_password_limited, percent_encode, referer_path, safe_next, verify_password_limited,
+};
 use crate::app::services::email_verification as ev;
 use crate::app::services::mailer;
 use crate::app::services::policy::{viewer, Viewer};
@@ -12,7 +14,7 @@ use crate::app::services::password_reset as pr;
 use crate::app::services::session_auth::{self, Slot};
 use crate::app::services::spam;
 use crate::framework::{
-    core::{AppError, AppResult, Ctx},
+    core::{AppResult, Ctx},
     rate_limit::LoginThrottle,
 };
 
@@ -130,11 +132,7 @@ pub async fn register(ctx: Ctx) -> AppResult {
     let email = ev::normalize_email(ctx.post("email").map_or("", |s| s.as_str()));
     let nickname = ctx.post("nickname").map_or("", |s| s.trim()).to_string();
     let password = ctx.post("password").cloned().unwrap_or_default();
-    // Argon2 는 CPU 를 오래 쓰므로 async 런타임 스레드를 막지 않게 분리한다
-    let hash = tokio::task::spawn_blocking(move || ev::hash_password(&password))
-        .await
-        .map_err(|e| crate::framework::core::AppError::msg(e.to_string()))?
-        .map_err(crate::framework::core::AppError::msg)?;
+    let hash = hash_password_limited(password).await?;
 
     match ev::register_user(&ctx.db, &email, &hash, &nickname).await {
         Ok(user_id) => {
@@ -361,9 +359,7 @@ pub async fn login(ctx: Ctx) -> AppResult {
         .fetch_optional(&ctx.db)
         .await?;
     let stored = row.as_ref().map(|(_, h, _, _)| h.clone());
-    let ok = tokio::task::spawn_blocking(move || verify_password(&password, stored.as_deref()))
-        .await
-        .map_err(|e| AppError::msg(e.to_string()))?;
+    let ok = verify_password_limited(password, stored).await?;
 
     let (user_id, hash, role) = match &row {
         Some((id, hash, status, role)) if ok && status == "active" => (*id, hash, role),
@@ -507,10 +503,7 @@ pub async fn reset(ctx: Ctx) -> AppResult {
     ])
     .await?;
     let password = ctx.post("password").map_or("", |s| s.as_str()).to_string();
-    let hash = tokio::task::spawn_blocking(move || ev::hash_password(&password))
-        .await
-        .map_err(|e| crate::framework::core::AppError::msg(e.to_string()))?
-        .map_err(crate::framework::core::AppError::msg)?;
+    let hash = hash_password_limited(password).await?;
 
     if pr::reset_password(&ctx.db, &token, &hash).await? {
         ctx.session
