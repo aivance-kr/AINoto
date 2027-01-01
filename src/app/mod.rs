@@ -40,6 +40,8 @@ mod dashboard_tests;
 pub mod database;
 #[cfg(test)]
 mod e2e_security_tests;
+#[cfg(test)]
+mod failed_job_tests;
 pub mod filters;
 #[cfg(test)]
 mod ip_block_tests;

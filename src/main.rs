@@ -149,11 +149,11 @@ fn routes(app: App, config: &AppConfig) -> App {
         .group("/admin", &[admin, admin_log], |g| {
             use app::controllers::{
                 admin as a, admin_auth as aa, admin_backup as abk, admin_banner as abn,
-                admin_blocked_ip as abi, admin_board as ab, admin_comment as ac, admin_log as al,
-                admin_media as amd, admin_member as am, admin_menu as amn, admin_newsletter as ann,
-                admin_page as apg, admin_plugin as ap, admin_post as apo, admin_redirect as ar,
-                admin_site as asi, admin_stats as ast, admin_theme as at, admin_totp as at2,
-                admin_trash as atr, admin_webhook as awh, admin_word as aw,
+                admin_blocked_ip as abi, admin_board as ab, admin_comment as ac, admin_job as aj,
+                admin_log as al, admin_media as amd, admin_member as am, admin_menu as amn,
+                admin_newsletter as ann, admin_page as apg, admin_plugin as ap, admin_post as apo,
+                admin_redirect as ar, admin_site as asi, admin_stats as ast, admin_theme as at,
+                admin_totp as at2, admin_trash as atr, admin_webhook as awh, admin_word as aw,
             };
             g.get("/", a::index)
                 // 동적 페이지 (이슈 #153). 정적 경로(/pages/new)가 `:id` 보다 우선한다
@@ -205,6 +205,10 @@ fn routes(app: App, config: &AppConfig) -> App {
                 .get("/blocked-ips", abi::index)
                 .post("/blocked-ips", abi::store)
                 .post("/blocked-ips/:id/delete", abi::delete)
+                // 실패한 큐 작업 (이슈 #136)
+                .get("/jobs", aj::index)
+                .post("/jobs/:id/retry", aj::retry)
+                .post("/jobs/:id/delete", aj::delete)
                 // 댓글 금칙어 관리 (이슈 #122 후속)
                 .get("/words", aw::index)
                 .post("/words", aw::store)
