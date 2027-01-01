@@ -16,6 +16,7 @@ pub mod comment_admin;
 pub mod db_compat;
 pub mod email_verification;
 pub mod env_profile;
+pub mod failed_job;
 pub mod home_feed;
 pub mod hooks;
 pub mod html_sanitizer;
