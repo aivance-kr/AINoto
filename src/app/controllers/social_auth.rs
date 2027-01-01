@@ -3,6 +3,7 @@
 
 use super::auth::{login_view, within_limit};
 use crate::app::services::auth::safe_next;
+use crate::app::services::email_verification::normalize_email;
 use crate::app::services::policy::{viewer, Viewer};
 use crate::app::services::session_auth::{self, Slot};
 use crate::app::services::social_auth::{link_account, resolve_login, LinkResult, LoginOutcome};
@@ -161,7 +162,22 @@ pub async fn callback(ctx: Ctx) -> AppResult {
 
     match flow.mode {
         FlowMode::Login => match resolve_login(&ctx.db, p, &profile).await? {
-            LoginOutcome::LoggedIn { user_id } => {
+            LoginOutcome::LoggedIn { user_id, created } => {
+                // 가입 알림(이슈 #127): 본문은 가입 화면(`auth::register`)과 같다. 회원은 이미 저장됐으므로
+                // 뒤의 세션 처리가 실패해도 빠지지 않게 먼저 보낸다. 메일 인증 절차가 없어 `user.verified` 는 보내지 않는다
+                if created {
+                    crate::app::services::hooks::emit(
+                        &ctx.state,
+                        crate::app::services::webhook::USER_REGISTERED,
+                        &profile.nickname,
+                        serde_json::json!({
+                            "id": user_id,
+                            "email": normalize_email(&profile.email),
+                            "nickname": profile.nickname,
+                        }),
+                    )
+                    .await;
+                }
                 // 세션 고정 방지: 먼저 ID 를 새로 발급한 뒤 user_id 를 저장한다(`auth::login` 과 같은 순서)
                 ctx.session.regenerate().await?;
                 let hash: String = crate::framework::dialect::query_scalar(

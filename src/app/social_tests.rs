@@ -11,6 +11,7 @@ use crate::app::services::social_auth::{
 use crate::app::services::social_config::Provider;
 use crate::app::services::social_flow::{set_fake_profile, FetchError};
 use crate::app::services::social_profile::{ProfileError, SocialProfile};
+use crate::app::webhook_tests::{add_hook, jobs};
 use crate::framework::db::DbPool;
 use axum::http::StatusCode;
 use std::sync::atomic::Ordering;
@@ -84,7 +85,7 @@ async fn link_row(pool: &DbPool, uid: i64, provider: &str, pid: &str) {
 
 fn logged_in(o: LoginOutcome) -> i64 {
     match o {
-        LoginOutcome::LoggedIn { user_id } => user_id,
+        LoginOutcome::LoggedIn { user_id, .. } => user_id,
         LoginOutcome::Rejected => panic!("로그인 거부됨"),
     }
 }
@@ -367,7 +368,7 @@ async fn accented_email_variant_is_not_linked() {
             )
             .await
             .unwrap();
-            if let LoginOutcome::LoggedIn { user_id } = o {
+            if let LoginOutcome::LoggedIn { user_id, .. } = o {
                 // 콜레이션이 구분하는 DB(PostgreSQL 등)에서는 별개의 신규 회원이 된다
                 assert_ne!(user_id, victim, "피해자 계정으로 로그인되면 안 된다");
             }
@@ -635,6 +636,55 @@ async fn callback_success_creates_session_and_regenerates() {
             .await,
             1
         );
+    })
+    .await;
+}
+
+/// 소셜 로그인으로 새 회원이 생길 때만 `user.registered` 를 한 번 보낸다(이슈 #127)
+#[tokio::test]
+async fn callback_new_member_queues_user_registered_once() {
+    with_app_exclusive(|mut c, pool| async move {
+        let env = SocialEnv::google();
+        add_hook(&pool, "user.registered,user.verified", true).await;
+        env.profile("g-1", "New@X.com");
+        let state = begin(&mut c, "").await;
+        assert_eq!(finish(&mut c, &state).await.location(), Some("/"));
+        let uid = user_id_by_email(&pool, "new@x.com").await.unwrap();
+
+        // 다시 로그인하면 보내지 않는다
+        let mut again = c.fresh();
+        let state = begin(&mut again, "").await;
+        assert_eq!(finish(&mut again, &state).await.location(), Some("/"));
+        assert!(is_logged_in(&mut again).await);
+
+        // 메일 인증을 거치지 않으므로 `user.verified` 도 보내지 않는다
+        let j = jobs(&pool).await;
+        assert_eq!(j.len(), 1, "가입 알림 정확히 1건");
+        assert_eq!(j[0]["event"], "user.registered");
+        assert_eq!(
+            j[0]["payload"]["data"],
+            serde_json::json!({ "id": uid, "email": "new@x.com", "nickname": "소셜회원" })
+        );
+    })
+    .await;
+}
+
+/// 기존 회원(active·pending)에 연동하며 로그인할 때는 가입 이벤트를 보내지 않는다(이슈 #127)
+#[tokio::test]
+async fn callback_linking_existing_member_queues_no_user_event() {
+    with_app_exclusive(|c, pool| async move {
+        let env = SocialEnv::google();
+        add_user(&pool, "a@x.com", "active").await;
+        add_user(&pool, "p@x.com", "pending").await;
+        add_hook(&pool, "user.registered,user.verified", true).await;
+        for (id, email) in [("g-a", "a@x.com"), ("g-p", "p@x.com")] {
+            env.profile(id, email);
+            let mut c = c.fresh();
+            let state = begin(&mut c, "").await;
+            assert_eq!(finish(&mut c, &state).await.location(), Some("/"));
+            assert!(is_logged_in(&mut c).await, "{email}");
+        }
+        assert!(jobs(&pool).await.is_empty());
     })
     .await;
 }

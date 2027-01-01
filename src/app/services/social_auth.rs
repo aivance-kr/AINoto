@@ -14,6 +14,8 @@ use chrono::{DateTime, Utc};
 pub enum LoginOutcome {
     LoggedIn {
         user_id: i64,
+        /// 이번 로그인으로 회원이 새로 만들어졌다(기존 회원 로그인·연동이면 `false`)
+        created: bool,
     },
     /// 운영자 계정·탈퇴 상태 등 공통 실패(원인은 사용자에게 노출하지 않는다)
     Rejected,
@@ -79,7 +81,10 @@ async fn resolve_once(
     .await?;
     if let Some((id, role, status)) = linked {
         return Ok(Attempt::Done(if role == "member" && status == "active" {
-            LoginOutcome::LoggedIn { user_id: id }
+            LoginOutcome::LoggedIn {
+                user_id: id,
+                created: false,
+            }
         } else {
             LoginOutcome::Rejected
         }));
@@ -179,7 +184,10 @@ async fn link_existing(
         Err(e) => return Err(e),
     }
     tx.commit().await?;
-    Ok(Attempt::Done(LoginOutcome::LoggedIn { user_id: uid }))
+    Ok(Attempt::Done(LoginOutcome::LoggedIn {
+        user_id: uid,
+        created: false,
+    }))
 }
 
 /// 신규 active 회원(비밀번호 없음, 이메일 인증됨)과 연동 행을 한 트랜잭션으로 만든다.
@@ -217,7 +225,10 @@ async fn create_user(
         Err(e) => return Err(e),
     }
     tx.commit().await?;
-    Ok(Attempt::Done(LoginOutcome::LoggedIn { user_id: uid }))
+    Ok(Attempt::Done(LoginOutcome::LoggedIn {
+        user_id: uid,
+        created: true,
+    }))
 }
 
 async fn provider_account_exists(
