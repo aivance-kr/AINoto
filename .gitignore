@@ -5,8 +5,8 @@ target/
 /bin/
 /incoming/
 /public/uploads/
-# SQLite DB 파일(-wal·-shm 포함)
-/storage/*.db*
+# 런타임 데이터(SQLite DB·백업·첨부·이미지) — 백업 zip 에 DB 내용이 들어 있어 커밋 금지
+/storage/
 
 # README 의 Docker 설정 변경 절차에서 꺼낸 .env 사본
 /ainoto.env
