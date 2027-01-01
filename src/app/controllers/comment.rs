@@ -96,7 +96,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
                     post.id
                 );
                 hooks::emit(
-                    &ctx,
+                    &ctx.state,
                     webhook::COMMENT_CREATED,
                     &post.title,
                     serde_json::json!({ "id": comment_id, "post_id": post.id, "post_title": post.title, "url": url }),
@@ -135,7 +135,7 @@ pub async fn delete(ctx: Ctx) -> AppResult {
             && scheduled_publish::post_is_published(&post)
         {
             hooks::emit(
-                &ctx,
+                &ctx.state,
                 webhook::COMMENT_DELETED,
                 &post.title,
                 serde_json::json!({ "id": comment.id, "post_id": post.id }),

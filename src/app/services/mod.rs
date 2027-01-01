@@ -33,6 +33,7 @@ pub mod ops_health;
 pub mod plugin;
 pub mod policy;
 pub mod post_admin;
+pub mod post_events;
 pub mod post_revision;
 pub mod post_write;
 pub mod preview;

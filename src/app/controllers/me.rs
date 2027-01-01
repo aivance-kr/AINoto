@@ -175,7 +175,7 @@ pub async fn withdraw(ctx: Ctx) -> AppResult {
     if account::withdraw_user(&ctx.db, id).await? {
         // 탈퇴 알림(이슈 #149): 익명화 후라 id 만 담는다
         crate::app::services::hooks::emit(
-            &ctx,
+            &ctx.state,
             crate::app::services::webhook::USER_WITHDRAWN,
             "",
             serde_json::json!({ "id": id }),
