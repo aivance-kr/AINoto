@@ -22,8 +22,8 @@ publish = false
 default-run = "ainoto"
 
 [dependencies]
-aileno = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.4.0", default-features = false }
-aileno-wasm = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.4.0", optional = true }
+aileno = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.5.0", default-features = false, features = ["redis"] }
+aileno-wasm = { git = "https://github.com/aivance-kr/AILeno", tag = "v0.5.0", optional = true }
 axum = "0.7"
 tokio = { version = "1", features = ["full"] }
 minijinja = "2"
