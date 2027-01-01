@@ -462,6 +462,19 @@ async fn main() {
                     Err(e) => tracing::warn!(error = %e, "미연결 파일 정리 실패"),
                 }
             })
+            .cron("create_daily_backup", "0 40 4 * * *", |state| async move {
+                use app::services::backup;
+                match backup::request_auto(&state.db, backup::auto_enabled()).await {
+                    Ok(Some(backup_id)) => {
+                        state
+                            .queue
+                            .dispatch(app::jobs::backup::BackupCreateJob { backup_id })
+                            .await;
+                    }
+                    Ok(None) => tracing::info!("자동 백업 건너뜀(꺼져 있거나 이미 생성 중)"),
+                    Err(e) => tracing::warn!(error = %e, "자동 백업 요청 실패"),
+                }
+            })
             .cron("purge_backups", "0 50 4 * * *", |state| async move {
                 match app::services::backup::prune(&state.db, app::services::backup::keep()).await {
                     Ok(n) => tracing::info!(deleted = n, "오래된 백업 정리 완료"),
