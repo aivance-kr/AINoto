@@ -427,6 +427,36 @@ async fn builtin_samples_render_and_serve_css() {
     .await;
 }
 
+/// 테마 계약 문서의 예제만으로 업로드·활성화·렌더가 된다(이슈 #77 완료 기준).
+#[tokio::test]
+async fn documented_example_theme_uploads_and_renders() {
+    let (base, css) = crate::app::contract_tests::example_theme();
+    with_app(|mut c, pool| async move {
+        let _g = guard(&["t-doc"]);
+        login_admin(&mut c, &pool).await;
+        let zip = build(&[
+            ("views/layouts/base.html", base.as_bytes()),
+            ("public/css/style.css", css.as_bytes()),
+        ]);
+        upload(&mut c, "t-doc", &zip).await;
+        let id = theme_id(&pool, "t-doc").await;
+        c.post(&format!("/admin/themes/{id}/activate"), &[]).await;
+        // 렌더에 실패하면 기본 테마로 폴백하므로 테마 CSS 링크로 적용을 확인한다
+        add_user(&pool, "m@test.dev", "active").await;
+        let mut m = c.fresh();
+        assert!(m.get("/login").await.body.contains("themes/t-doc"));
+        m.post("/login", &[("email", "m@test.dev"), ("password", PW)])
+            .await;
+        let home = m.get("/").await;
+        assert_eq!(home.status, 200);
+        assert!(home
+            .body
+            .contains("/public/uploads/themes/t-doc/css/style.css"));
+        assert!(home.body.contains("action=\"/logout\""), "로그인한 메뉴");
+    })
+    .await;
+}
+
 /// 컴파일은 통과하지만 렌더에서 실패하는 테마는 사이트를 죽이지 않고 기본 테마로 폴백한다.
 #[tokio::test]
 async fn render_failing_theme_falls_back_to_default() {

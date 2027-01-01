@@ -145,7 +145,7 @@ pub async fn register(ctx: Ctx) -> AppResult {
             }
             // 가입 알림(이슈 #142): 이메일·닉네임만 담는다(비밀번호·토큰 제외)
             crate::app::services::hooks::emit(
-                &ctx,
+                &ctx.state,
                 crate::app::services::webhook::USER_REGISTERED,
                 &nickname,
                 serde_json::json!({ "id": user_id, "email": email, "nickname": nickname }),
@@ -187,7 +187,7 @@ pub async fn verify_email(ctx: Ctx) -> AppResult {
     if let Some(user_id) = ev::verify_email_user(&ctx.db, token).await? {
         // 인증 완료 알림(이슈 #149): id 만 담는다
         crate::app::services::hooks::emit(
-            &ctx,
+            &ctx.state,
             crate::app::services::webhook::USER_VERIFIED,
             "",
             serde_json::json!({ "id": user_id }),

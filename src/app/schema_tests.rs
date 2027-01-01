@@ -214,6 +214,7 @@ async fn migrations_apply_and_roll_back() {
             "tags",
             "themes",
             "users",
+            "webhook_created_posts",
             "webhooks",
         ];
         assert_eq!(tables(&pool).await, expected);
@@ -480,6 +481,51 @@ async fn approval_only_email_verification_is_cleared() {
             };
             assert_eq!((status.as_str(), verified.is_some()), expected, "{name}");
         }
+    })
+    .await;
+}
+
+/// 이미 공개된 글은 `post.created` 를 처리한 것으로 채우고, 공개 전인 예약 글만 남긴다(#126).
+#[tokio::test]
+async fn existing_public_posts_are_backfilled_as_sent() {
+    const PREVIOUS: i64 = 20261230140000;
+    with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        MIGRATOR.undo(&pool, PREVIOUS).await.unwrap();
+        let uid = crate::app::login_tests::add_user(&pool, "u@test.dev", "active").await;
+        let bid = crate::framework::dialect::insert_id(
+            "INSERT INTO boards (slug, name, per_page) VALUES ('free', '자유', 20)",
+        )
+        .fetch(&pool)
+        .await
+        .unwrap() as i64;
+        let mut ids = Vec::new();
+        for offset in [None, Some(-60), Some(3600)] {
+            let at = offset.map(|s| {
+                crate::app::services::db_compat::db_time(
+                    chrono::Utc::now() + chrono::Duration::seconds(s),
+                )
+            });
+            let id = crate::framework::dialect::insert_id(
+                "INSERT INTO posts (board_id, user_id, title, content, summary, published_at) \
+                 VALUES (?, ?, '글', '<p>본문</p>', '요약', ?)",
+            )
+            .bind(bid)
+            .bind(uid)
+            .bind(at)
+            .fetch(&pool)
+            .await
+            .unwrap() as i64;
+            ids.push(id);
+        }
+        MIGRATOR.run(&pool).await.unwrap();
+        let sent: Vec<i64> = crate::framework::dialect::query_scalar(
+            "SELECT post_id FROM webhook_created_posts ORDER BY post_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(sent, ids[..2]);
     })
     .await;
 }

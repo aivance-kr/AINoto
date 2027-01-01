@@ -2,12 +2,13 @@
 //!
 //! 공개 여부는 DB 값을 뒤집지 않고 **조회 시점 술어**(`published_at IS NULL OR published_at <= 지금`)로
 //! 판정한다. 그래서 크론이 한 회차를 놓쳐도 시각이 지나면 바로 공개되고, 크론(`publish_due`)은
-//! 사이트맵·RSS 캐시 무효화와 IndexNow 제출 같은 부수효과만 맡는다.
+//! 사이트맵·RSS 캐시 무효화, IndexNow 제출, `post.created` 발행 같은 부수효과만 맡는다.
 
 use crate::app::jobs::index_now::{self, IndexNowJob};
 use crate::app::models::post::Post;
 use crate::app::services::db_compat::db_time;
 use crate::app::services::policy::Viewer;
+use crate::app::services::post_events;
 use crate::app::services::seo;
 use crate::framework::core::AppState;
 use crate::framework::dialect::UTC_NOW;
@@ -79,7 +80,7 @@ pub fn format_for_input(t: Option<DateTime<Utc>>) -> String {
     .unwrap_or_default()
 }
 
-/// 이번 회차에 새로 공개된 글을 찾아 캐시를 비우고 IndexNow 를 제출한다. 멱등이다.
+/// 이번 회차에 새로 공개된 글을 찾아 캐시를 비우고 IndexNow 제출과 `post.created` 발행을 한다. 멱등이다.
 /// 직전 스캔 시각부터 지금까지를 훑고, 성공했을 때만 스캔 시각을 앞으로 옮기므로 실패한 회차는 다음에 다시 본다.
 pub async fn publish_due(state: &AppState) -> Result<usize, sqlx::Error> {
     let now = Utc::now();
@@ -114,6 +115,7 @@ pub async fn publish_due(state: &AppState) -> Result<usize, sqlx::Error> {
             }
         }
     }
+    post_events::created_for_due(state).await?;
     if let Err(e) = state.cache.set(LAST_SCAN_KEY, &now.timestamp(), 0).await {
         tracing::warn!(error = %e, "예약 발행 스캔 시각 저장 실패");
     }
