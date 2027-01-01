@@ -195,6 +195,7 @@ async fn admin_requests_one_backup_at_a_time() {
         assert_eq!(r.status, 200);
         assert!(r.body.contains("백업이 없습니다"));
         assert!(!r.body.contains("복원 버튼"));
+        assert!(r.body.contains("자동 백업"));
 
         // 요청하면 백업 행이 하나 생긴다
         assert_eq!(
@@ -244,6 +245,61 @@ async fn admin_requests_one_backup_at_a_time() {
             .await
             .unwrap();
         assert_eq!((st.as_str(), size), ("ready", 5));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn auto_backup_follows_setting_and_skips_when_busy() {
+    with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        use crate::app::services::backup as svc;
+
+        // 끄면 만들지 않는다
+        assert_eq!(svc::request_auto(&pool, false).await.unwrap(), None);
+        assert_eq!(count(&pool, "backups").await, 0);
+
+        // 켜면 요청 행이 하나 생기고, 만드는 중에는 건너뛴다
+        let first = svc::request_auto(&pool, true).await.unwrap().unwrap();
+        assert_eq!(svc::request_auto(&pool, true).await.unwrap(), None);
+        assert_eq!(count(&pool, "backups").await, 1);
+
+        // 서버가 죽어 멈춘 행(pending·running)은 실패 처리하고 새로 만든다
+        let mut last = first;
+        for status in ["pending", "running"] {
+            let sql = format!(
+                "UPDATE backups SET status = ?, created_at = {} WHERE id = ?",
+                dialect::utc_ago("?", "MINUTE")
+            );
+            dialect::query(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(status)
+                .bind(61_i64)
+                .bind(last)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let next = svc::request_auto(&pool, true).await.unwrap().unwrap();
+            assert_ne!(next, last);
+            let st: String = dialect::query_scalar("SELECT status FROM backups WHERE id = ?")
+                .bind(last)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(st, "failed");
+            last = next;
+        }
+
+        // 보관 개수를 넘으면 오래된 것부터 지운다
+        dialect::query("UPDATE backups SET status = 'ready'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(svc::prune(&pool, 1).await.unwrap(), 2);
+        let left: i64 = dialect::query_scalar("SELECT id FROM backups")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, last);
     })
     .await;
 }

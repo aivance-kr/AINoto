@@ -15,7 +15,7 @@ const GIB: u64 = 1024 * 1024 * 1024;
 /// 여유가 이 비율(%) 또는 이 용량보다 적으면 주의
 const DISK_MIN_PERCENT: u64 = 10;
 const DISK_MIN_BYTES: u64 = GIB;
-/// 백업은 운영자가 직접 만든다. 일주일 넘게 없으면 주의
+/// 자동 백업을 꺼 두면 운영자가 직접 만든다. 일주일 넘게 없으면 주의
 const BACKUP_MAX_DAYS: i64 = 7;
 /// Let's Encrypt 는 만료 30일 전부터 갱신하므로 14일 남았으면 자동 갱신이 멈춘 것이다
 const CERT_MIN_DAYS: i64 = 14;

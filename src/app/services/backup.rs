@@ -13,7 +13,7 @@ use std::path::PathBuf;
 pub const DIR: &str = "storage/backups";
 /// 보관 개수 기본값(`BACKUP_KEEP` 으로 바꾼다)
 pub const DEFAULT_KEEP: usize = 7;
-/// 생성 중(running)으로 이만큼 지나면 서버가 죽은 것으로 보고 실패 처리한다
+/// 대기·생성 중(pending·running)으로 이만큼 지나면 서버가 죽은 것으로 보고 실패 처리한다
 const STALE_MINUTES: i64 = 60;
 
 pub fn keep() -> usize {
@@ -22,6 +22,18 @@ pub fn keep() -> usize {
         .and_then(|v| v.parse().ok())
         .filter(|n| *n > 0)
         .unwrap_or(DEFAULT_KEEP)
+}
+
+/// 매일 자동 백업을 만들지. 기본은 켜짐이고 `BACKUP_AUTO=false` 로 끈다.
+pub fn auto_enabled() -> bool {
+    auto_from(std::env::var("BACKUP_AUTO").ok().as_deref())
+}
+
+fn auto_from(value: Option<&str>) -> bool {
+    !matches!(
+        value.unwrap_or("").trim().to_ascii_lowercase().as_str(),
+        "false" | "0" | "off" | "no"
+    )
 }
 
 /// `ainoto-backup-<YYYYMMDD>-<HHMMSS>-<8hex>.zip` 형태만 허용한다(경로 조작 방지).
@@ -58,6 +70,22 @@ fn new_filename() -> String {
 
 /// 새 백업 요청 행을 만든다. 이미 만드는 중인 백업이 있으면 `Err`.
 pub async fn request(db: &DbPool) -> Result<i64, String> {
+    try_request(db)
+        .await?
+        .ok_or_else(|| "이미 생성 중인 백업이 있습니다.".into())
+}
+
+/// 크론: 자동 백업 요청. 꺼져 있거나 이미 만드는 중이면 `None`.
+/// 서버가 죽어 멈춘 행이 그날 백업을 막지 않도록 먼저 실패 처리한다.
+pub async fn request_auto(db: &DbPool, enabled: bool) -> Result<Option<i64>, String> {
+    if !enabled {
+        return Ok(None);
+    }
+    fail_stale(db).await;
+    try_request(db).await
+}
+
+async fn try_request(db: &DbPool) -> Result<Option<i64>, String> {
     let busy: i64 = dialect::query_scalar(
         "SELECT COUNT(*) FROM backups WHERE status IN ('pending', 'running')",
     )
@@ -65,11 +93,11 @@ pub async fn request(db: &DbPool) -> Result<i64, String> {
     .await
     .map_err(|e| e.to_string())?;
     if busy > 0 {
-        return Err("이미 생성 중인 백업이 있습니다.".into());
+        return Ok(None);
     }
     Backup::insert(db, &[("filename", DbValue::from(new_filename()))])
         .await
-        .map(|id| id as i64)
+        .map(|id| Some(id as i64))
         .map_err(|e| e.to_string())
 }
 
@@ -147,18 +175,26 @@ pub async fn delete(db: &DbPool, b: &Backup) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// 크론: 오래 멈춘 running 을 실패 처리하고, ready 가 `keep` 개를 넘으면 오래된 것부터 지운다.
-/// 대상은 `backups` 표에 있는 백업뿐이다. 반환값은 지운 개수.
-pub async fn prune(db: &DbPool, keep: usize) -> Result<usize, String> {
+/// 오래 멈춘 행을 실패 처리한다. 잡은 `pending` 만 선점하므로 늦게 돌아도 아무것도 하지 않는다.
+async fn fail_stale(db: &DbPool) {
     let stale = format!(
         "UPDATE backups SET status = 'failed', error = '생성 중 중단됨', finished_at = CURRENT_TIMESTAMP \
-         WHERE status = 'running' AND created_at < {}",
+         WHERE status IN ('pending', 'running') AND created_at < {}",
         dialect::utc_ago("?", "MINUTE")
     );
-    let _ = dialect::query(sqlx::AssertSqlSafe(stale.as_str()))
+    if let Err(e) = dialect::query(sqlx::AssertSqlSafe(stale.as_str()))
         .bind(STALE_MINUTES)
         .execute(db)
-        .await;
+        .await
+    {
+        tracing::warn!(error = %e, "멈춘 백업 실패 처리 오류");
+    }
+}
+
+/// 크론: 오래 멈춘 행을 실패 처리하고, ready 가 `keep` 개를 넘으면 오래된 것부터 지운다.
+/// 대상은 `backups` 표에 있는 백업뿐이다. 반환값은 지운 개수.
+pub async fn prune(db: &DbPool, keep: usize) -> Result<usize, String> {
+    fail_stale(db).await;
     let ready = Backup::query()
         .where_eq("status", "ready")
         .order_by("id", "DESC")
@@ -175,7 +211,17 @@ pub async fn prune(db: &DbPool, keep: usize) -> Result<usize, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_filename;
+    use super::{auto_from, valid_filename};
+
+    #[test]
+    fn auto_is_on_unless_turned_off() {
+        for on in [None, Some(""), Some("true"), Some("1")] {
+            assert!(auto_from(on), "{on:?}");
+        }
+        for off in ["false", "0", "off", "no", " FALSE "] {
+            assert!(!auto_from(Some(off)), "{off}");
+        }
+    }
 
     #[test]
     fn filename_allowlist() {

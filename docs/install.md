@@ -133,7 +133,7 @@ git pull && sudo docker compose up -d --build
 
 `.env`, DB, 업로드 파일은 모두 `ainoto-data` 볼륨(`/data`)에 있습니다. `docker compose down` 으로는 지워지지 않지만 `docker compose down -v` 는 **모두 지웁니다.** `.env` 에는 2단계 인증 암호화 키가 있으니 따로 보관합니다.
 
-백업은 운영자 화면의 **백업**(`/admin/backups`)에서 만들고 내려받습니다. 복원은 서버를 멈추고 실행합니다. 현재 DB 와 업로드 파일이 백업 내용으로 바뀝니다.
+백업은 운영자 화면의 **백업**(`/admin/backups`)에서 만들고 내려받습니다. 매일 04:40(서버 시각)에도 자동으로 하나씩 만듭니다([끄는 방법](backup.md#생성보관)). 복원은 서버를 멈추고 실행합니다. 현재 DB 와 업로드 파일이 백업 내용으로 바뀝니다.
 
 ```bash
 sudo docker compose exec -T ainoto ls storage/backups
