@@ -9,6 +9,7 @@
 //! 복원은 같은 DB 종류끼리만 한다(MySQL 덤프 → MySQL, PostgreSQL → PostgreSQL).
 #![allow(dead_code)]
 
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use sqlx::{Connection, Row};
@@ -44,7 +45,8 @@ pub const BACKUP_DIRS: &[&str] = &[
 ];
 /// 백업하지 않는 표: 세션·큐·크론 락은 일시 상태이고, `backups` 는 파일 목록이라 복원하면 어긋난다.
 const EXCLUDED_TABLES: &[&str] = &["sessions", "queue_jobs", "cron_locks", "backups"];
-const BATCH: usize = 2000;
+/// 복원할 때 INSERT 하나에 담는 최대 행 수
+const INSERT_ROWS: usize = 500;
 /// 구문 하나에 묶을 수 있는 값의 수. SQLite 의 상한은 32766 이다.
 #[cfg(not(feature = "sqlite"))]
 const MAX_BINDS: usize = 60000;
@@ -341,31 +343,17 @@ async fn dump_db(
         zip.start_file(format!("db/{}.jsonl", t.name), opts)
             .map_err(e)?;
         let cols: Vec<String> = t.columns.iter().map(|c| text_expr(&c.name)).collect();
-        let order: Vec<String> = (1..=t.columns.len()).map(|i| i.to_string()).collect();
-        let mut offset = 0usize;
-        loop {
-            let sql = format!(
-                "SELECT {} FROM {} ORDER BY {} LIMIT {BATCH} OFFSET {offset}",
-                cols.join(", "),
-                q(&t.name),
-                order.join(", ")
-            );
-            let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
-                .fetch_all(&mut *conn)
-                .await
-                .map_err(e)?;
-            for row in &rows {
-                let cells: Vec<Option<String>> = (0..t.columns.len())
-                    .map(|i| row.try_get::<Option<String>, _>(i).map_err(e))
-                    .collect::<R<_>>()?;
-                serde_json::to_writer(&mut *zip, &cells).map_err(e)?;
-                zip.write_all(b"\n").map_err(e)?;
-            }
-            t.rows += rows.len() as u64;
-            if rows.len() < BATCH {
-                break;
-            }
-            offset += BATCH;
+        // 표마다 쿼리 한 번으로 흘려 읽는다. 나눠 읽으면 묶음마다 표 전체를 다시 정렬해야 한다.
+        // 행 순서는 정하지 않는다(대조는 순서를 보지 않고, 자기 참조 외래 키를 둔 표도 없다).
+        let sql = format!("SELECT {} FROM {}", cols.join(", "), q(&t.name));
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch(&mut *conn);
+        while let Some(row) = rows.try_next().await.map_err(e)? {
+            let cells: Vec<Option<String>> = (0..t.columns.len())
+                .map(|i| row.try_get::<Option<String>, _>(i).map_err(e))
+                .collect::<R<_>>()?;
+            serde_json::to_writer(&mut *zip, &cells).map_err(e)?;
+            zip.write_all(b"\n").map_err(e)?;
+            t.rows += 1;
         }
     }
     Ok((tables, version))
@@ -614,7 +602,7 @@ async fn load_table(conn: &mut Conn, t: &TableInfo, path: &Path) -> R<u64> {
     let f = std::fs::File::open(path).map_err(|_| format!("{} 덤프가 ZIP 에 없습니다.", t.name))?;
     let mut lines = std::io::BufReader::new(f).lines();
     let ncols = t.columns.len();
-    let per = (BATCH / 4).min(MAX_BINDS / ncols.max(1)).max(1);
+    let per = INSERT_ROWS.min(MAX_BINDS / ncols.max(1)).max(1);
     let cols = t
         .columns
         .iter()
