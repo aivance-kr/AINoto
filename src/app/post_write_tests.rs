@@ -317,3 +317,75 @@ async fn post_of_other_board_is_404_and_images_link_to_post() {
     })
     .await;
 }
+
+// ---- 자동 저장 (이슈 #138) ----
+
+const DRAFT_DONE: &str = "ainoto_draft_done";
+
+#[tokio::test]
+async fn write_forms_carry_a_draft_key_per_member_board_and_post() {
+    with_app(|mut c, pool| async move {
+        let free = add_board(&pool, "free", "member").await;
+        let qna = add_board(&pool, "qna", "member").await;
+        let a = add_user(&pool, "a@test.dev", "active").await;
+        let b = add_user(&pool, "b@test.dev", "active").await;
+        let mut other = c.fresh();
+        login(&mut c, "a@test.dev").await;
+        login(&mut other, "b@test.dev").await;
+        let attr =
+            |u: i64, board: i64, post: &str| format!(r#"data-draft-key="{u}.{board}.{post}""#);
+        let r = c.get("/b/free/write").await;
+        assert!(r.body.contains(&attr(a, free, "new")), "{}", r.body);
+        assert!(r.body.contains("/public/js/post-draft.js"));
+        assert!(c
+            .get("/b/qna/write")
+            .await
+            .body
+            .contains(&attr(a, qna, "new")));
+        assert!(other
+            .get("/b/free/write")
+            .await
+            .body
+            .contains(&attr(b, free, "new")));
+        c.post("/b/free/write", &[("title", "t"), ("content", "<p>c</p>")])
+            .await;
+        let id = last_post_id(&pool).await;
+        let r = c.get(&format!("/b/free/{id}/edit")).await;
+        assert!(r.body.contains(&attr(a, free, &id.to_string())));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn draft_is_released_only_after_a_successful_save() {
+    with_app(|mut c, pool| async move {
+        let free = add_board(&pool, "free", "member").await;
+        let a = add_user(&pool, "a@test.dev", "active").await;
+        login(&mut c, "a@test.dev").await;
+        // 검증 오류로 돌아오면 저장본을 남긴다
+        let bad = [("title", ""), ("content", "<p>c</p>")];
+        let good = [("title", "t"), ("content", "<p>c</p>")];
+        let r = c.post("/b/free/write", &bad).await;
+        assert!(r.body.contains("form-error"));
+        assert_eq!(c.cookie(DRAFT_DONE), None);
+        c.post("/b/free/write", &good).await;
+        assert_eq!(
+            c.cookie(DRAFT_DONE),
+            Some(format!("{a}.{free}.new").as_str())
+        );
+
+        let id = last_post_id(&pool).await;
+        let edit = format!("/b/free/{id}/edit");
+        c.post(&edit, &bad).await;
+        assert_eq!(
+            c.cookie(DRAFT_DONE),
+            Some(format!("{a}.{free}.new").as_str())
+        );
+        c.post(&edit, &good).await;
+        assert_eq!(
+            c.cookie(DRAFT_DONE),
+            Some(format!("{a}.{free}.{id}").as_str())
+        );
+    })
+    .await;
+}

@@ -3,7 +3,12 @@
 {% block content %}
 <h1>{% if is_edit %}글 수정{% else %}글쓰기{% endif %} <small class="muted">· {{ board.name }}</small></h1>
 {% if form_error %}<div class="alert alert-error form-error" role="alert">{{ form_error }}</div>{% endif %}
-<form class="form post-form" action="{{ action }}" method="POST" enctype="multipart/form-data" novalidate>
+<div class="alert" id="draft-notice" role="status" hidden>
+    <p>저장하지 않은 글이 이 브라우저에 있습니다(<span data-draft-time></span>). 복원하거나 삭제할 때까지 자동 저장을 멈춥니다.</p>
+    <button type="button" class="btn" data-draft-restore>복원</button>
+    <button type="button" class="btn btn-secondary" data-draft-discard>삭제</button>
+</div>
+<form class="form post-form" action="{{ action }}" method="POST" enctype="multipart/form-data" novalidate data-draft-key="{{ draft_key }}"{% if form_error %} data-draft-unsaved="1"{% endif %}>
     {{ csrf_field() | safe }}
     <div class="field">
         <label for="title">제목</label>
@@ -12,6 +17,7 @@
     <div class="field">
         <label for="content">내용</label>
         <textarea id="content" name="content" rows="16" data-editor="tinymce" data-board="{{ board.slug }}">{{ content }}</textarea>
+        <small class="muted">제목과 본문은 이 브라우저에 자동 저장되고, 3일이 지나거나 로그아웃하면 지워집니다. 비밀글은 저장하지 않습니다.</small>
     </div>
     {% if ai_enabled %}
     <div class="field ai-assist" id="ai-assist" data-url="/ai/suggest">
@@ -96,5 +102,6 @@
 {% block scripts %}
 <script src="/public/vendor/tinymce/tinymce.min.js" referrerpolicy="origin"></script>
 <script src="/public/js/post-editor.js"></script>
+<script src="/public/js/post-draft.js"></script>
 {% if ai_enabled %}<script src="/public/js/ai-assist.js"></script>{% endif %}
 {% endblock %}
