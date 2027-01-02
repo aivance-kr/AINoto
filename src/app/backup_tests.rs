@@ -157,6 +157,54 @@ fn backup_roundtrip() {
     }));
 }
 
+/// 행이 많은 표도 빠짐·중복 없이 담고, 행 순서와 무관하게 대조·복원이 맞는다.
+#[test]
+fn backup_dumps_every_row_of_a_large_table() {
+    const ROWS: usize = 4001;
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(with_schema(|pool| async move {
+        MIGRATOR.run(&pool).await.unwrap();
+        let latest = MIGRATOR.iter().map(|m| m.version).max().unwrap();
+        let author = add_user(&pool, "author@test.dev", "active").await;
+        let bid = dialect::insert_id(
+            "INSERT INTO boards (slug, name, per_page, perm_read, perm_write) VALUES ('free', '자유', 20, 'all', 'member')",
+        )
+        .fetch(&pool)
+        .await
+        .unwrap() as i64;
+        let numbers: Vec<usize> = (0..ROWS).collect();
+        for chunk in numbers.chunks(500) {
+            let values: Vec<String> = chunk
+                .iter()
+                .map(|i| format!("({bid}, {author}, '글 {i}', '본문', '요약')"))
+                .collect();
+            dialect::query(sqlx::AssertSqlSafe(format!(
+                "INSERT INTO posts (board_id, user_id, title, content, summary) VALUES {}",
+                values.join(", ")
+            )))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let mut before = titles(&pool).await;
+        before.sort();
+
+        let root = std::env::temp_dir().join(format!("ainoto-bk-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let zip = root.join("b.zip");
+        let m = core::create_backup(&pool, &zip, &root).await.unwrap();
+        assert_eq!(m.tables.iter().find(|t| t.name == "posts").unwrap().rows, ROWS as u64);
+        assert_eq!(core::verify_backup(&pool, &zip, &root).await.unwrap(), Vec::<String>::new());
+
+        dialect::query("DELETE FROM posts").execute(&pool).await.unwrap();
+        core::restore_backup(&pool, &zip, &root, latest).await.unwrap();
+        let mut after = titles(&pool).await;
+        after.sort();
+        assert_eq!(after, before);
+        std::fs::remove_dir_all(&root).ok();
+    }));
+}
+
 use crate::app::login_tests::with_app;
 
 #[tokio::test]
