@@ -178,6 +178,7 @@ pub async fn withdraw(ctx: Ctx) -> AppResult {
     }
     ctx.session.destroy().await;
     ctx.redirect("/")
+        .map(crate::app::services::draft::release_all)
 }
 
 /// 화면에 넘기는 제공자 한 줄(slug·표시 이름)

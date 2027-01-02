@@ -485,6 +485,15 @@ async fn main() {
                     Err(e) => tracing::warn!(error = %e, "오래된 백업 정리 실패"),
                 }
             })
+            .cron("ops_health_alert", "0 10 * * * *", |state| async move {
+                match app::services::ops_alert::run(&state.db).await {
+                    Ok(Some(job)) => {
+                        state.queue.dispatch(job).await;
+                    }
+                    Ok(None) => {}
+                    Err(e) => tracing::warn!(error = %e, "운영 점검 알림 처리 실패"),
+                }
+            })
             .cron("purge_trash", "0 0 5 * * *", |state| async move {
                 match app::services::trash_admin::purge_trash(&state.db).await {
                     Ok((posts, comments)) => {

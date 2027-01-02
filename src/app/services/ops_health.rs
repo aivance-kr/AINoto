@@ -40,21 +40,27 @@ pub struct Check {
     pub value: String,
     pub note: String,
     pub href: Option<&'static str>,
+    /// 조회에 실패해 상태를 모름. 화면에는 주의로 보이지만 알림(#137)은 보내지 않는다
+    pub unknown: bool,
 }
 
 impl Check {
-    fn new(name: &'static str, warn: bool, value: String, note: impl Into<String>) -> Self {
+    pub fn new(name: &'static str, warn: bool, value: String, note: impl Into<String>) -> Self {
         Self {
             name,
             level: if warn { Level::Warn } else { Level::Ok },
             value,
             note: note.into(),
             href: None,
+            unknown: false,
         }
     }
 
-    fn unknown(name: &'static str, note: impl Into<String>) -> Self {
-        Self::new(name, true, "확인 불가".into(), note)
+    pub fn unknown(name: &'static str, note: impl Into<String>) -> Self {
+        Self {
+            unknown: true,
+            ..Self::new(name, true, "확인 불가".into(), note)
+        }
     }
 }
 
@@ -155,6 +161,7 @@ async fn cert_check(now: DateTime<Utc>) -> Check {
     if !base.starts_with("https://") {
         let mut c = cert_result(None, now);
         c.level = Level::None;
+        c.unknown = false;
         c.value = "-".into();
         c.note = "서비스 주소(APP_BASE_URL)가 HTTPS 가 아닙니다.".into();
         return c;
