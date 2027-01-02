@@ -51,6 +51,11 @@ pub(super) struct Client {
 }
 
 impl Client {
+    /// 지금 브라우저가 들고 있는 쿠키 값
+    pub(super) fn cookie(&self, name: &str) -> Option<&str> {
+        self.cookies.get(name).map(String::as_str)
+    }
+
     /// 같은 앱·DB 에 쿠키가 비어 있는 새 클라이언트(다른 사용자 시뮬레이션용).
     pub(super) fn fresh(&self) -> Client {
         Client {
@@ -639,7 +644,10 @@ async fn session_id_changes_on_login_and_logout_destroys_session() {
         .await;
         assert_ne!(before, c.sid(), "로그인 후 세션 ID 가 바뀌어야 한다");
         assert_eq!(c.get("/my/page").await.location(), Some("/"));
+        assert_eq!(c.cookie("ainoto_draft_done"), None);
         c.post("/logout", &[]).await;
+        // 브라우저의 글쓰기 저장본을 모두 지우라는 신호(이슈 #138)
+        assert_eq!(c.cookie("ainoto_draft_done"), Some("all"));
         assert!(c
             .get("/my/page")
             .await

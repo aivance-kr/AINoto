@@ -130,6 +130,7 @@ async fn withdraw_wrong_password_keeps_account() {
             .post("/me/withdraw", &[("password", "wrong-pass-1")])
             .await;
         assert_eq!(r.location(), Some("/me/withdraw"));
+        assert_eq!(c.cookie("ainoto_draft_done"), None);
         assert_eq!(row(&pool, id).await.2, "active");
         assert_eq!(c.get("/me").await.status, 200);
     })
@@ -156,6 +157,7 @@ async fn withdraw_anonymizes_destroys_session_and_blocks_login() {
             .unwrap();
         login(&mut c, "a@test.dev").await;
         let r = c.post("/me/withdraw", &[("password", PW)]).await;
+        assert_eq!(c.cookie("ainoto_draft_done"), Some("all"));
         assert_eq!(r.location(), Some("/"));
         let (email, nick, status, hash, has_at) = row(&pool, id).await;
         assert_eq!(email, format!("withdrawn-{id}@invalid"));

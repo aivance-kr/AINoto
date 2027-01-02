@@ -1,8 +1,8 @@
-//! 운영 점검 (이슈 #90). 대시보드에 디스크 여유·마지막 백업·인증서 만료를 보여 준다.
+//! 운영 점검 (이슈 #90). 대시보드에 디스크 여유·마지막 백업·인증서 만료·실패한 작업(#136)을 보여 준다.
 //! 점검이 실패해도 대시보드는 떠야 하므로 오류를 돌려주지 않고 "주의 · 확인 불가" 로 표시한다.
 
 use crate::app::services::board_search::seoul_datetime;
-use crate::app::services::{backup, seo};
+use crate::app::services::{backup, failed_job, seo};
 use crate::framework::db::DbPool;
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
@@ -15,7 +15,7 @@ const GIB: u64 = 1024 * 1024 * 1024;
 /// 여유가 이 비율(%) 또는 이 용량보다 적으면 주의
 const DISK_MIN_PERCENT: u64 = 10;
 const DISK_MIN_BYTES: u64 = GIB;
-/// 백업은 운영자가 직접 만든다. 일주일 넘게 없으면 주의
+/// 자동 백업을 꺼 두면 운영자가 직접 만든다. 일주일 넘게 없으면 주의
 const BACKUP_MAX_DAYS: i64 = 7;
 /// Let's Encrypt 는 만료 30일 전부터 갱신하므로 14일 남았으면 자동 갱신이 멈춘 것이다
 const CERT_MIN_DAYS: i64 = 14;
@@ -40,28 +40,34 @@ pub struct Check {
     pub value: String,
     pub note: String,
     pub href: Option<&'static str>,
+    /// 조회에 실패해 상태를 모름. 화면에는 주의로 보이지만 알림(#137)은 보내지 않는다
+    pub unknown: bool,
 }
 
 impl Check {
-    fn new(name: &'static str, warn: bool, value: String, note: impl Into<String>) -> Self {
+    pub fn new(name: &'static str, warn: bool, value: String, note: impl Into<String>) -> Self {
         Self {
             name,
             level: if warn { Level::Warn } else { Level::Ok },
             value,
             note: note.into(),
             href: None,
+            unknown: false,
         }
     }
 
-    fn unknown(name: &'static str, note: impl Into<String>) -> Self {
-        Self::new(name, true, "확인 불가".into(), note)
+    pub fn unknown(name: &'static str, note: impl Into<String>) -> Self {
+        Self {
+            unknown: true,
+            ..Self::new(name, true, "확인 불가".into(), note)
+        }
     }
 }
 
 pub async fn checks(db: &DbPool) -> Vec<Check> {
     let now = Utc::now();
-    let (backup, cert) = tokio::join!(backup_check(db, now), cert_check(now));
-    vec![disk_check(), backup, cert]
+    let (backup, cert, jobs) = tokio::join!(backup_check(db, now), cert_check(now), jobs_check(db));
+    vec![disk_check(), backup, cert, jobs]
 }
 
 fn disk_check() -> Check {
@@ -132,11 +138,30 @@ pub async fn backup_check(db: &DbPool, now: DateTime<Utc>) -> Check {
     check
 }
 
+async fn jobs_check(db: &DbPool) -> Check {
+    const NAME: &str = "실패한 작업";
+    let mut check = match failed_job::count(db).await {
+        Ok(n) => Check::new(
+            NAME,
+            n > 0,
+            format!("{n}건"),
+            "메일·웹훅 등이 재시도까지 모두 실패하면 주의",
+        ),
+        Err(e) => {
+            tracing::warn!(error = %e, "실패한 작업 조회 실패");
+            Check::unknown(NAME, "작업 큐를 읽지 못했습니다.")
+        }
+    };
+    check.href = Some("/admin/jobs");
+    check
+}
+
 async fn cert_check(now: DateTime<Utc>) -> Check {
     let base = seo::site_base_url();
     if !base.starts_with("https://") {
         let mut c = cert_result(None, now);
         c.level = Level::None;
+        c.unknown = false;
         c.value = "-".into();
         c.note = "서비스 주소(APP_BASE_URL)가 HTTPS 가 아닙니다.".into();
         return c;

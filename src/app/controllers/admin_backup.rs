@@ -23,7 +23,7 @@ pub async fn index(ctx: Ctx) -> AppResult {
     let items = svc::list(&ctx.db).await.map_err(AppError::msg)?;
     ctx.view(
         "admin/backups/index.html",
-        minijinja::context! { items, keep => svc::keep(), base => BASE },
+        minijinja::context! { items, keep => svc::keep(), auto => svc::auto_enabled(), base => BASE },
     )
 }
 

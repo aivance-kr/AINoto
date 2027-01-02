@@ -547,6 +547,7 @@ async fn seed(pool: &DbPool) -> Seed {
         "INSERT INTO blocked_ips (ip, reason) VALUES ('203.0.113.7', 'manual')",
     )
     .await;
+    crate::app::failed_job_tests::dead_mail(pool, ("안내".into(), "본문".into())).await;
     let plugin: i64 = crate::framework::dialect::query_scalar("SELECT MIN(id) FROM plugins")
         .fetch_one(pool)
         .await
@@ -727,6 +728,7 @@ async fn admin_pages_are_accessible() {
             ("/admin/comments?status=approved".into(), "댓글 approved"),
             ("/admin/words".into(), "금칙"),
             ("/admin/blocked-ips".into(), "203.0.113.7"),
+            ("/admin/jobs".into(), "reader@test.dev"),
             ("/admin/redirects".into(), "/old"),
             (format!("/admin/redirects/{}/edit", s.redirect), "/old"),
             ("/admin/webhooks".into(), "example.com"),
