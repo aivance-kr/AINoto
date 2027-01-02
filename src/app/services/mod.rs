@@ -30,6 +30,7 @@ pub mod member_admin;
 pub mod menu;
 pub mod newsletter;
 pub mod og;
+pub mod ops_alert;
 pub mod ops_health;
 pub mod plugin;
 pub mod policy;
