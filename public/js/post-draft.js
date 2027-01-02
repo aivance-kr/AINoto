@@ -19,6 +19,11 @@
   var submitting = false;
   var stopped = false;
 
+  function logoutMark() {
+    try { return localStorage.getItem('ainoto.logout'); } catch (e) { return null; }
+  }
+  var loadedMark = logoutMark();
+
   function read() {
     try {
       var d = JSON.parse(localStorage.getItem(KEY));
@@ -44,7 +49,11 @@
 
   // 비밀글은 브라우저에 남기지 않는다
   function save() {
-    if (!baseline || pending || stopped || secret.checked) return;
+    if (!baseline || pending || stopped) return;
+    if (secret.checked) {
+      remove();
+      return;
+    }
     var now = current();
     if (same(now, lastSaved)) return;
     if (same(now, baseline)) {
@@ -109,7 +118,7 @@
     if (event.target !== title) otherChanged = true;
   });
   secret.addEventListener('change', function () {
-    if (secret.checked && !pending) remove();
+    if (secret.checked) save();
   });
   form.addEventListener('submit', function (event) {
     if (event.defaultPrevented) return;
@@ -120,7 +129,13 @@
     if (document.visibilityState === 'hidden') save();
   });
   window.addEventListener('pageshow', function (event) {
-    if (event.persisted) submitting = false;
+    if (!event.persisted) return;
+    submitting = false;
+    // 로그아웃한 뒤 뒤로 가기로 되살아난 화면은 저장하지 않고 서버에서 다시 받는다
+    if (logoutMark() !== loadedMark) {
+      stopped = submitting = true;
+      location.reload();
+    }
   });
   window.addEventListener('beforeunload', function (event) {
     if (submitting || !baseline) return;
@@ -130,14 +145,7 @@
     event.returnValue = '';
   });
 
-  // 로그아웃하면 confirm.js 가 저장본을 지운다. 그 뒤에 다시 쓰지 않도록 멈춘다
-  document.addEventListener('submit', function (event) {
-    if (event.target.getAttribute('action') !== '/logout') return;
-    stopped = true;
-    // 이탈 경고에서 머무르기를 고른 경우에만 여기까지 온다
-    setTimeout(function () { stopped = false; lastSaved = null; }, 10000);
-  });
   window.addEventListener('storage', function (event) {
-    if (event.key === 'ainoto.logout') stopped = true; // 다른 탭에서 로그아웃
+    if (event.key === 'ainoto.logout') stopped = true; // 다른 탭에서 로그아웃·탈퇴
   });
 })();

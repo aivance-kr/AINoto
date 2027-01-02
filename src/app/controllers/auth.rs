@@ -5,6 +5,7 @@ use crate::app::services::admin_totp as totp;
 use crate::app::services::auth::{
     hash_password_limited, percent_encode, referer_path, safe_next, verify_password_limited,
 };
+use crate::app::services::draft;
 use crate::app::services::email_verification as ev;
 use crate::app::services::mailer;
 use crate::app::services::policy::{viewer, Viewer};
@@ -398,7 +399,7 @@ pub async fn logout(ctx: Ctx) -> AppResult {
     } else {
         ctx.session.destroy().await;
     }
-    ctx.redirect("/")
+    ctx.redirect("/").map(draft::release_all)
 }
 
 // ---- 비밀번호 찾기 · 재설정 (PRD M-04, TRD §5.3) ----

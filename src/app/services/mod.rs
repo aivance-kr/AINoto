@@ -14,6 +14,7 @@ pub mod board_url;
 pub mod comment;
 pub mod comment_admin;
 pub mod db_compat;
+pub mod draft;
 pub mod email_verification;
 pub mod env_profile;
 pub mod failed_job;

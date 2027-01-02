@@ -19,7 +19,7 @@ touches:
 Post drafts are kept per member, board and post in the browser for 3 days. Logging out wipes every draft in that browser because of shared PCs, and secret posts are never stored.
 The server tells the browser to drop a draft with a short-lived cookie sent only on a successful save, so a validation error, expired session or server error never loses text.
 
-In the code: `release_draft` in src/app/controllers/board_write.rs sets `ainoto_draft_done`; public/js/confirm.js clears (every theme must load it); public/js/post-draft.js saves and restores.
+In the code: src/app/services/draft.rs (`release`, `release_all` for logout and account withdrawal) sets `ainoto_draft_done`; public/js/confirm.js clears (every theme must load it); public/js/post-draft.js saves and restores.
 
 ## Tried and ruled out
 Clearing on submit, or guessing success from the next page's success message: both can delete the draft when the save did not happen.

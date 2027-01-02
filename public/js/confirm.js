@@ -20,20 +20,16 @@ document.addEventListener('focusin', function (e) {
     } catch (e) { /* 저장소를 못 쓰는 브라우저 */ }
   }
 
-  // 서버가 저장에 성공했을 때만 내려주는 쿠키. 검증 오류·세션 만료로는 저장본을 지우지 않는다
+  // 서버가 저장·로그아웃·탈퇴에 성공했을 때만 내려주는 쿠키. 검증 오류·세션 만료로는 저장본을 지우지 않는다
   var done = document.cookie.match(/(?:^|; )ainoto_draft_done=([^;]+)/);
   if (done) {
-    sweep(function (key) { return key === PREFIX + done[1]; });
+    // 로그아웃·탈퇴는 all: 전부 지우고, 열려 있는 다른 글쓰기 탭의 자동 저장도 멈춘다
+    var all = done[1] === 'all';
+    sweep(function (key) { return all || key === PREFIX + done[1]; });
+    if (all) try { localStorage.setItem('ainoto.logout', String(Date.now())); } catch (e) { /* 무시 */ }
     document.cookie = 'ainoto_draft_done=; Path=/; Max-Age=0; SameSite=Lax';
   }
   sweep(function (key) {
     try { return !(Date.now() - JSON.parse(localStorage.getItem(key)).t < MAX_AGE); } catch (e) { return true; }
-  });
-
-  // 공용 PC 를 고려해 로그아웃하면 이 브라우저의 저장본을 모두 지운다
-  document.addEventListener('submit', function (event) {
-    if (event.target.getAttribute('action') !== '/logout') return;
-    sweep(function () { return true; });
-    try { localStorage.setItem('ainoto.logout', String(Date.now())); } catch (e) { /* 무시 */ }
   });
 })();

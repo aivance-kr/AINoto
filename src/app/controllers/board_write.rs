@@ -7,7 +7,7 @@ use crate::app::models::{board::Board, post::Post};
 use crate::app::services::{
     board_search::{self, seoul_datetime},
     board_url::ListQuery,
-    hooks,
+    draft, hooks,
     policy::{self, Viewer},
     post_events,
     post_write::{self, PostInput},
@@ -15,8 +15,6 @@ use crate::app::services::{
 };
 use crate::framework::core::{AppError, AppResult, Ctx};
 use crate::framework::db::Model;
-use axum::http::{header, HeaderValue};
-use axum::response::Response;
 
 /// 수정 화면의 미리보기 링크 한 줄(이슈 #135). 원문 토큰은 저장하지 않으므로 만료 시각만 보인다
 #[derive(serde::Serialize)]
@@ -68,15 +66,6 @@ fn draft_key(viewer: Viewer, board: &Board, post_id: Option<i64>) -> String {
     };
     let post = post_id.map_or_else(|| "new".to_string(), |id| id.to_string());
     format!("{uid}.{}.{post}", board.id)
-}
-
-/// 저장에 성공한 응답에 저장본을 지우라는 쿠키를 붙인다. `confirm.js` 가 읽어야 하므로 HttpOnly 가 아니다
-fn release_draft(mut res: Response, key: &str) -> Response {
-    let cookie = format!("ainoto_draft_done={key}; Path=/; Max-Age=600; SameSite=Lax");
-    if let Ok(v) = HeaderValue::from_str(&cookie) {
-        res.headers_mut().append(header::SET_COOKIE, v);
-    }
-    res
 }
 
 async fn render_form(
@@ -307,7 +296,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
             .set_flashdata("success", "글을 등록했습니다.")
             .await?;
         let res = ctx.redirect(&format!("/b/{}{}", board.slug, lq.with_page(1).to_query()))?;
-        return Ok(release_draft(res, &draft_key(viewer, &board, None)));
+        return Ok(draft::release(res, &draft_key(viewer, &board, None)));
     }
     let input = match build_input(&ctx, matches!(viewer, Viewer::Admin(_))) {
         Ok(i) => i,
@@ -351,7 +340,7 @@ pub async fn store(ctx: Ctx) -> AppResult {
         .await?;
     // 작성 직후: 1페이지(검색어 유지)
     let res = ctx.redirect(&format!("/b/{}{}", board.slug, lq.with_page(1).to_query()))?;
-    Ok(release_draft(res, &draft_key(viewer, &board, None)))
+    Ok(draft::release(res, &draft_key(viewer, &board, None)))
 }
 
 pub async fn edit_form(ctx: Ctx) -> AppResult {
@@ -396,7 +385,7 @@ pub async fn update(ctx: Ctx) -> AppResult {
             .set_flashdata("success", "글을 수정했습니다.")
             .await?;
         let res = ctx.redirect(&format!("/b/{}/{}{}", board.slug, post.id, lq.to_query()))?;
-        return Ok(release_draft(
+        return Ok(draft::release(
             res,
             &draft_key(viewer, &board, Some(post.id)),
         ));
@@ -453,7 +442,7 @@ pub async fn update(ctx: Ctx) -> AppResult {
         .await?;
     // 수정 후: 수정한 글 상세로(목록 복귀용 검색어·페이지 유지)
     let res = ctx.redirect(&format!("/b/{}/{}{}", board.slug, post.id, lq.to_query()))?;
-    Ok(release_draft(
+    Ok(draft::release(
         res,
         &draft_key(viewer, &board, Some(post.id)),
     ))
