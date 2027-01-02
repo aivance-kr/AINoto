@@ -75,7 +75,7 @@ AINoto 테마를 만드는 사람이 믿고 써도 되는 것을 정한다. 여�
 | `site.footer_text` | 관리자가 적은 푸터 문구가 나오지 않는다 |
 | `site.sns` | SNS 링크가 나오지 않는다 |
 | `{% include "layouts/_popups.html" %}` | 팝업이 나오지 않는다 |
-| `/public/js/confirm.js` | 삭제 전 확인 창이 뜨지 않는다 |
+| `/public/js/confirm.js` | 삭제 전 확인 창이 뜨지 않는다. 글을 등록하거나 로그아웃해도 글쓰기 자동 저장본이 브라우저에 남는다 |
 | `{% block scripts %}` | 글 편집기 같은 화면별 스크립트가 빠진다 |
 | `</body>` | AIVoca 상담 위젯이 들어가지 않는다 |
 <!-- /contract -->

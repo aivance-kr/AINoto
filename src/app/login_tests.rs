@@ -51,6 +51,11 @@ pub(super) struct Client {
 }
 
 impl Client {
+    /// 지금 브라우저가 들고 있는 쿠키 값
+    pub(super) fn cookie(&self, name: &str) -> Option<&str> {
+        self.cookies.get(name).map(String::as_str)
+    }
+
     /// 같은 앱·DB 에 쿠키가 비어 있는 새 클라이언트(다른 사용자 시뮬레이션용).
     pub(super) fn fresh(&self) -> Client {
         Client {
