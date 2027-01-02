@@ -197,6 +197,7 @@ async fn migrations_apply_and_roll_back() {
             "menus",
             "newsletter_posts",
             "newsletter_subscribers",
+            "ops_health_states",
             "page_visits",
             "pages",
             "plugins",

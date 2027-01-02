@@ -62,6 +62,8 @@ mod notice_tests;
 #[cfg(test)]
 mod og_tests;
 #[cfg(test)]
+mod ops_alert_tests;
+#[cfg(test)]
 mod page_tests;
 #[cfg(test)]
 mod page_visit_tests;
