@@ -644,7 +644,10 @@ async fn session_id_changes_on_login_and_logout_destroys_session() {
         .await;
         assert_ne!(before, c.sid(), "로그인 후 세션 ID 가 바뀌어야 한다");
         assert_eq!(c.get("/my/page").await.location(), Some("/"));
+        assert_eq!(c.cookie("ainoto_draft_done"), None);
         c.post("/logout", &[]).await;
+        // 브라우저의 글쓰기 저장본을 모두 지우라는 신호(이슈 #138)
+        assert_eq!(c.cookie("ainoto_draft_done"), Some("all"));
         assert!(c
             .get("/my/page")
             .await
